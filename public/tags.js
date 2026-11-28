@@ -60,7 +60,7 @@
   document.addEventListener('click', function (e) {
     if (!state.openPopover) return;
     if (state.openPopover.contains(e.target)) return;
-    if (e.target && e.target.closest && e.target.closest('.tag-add-btn')) return;
+    if (e.target && e.target.closest && (e.target.closest('.tag-add-btn') || e.target.closest('.inbox-tag-trigger'))) return;
     closePopover();
   });
   document.addEventListener('keydown', function (e) {
@@ -77,34 +77,119 @@
     });
   }
 
+  function openInboxFilterPopover(anchorBtn) {
+    closePopover();
+    var pop = document.createElement('div');
+    pop.className = 'tag-popover';
+    pop.addEventListener('click', function (e) { e.stopPropagation(); });
+
+    function renderList(query) {
+      var q = String(query || '').trim().toLowerCase();
+      var list = state.tags.filter(function (t) {
+        return !q || t.name.toLowerCase().indexOf(q) !== -1 || (CATEGORY_LABELS[t.category] || '').toLowerCase().indexOf(q) !== -1;
+      });
+      var html = '';
+      if (!q) {
+        var allOn = !state.inboxFilterId;
+        html += '<button type="button" class="tag-pop-opt' + (allOn ? ' is-on' : '') + '" data-fid="">' +
+          '<span class="tag-pop-name">Todas as tags</span>' +
+          '<span class="tag-pop-chk">' + (allOn ? '✓' : '') + '</span>' +
+        '</button>';
+      }
+      html += list.map(function (t) {
+        var on = state.inboxFilterId === t.id;
+        return '<button type="button" class="tag-pop-opt' + (on ? ' is-on' : '') + '" data-fid="' + t.id + '">' +
+          '<span class="lead-tag-dot" style="background:' + esc(t.color) + '"></span>' +
+          '<span class="tag-pop-name">' + esc(t.name) + '</span>' +
+          '<span class="tag-pop-cat">' + (t.usageCount || 0) + '</span>' +
+          '<span class="tag-pop-chk">' + (on ? '✓' : '') + '</span>' +
+        '</button>';
+      }).join('');
+      if (!list.length && q) {
+        html = '<div class="tag-pop-empty">Nenhuma tag encontrada.</div>';
+      }
+      var listEl = pop.querySelector('.tag-pop-list');
+      if (listEl) {
+        listEl.innerHTML = html;
+        listEl.querySelectorAll('.tag-pop-opt').forEach(function (btn) {
+          btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var raw = btn.dataset.fid;
+            state.inboxFilterId = raw ? Number(raw) : null;
+            closePopover();
+            renderInboxFilterBar();
+            if (bridge().renderConvList) bridge().renderConvList();
+          });
+        });
+      }
+    }
+
+    pop.innerHTML =
+      '<div class="tag-pop-head">' +
+        '<input type="text" class="tag-pop-search" placeholder="Filtrar tag...">' +
+        '<button type="button" class="tag-pop-mgr" title="Gerenciar tags">⚙</button>' +
+      '</div>' +
+      '<div class="tag-pop-list"></div>';
+
+    document.body.appendChild(pop);
+    state.openPopover = pop;
+
+    var rect = anchorBtn.getBoundingClientRect();
+    var popW = Math.max(240, Math.min(280, rect.width + 36));
+    pop.style.width = popW + 'px';
+    pop.style.left = Math.min(window.innerWidth - popW - 12, Math.max(12, rect.left)) + 'px';
+    pop.style.top = (rect.bottom + 6) + 'px';
+
+    var searchInp = pop.querySelector('.tag-pop-search');
+    searchInp.addEventListener('input', function () { renderList(searchInp.value); });
+    pop.querySelector('.tag-pop-mgr').addEventListener('click', function (e) {
+      e.stopPropagation();
+      closePopover();
+      openManagerModal();
+    });
+    renderList('');
+    setTimeout(function () { try { searchInp.focus(); } catch (e) {} }, 10);
+  }
+
   function renderInboxFilterBar() {
     var bar = $('inbox-tag-filter-bar');
     if (!bar) return;
-    if (!state.tags.length) {
-      bar.innerHTML = '<button type="button" class="tag-mgr-trigger" id="btn-open-tag-mgr">🏷️ Criar tags</button>';
-      var b0 = $('btn-open-tag-mgr');
-      if (b0) b0.addEventListener('click', openManagerModal);
-      return;
+    var activeTag = state.inboxFilterId ? state.tags.find(function (t) { return t.id === state.inboxFilterId; }) : null;
+    if (activeTag) {
+      bar.innerHTML =
+        '<button type="button" class="inbox-tag-trigger is-active" id="btn-inbox-tag-drop" style="' + tagStyle(activeTag.color) + '">' +
+          '<span class="lead-tag-dot" style="background:' + esc(activeTag.color) + '"></span>' +
+          '<span class="inbox-tag-trig-txt">' + esc(activeTag.name) + '</span>' +
+          '<span class="inbox-tag-clear" id="btn-inbox-tag-clear" title="Limpar filtro">×</span>' +
+        '</button>' +
+        '<button type="button" class="inbox-tag-mgr-btn" id="btn-open-tag-mgr" title="Gerenciar tags">⚙</button>';
+      var clr = $('btn-inbox-tag-clear');
+      if (clr) {
+        clr.addEventListener('click', function (e) {
+          e.stopPropagation();
+          state.inboxFilterId = null;
+          renderInboxFilterBar();
+          if (bridge().renderConvList) bridge().renderConvList();
+        });
+      }
+    } else {
+      var cntTxt = state.tags.length ? ' (' + state.tags.length + ')' : '';
+      bar.innerHTML =
+        '<button type="button" class="inbox-tag-trigger" id="btn-inbox-tag-drop">' +
+          '<span class="inbox-tag-trig-ico">🏷️</span>' +
+          '<span class="inbox-tag-trig-txt">Filtrar por tag' + cntTxt + '</span>' +
+          '<span class="inbox-tag-chev">▾</span>' +
+        '</button>' +
+        '<button type="button" class="inbox-tag-mgr-btn" id="btn-open-tag-mgr" title="Gerenciar tags">⚙</button>';
     }
-    var html = '<button type="button" class="tag-fchip' + (!state.inboxFilterId ? ' active' : '') + '" data-tid="">Todas</button>';
-    state.tags.forEach(function (t) {
-      var act = state.inboxFilterId === t.id ? ' active' : '';
-      html += '<button type="button" class="tag-fchip' + act + '" data-tid="' + t.id + '" style="' + (act ? ('background:' + esc(t.color) + ';color:#fff;border-color:' + esc(t.color)) : '') + '">' +
-        '<span class="lead-tag-dot" style="background:' + (act ? '#fff' : esc(t.color)) + '"></span>' +
-        esc(t.name) + (t.usageCount > 0 ? ' <span class="tag-fcnt">' + t.usageCount + '</span>' : '') +
-        '</button>';
-    });
-    html += '<button type="button" class="tag-mgr-trigger" id="btn-open-tag-mgr" title="Gerenciar tags">⚙ Tags</button>';
-    bar.innerHTML = html;
-
-    bar.querySelectorAll('.tag-fchip').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var raw = btn.dataset.tid;
-        state.inboxFilterId = raw ? Number(raw) : null;
-        renderInboxFilterBar();
-        if (bridge().renderConvList) bridge().renderConvList();
+    var dropBtn = $('btn-inbox-tag-drop');
+    if (dropBtn) {
+      dropBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (state.openPopover) { closePopover(); return; }
+        openInboxFilterPopover(dropBtn);
       });
-    });
+    }
     var mgrBtn = $('btn-open-tag-mgr');
     if (mgrBtn) mgrBtn.addEventListener('click', openManagerModal);
   }
