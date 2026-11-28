@@ -502,6 +502,7 @@
               <svg class="ico ico-sm"><use href="#i-search"/></svg>
               <input type="text" id="kanban-search" placeholder="Filtrar telefone, suíte...">
             </div>
+            <button class="btn btn-ghost btn-sm" id="btn-expand-kanban" title="Expandir Kanban para a tela inteira">⛶ Tela cheia</button>
             <button class="btn btn-ghost btn-sm" id="btn-refresh-kanban"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
           </div>
         </div>
@@ -1929,6 +1930,12 @@ function loadKanban(){
   }).catch(function(){});
 }
 if($('btn-refresh-kanban')) $('btn-refresh-kanban').addEventListener('click', function(){ loadKanban(); showToast('Funil atualizado'); });
+if($('btn-expand-kanban')) $('btn-expand-kanban').addEventListener('click', function(){
+  var shell=$('screen-panel');
+  if(!shell) return;
+  var exp=shell.classList.toggle('kanban-expanded');
+  this.textContent=exp?'⤡ Mostrar menu':'⛶ Tela cheia';
+});
 if($('kanban-search')) $('kanban-search').addEventListener('input', function(){ kanbanData.search=this.value; renderKanbanBoard(); });
 if($('folio-stage-select')) $('folio-stage-select').addEventListener('change', function(){
   if(!currentConversation) return;
