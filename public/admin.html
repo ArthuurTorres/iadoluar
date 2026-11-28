@@ -439,26 +439,36 @@
         <aside class="inbox-folio-pane">
           <div class="folio-card">
             <div class="folio-top">
-              <div class="folio-kicker">Cartão de Reserva</div>
+              <div class="folio-top-row">
+                <div class="folio-kicker">Cartão de Reserva</div>
+                <span class="folio-stage-pill" id="res-funnel-pill" data-stage="novo">Novo Lead</span>
+              </div>
               <div class="folio-suite" id="res-room-hero">Sem suíte definida</div>
               <div class="folio-price" id="res-quote-box" style="display:none">
                 <span class="folio-price-val" id="res-quote-val">—</span>
                 <span class="folio-price-sub" id="res-quote-sub"></span>
               </div>
             </div>
+            <div class="folio-funnel-bar" id="res-funnel-bar" title="Progresso no funil de reservas">
+              <span class="folio-funnel-seg"></span>
+              <span class="folio-funnel-seg"></span>
+              <span class="folio-funnel-seg"></span>
+              <span class="folio-funnel-seg"></span>
+              <span class="folio-funnel-seg"></span>
+            </div>
             <div class="folio-body">
               <ul class="kv-list" style="margin-top:0">
                 <li class="kv-row"><span class="kv-k">Datas</span><span class="kv-v" id="res-dates">—</span></li>
                 <li class="kv-row"><span class="kv-k">Hóspedes</span><span class="kv-v" id="res-guests">—</span></li>
                 <li class="kv-row"><span class="kv-k">Suíte</span><span class="kv-v" id="res-room">—</span></li>
-                <li class="kv-row"><span class="kv-k">Estágio</span><span class="kv-v" id="res-status">—</span></li>
+                <li class="kv-row"><span class="kv-k">Etapa atual</span><span class="kv-v" id="res-status">—</span></li>
               </ul>
             </div>
             <div class="folio-actions">
-              <div class="field" style="margin-bottom:10px">
-                <label for="folio-stage-select">Etapa no Funil (pausa/reativa IA)</label>
-                <select id="folio-stage-select" class="select" style="height:34px;font-size:12.5px">
-                  <option value="">Automático · IA ativa</option>
+              <div class="field" style="margin-bottom:2px">
+                <label for="folio-stage-select">Mover etapa no Funil</label>
+                <select id="folio-stage-select" class="select" style="height:36px;font-size:12.5px">
+                  <option value="" id="folio-stage-auto-opt">Automático (IA define)</option>
                   <option value="novo">Novo Lead · IA ativa</option>
                   <option value="qualificacao">Em Qualificação · IA ativa</option>
                   <option value="cotacao">Cotação Enviada · IA ativa</option>
@@ -469,20 +479,23 @@
                   <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
                 </select>
               </div>
-              <button class="btn btn-sale btn-sm" id="btn-close-sale" style="width:100%;margin-bottom:8px"><svg class="ico ico-sm"><use href="#i-check"/></svg> Venda Fechada (Confirmar Reserva)</button>
+              <button class="btn btn-sale btn-sm" id="btn-close-sale" style="width:100%"><svg class="ico ico-sm"><use href="#i-check"/></svg> Venda Fechada (Confirmar Reserva)</button>
               <button class="btn btn-dark btn-sm" id="btn-copy-resume" style="width:100%"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar resumo da reserva</button>
             </div>
+          </div>
+
+          <div class="card" style="padding:16px 18px">
+            <div class="card-title-row">
+              <h2>Jornada da IA</h2>
+              <span class="journey-head-badge" id="res-journey-count">0/5</span>
+            </div>
+            <div id="res-milestones" class="empty-note" style="padding:12px 0">Selecione um hóspede.</div>
           </div>
 
           <div class="card" style="padding:16px 18px">
             <div class="card-title-row"><h2>Anotações da equipe</h2></div>
             <textarea id="folio-notes" class="folio-notes" placeholder="Ex.: Sinal 50% pago via Pix, pediu berço extra..." style="margin-top:8px"></textarea>
             <button class="btn btn-ghost btn-sm" id="btn-save-notes" style="width:100%;margin-top:8px"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar anotação</button>
-          </div>
-
-          <div class="card" style="padding:16px 18px">
-            <div class="card-title-row"><h2>Jornada da IA</h2></div>
-            <div id="res-milestones" class="empty-note" style="padding:14px 0">Selecione um hóspede.</div>
           </div>
         </aside>
       </div>
@@ -1300,15 +1313,31 @@ document.querySelectorAll('.inbox-tab').forEach(function(b){
   b.addEventListener('click', function(){ convState.filter=this.dataset.convFilter; syncInboxTabs(); renderConvList(); });
 });
 
+function computeLeadFunnelStage(state, humanTakeover){
+  if(state && state.kanbanStage){
+    return { id: state.kanbanStage, manual: true };
+  }
+  if(humanTakeover || (state && state.handoffConfirmed)){
+    return { id: 'fechamento', manual: false };
+  }
+  if(state && (state.quotePresented || state.lastQuote)){
+    return { id: 'cotacao', manual: false };
+  }
+  if(state && (state.checkIn || state.checkOut || state.adults!=null || state.selectedRoom || state.lastAvailability)){
+    return { id: 'qualificacao', manual: false };
+  }
+  return { id: 'novo', manual: false };
+}
+
 function renderFolio(state, humanTakeover){
   currentConversationState=state||null;
-  var dates='—', guests='—', room='—', stage='Em atendimento';
+  var dates='—', guests='—', room='—';
   var qBox=$('res-quote-box'); qBox.style.display='none';
   if(state){
     if(state.checkIn&&state.checkOut){
       var d1=new Date(state.checkIn+'T12:00:00'), d2=new Date(state.checkOut+'T12:00:00');
       var n=(!isNaN(d1)&&!isNaN(d2)&&d2>d1)?Math.round((d2-d1)/86400000):0;
-      dates=fmtISODate(state.checkIn)+' → '+fmtISODate(state.checkOut)+(n?' ('+n+'n)':'');
+      dates=fmtISODate(state.checkIn).slice(0,5)+' → '+fmtISODate(state.checkOut).slice(0,5)+(n?' · '+n+'n':'');
     }
     var g=[];
     if(state.adults!=null) g.push(state.adults+(state.adults===1?' adulto':' adultos'));
@@ -1319,36 +1348,64 @@ function renderFolio(state, humanTakeover){
     if(g.length) guests=g.join(' · ');
     if(state.selectedRoom) room='Suíte '+state.selectedRoom;
 
-    var avail=state.lastAvailability&&(state.lastAvailability.result||state.lastAvailability);
     var quote=state.lastQuote&&(state.lastQuote.result||state.lastQuote);
     var qParams=state.lastQuote&&state.lastQuote.params?state.lastQuote.params:{};
-
-    if(humanTakeover||state.handoffConfirmed) stage='Aguardando equipe';
-    else if(state.quotePresented) stage='Cotação enviada';
-    else if(quote) stage='Cotação gerada';
-    else if(avail) stage=avail.available?'Vaga confirmada':'Sem vaga';
 
     if(quote&&quote.total!=null){
       qBox.style.display='flex';
       $('res-quote-val').textContent=fmtBRL(quote.total);
       var sub=[];
-      if(quote.nights) sub.push(quote.nights+' noites');
+      if(quote.nights) sub.push(quote.nights+(quote.nights===1?' noite':' noites'));
       if(state.quotePresented) sub.push('enviada');
       $('res-quote-sub').textContent=sub.join(' · ');
       if(room==='—'&&(quote.room||qParams.room)) room='Suíte '+(quote.room||qParams.room);
     }
-  } else if(humanTakeover){ stage='Aguardando equipe'; }
+  }
+
+  // Etapa exata do funil (sincronizada 100% com o Kanban)
+  var funnel=computeLeadFunnelStage(state, humanTakeover);
+  var colMeta=(KANBAN_COLS.find(function(c){ return c.id===funnel.id; })||{label:'Novo Lead'});
+  var stageLabel=colMeta.label;
+  var pill=$('res-funnel-pill');
+  if(pill){
+    pill.setAttribute('data-stage', funnel.id);
+    pill.textContent=stageLabel+(funnel.manual?' · Manual':' · Auto');
+  }
+  var bar=$('res-funnel-bar');
+  if(bar){
+    var order=['novo','qualificacao','cotacao','fechamento','confirmada'];
+    var idx=order.indexOf(funnel.id);
+    var segs=bar.querySelectorAll('.folio-funnel-seg');
+    segs.forEach(function(seg, i){
+      seg.className='folio-funnel-seg';
+      if(funnel.id==='revisao_ia'||funnel.id==='perdida'){ if(i<=2) seg.classList.add('warn'); }
+      else if(funnel.id==='sem_contato'){ if(i<=1) seg.classList.add('curr'); }
+      else if(idx>=0){
+        if(i<idx || funnel.id==='confirmada') seg.classList.add('done');
+        else if(i===idx) seg.classList.add('curr');
+      }
+    });
+  }
 
   $('res-room-hero').textContent=room!=='—'?room:'Sem suíte definida';
   $('res-dates').textContent=dates;
   $('res-guests').textContent=guests;
   $('res-room').textContent=room;
-  $('res-status').textContent=stage;
+  $('res-status').textContent=stageLabel;
+
+  var autoOpt=$('folio-stage-auto-opt');
+  if(autoOpt) autoOpt.textContent=funnel.manual?'Automático (voltar para IA)':('Automático · Atual: '+stageLabel);
   if($('folio-stage-select')) $('folio-stage-select').value=(state&&state.kanbanStage)?state.kanbanStage:'';
   if($('folio-notes')) $('folio-notes').value=(state&&state.notes)?state.notes:'';
 
   var mBox=$('res-milestones');
-  if(!state){ mBox.innerHTML='<div class="empty-note" style="padding:10px 0">Sem dados estruturados ainda.</div>'; return; }
+  var jCount=$('res-journey-count');
+  if(!state){
+    mBox.className='empty-note';
+    mBox.innerHTML='Sem dados estruturados ainda.';
+    if(jCount) jCount.textContent='0/5';
+    return;
+  }
   var steps=[
     {done:!!state.regionAsked, label:'Região e localização apresentadas'},
     {done:!!(state.checkIn&&state.checkOut&&state.adults!=null), label:'Datas e grupo coletados'},
@@ -1356,7 +1413,17 @@ function renderFolio(state, humanTakeover){
     {done:!!(state.quotePresented||state.lastQuote), label:'Cotação calculada e apresentada'},
     {done:!!(humanTakeover||state.handoffConfirmed), label:'Encaminhado para equipe humana'}
   ];
-  mBox.innerHTML='<ul class="stepper">'+steps.map(function(s){ return '<li><span class="step-dot'+(s.done?'':' off')+'"></span><span>'+s.label+'</span></li>'; }).join('')+'</ul>';
+  var doneCount=steps.filter(function(s){ return s.done; }).length;
+  var firstPending=steps.findIndex(function(s){ return !s.done; });
+  if(jCount) jCount.textContent=doneCount+'/5';
+  mBox.className='';
+  mBox.style.padding='0';
+  mBox.innerHTML='<ul class="stepper">'+steps.map(function(s, idx){
+    var cls=s.done?'is-done':(idx===firstPending?'is-curr':'');
+    var dotCls=s.done?'step-dot':(idx===firstPending?'step-dot curr':'step-dot off');
+    var icon=s.done?'✓':String(idx+1);
+    return '<li class="'+cls+'"><span class="'+dotCls+'">'+icon+'</span><span>'+s.label+'</span></li>';
+  }).join('')+'</ul>';
 }
 
 $('btn-copy-resume').addEventListener('click', function(){
