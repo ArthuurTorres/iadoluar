@@ -11,6 +11,7 @@ const { getCalendarData, checkAvailability } = require('./adapters/hospedinn');
 const { getCatalog, updateCatalogItem, getCatalogImagePath } = require('./utils/catalog');
 const { recommendRooms } = require('./orchestrator/journey');
 const calendarStore = require('./utils/calendarStore');
+const resourcesStore = require('./utils/resourcesStore');
 const { calculateQuote, formatQuote, formatBRL, formatDateBR } = require('./utils/pricing');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const iaSwitch = require('./utils/switch');
@@ -1678,6 +1679,114 @@ app.all('/admin/calendar/holds', requireAdmin, (_req, res) => res.status(403).js
 app.all('/admin/calendar/holds/:id', requireAdmin, (_req, res) => res.status(403).json({ ok: false, error: CALENDAR_LOCKED_MSG }));
 app.all('/admin/calendar/moves', requireAdmin, (_req, res) => res.status(403).json({ ok: false, error: CALENDAR_LOCKED_MSG }));
 app.all('/admin/calendar/moves/:bookingId', requireAdmin, (_req, res) => res.status(403).json({ ok: false, error: CALENDAR_LOCKED_MSG }));
+
+// ── Recursos & Respostas Pré-definidas (Pastas, Mensagens e Áudios) ──
+app.get('/admin/resources', requireAdmin, (_req, res) => {
+  try {
+    res.json({ ok: true, ...resourcesStore.getAll() });
+  } catch (err) {
+    res.status(500).json({ error: 'Falha ao carregar recursos' });
+  }
+});
+
+app.post('/admin/resources/folders', requireAdmin, (req, res) => {
+  try {
+    const folder = resourcesStore.createFolder(req.body || {});
+    res.status(201).json({ ok: true, folder });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.put('/admin/resources/folders/:id', requireAdmin, (req, res) => {
+  try {
+    const folder = resourcesStore.updateFolder(req.params.id, req.body || {});
+    if (!folder) return res.status(404).json({ error: 'Pasta não encontrada' });
+    res.json({ ok: true, folder });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/admin/resources/folders/:id', requireAdmin, (req, res) => {
+  try {
+    const ok = resourcesStore.deleteFolder(req.params.id);
+    if (!ok) return res.status(404).json({ error: 'Pasta não encontrada' });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/admin/resources/items', requireAdmin, (req, res) => {
+  try {
+    const item = resourcesStore.createItem(req.body || {});
+    res.status(201).json({ ok: true, item });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.put('/admin/resources/items/:id', requireAdmin, (req, res) => {
+  try {
+    const item = resourcesStore.updateItem(req.params.id, req.body || {});
+    if (!item) return res.status(404).json({ error: 'Recurso não encontrado' });
+    res.json({ ok: true, item });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/admin/resources/items/:id', requireAdmin, (req, res) => {
+  try {
+    const ok = resourcesStore.deleteItem(req.params.id);
+    if (!ok) return res.status(404).json({ error: 'Recurso não encontrado' });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Envia recurso pré-definido (texto ou áudio) diretamente para um hóspede no WhatsApp
+app.post('/admin/conversations/:phone/resource', requireAdmin, async (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) return res.status(400).json({ error: 'phone inválido' });
+  const { resourceId } = req.body || {};
+  const item = resourcesStore.getItemById(resourceId);
+  if (!item) return res.status(404).json({ error: 'Recurso não encontrado' });
+
+  try {
+    if (item.kind === 'audio') {
+      const audioPath = resourcesStore.getAudioFilePath(item.audioFile);
+      if (!audioPath) return res.status(404).json({ error: 'Arquivo de áudio não encontrado' });
+      const b64 = fs.readFileSync(audioPath).toString('base64');
+      const result = await sendWhatsAppAudio(phone, b64);
+      if (!result.success) return res.status(502).json({ error: result.error || 'Falha ao enviar áudio' });
+      const hist = `[AUDIO:/resource-audio/${item.audioFile}]\n🎤 ${item.title}`;
+      appendMessage(phone, 'assistant', hist);
+      triggerHandoff(phone, 'admin_resource_audio');
+      return res.json({ ok: true, kind: 'audio' });
+    }
+    const result = await sendText(phone, item.content);
+    if (!result.success) return res.status(502).json({ error: result.error || 'Falha ao enviar mensagem' });
+    appendMessage(phone, 'assistant', item.content);
+    triggerHandoff(phone, 'admin_resource_text');
+    return res.json({ ok: true, kind: 'text' });
+  } catch (err) {
+    logError('[admin] Falha ao enviar recurso', err.message);
+    return res.status(500).json({ error: 'Falha ao enviar recurso' });
+  }
+});
+
+app.get('/resource-audio/:file', (req, res) => {
+  const full = resourcesStore.getAudioFilePath(req.params.file);
+  if (!full) return res.status(404).end();
+  res.sendFile(full);
+});
+
+app.get('/resources.js', (_req, res) => {
+  res.type('application/javascript').sendFile(path.join(__dirname, '..', 'public', 'resources.js'));
+});
 
 // Admin panel (public page; endpoints still require token)
 app.get('/admin.css', (_req, res) => {

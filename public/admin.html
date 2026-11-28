@@ -49,6 +49,8 @@
 <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
 <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
 <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 3v4M21 5h-4M5 17v4M7 19H3"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
+<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
 </defs></svg>
 
 <!-- LOGIN SPLIT SCREEN -->
@@ -103,45 +105,60 @@
       <kbd>Ctrl K</kbd>
     </button>
 
-    <!-- Global AI Master Power Switch -->
-    <div class="rail-ai-box" id="rail-ai-box">
-      <div class="rail-ai-head" id="rail-ai-toggle-head" title="Clique para ligar ou desligar a IA">
-        <div class="rail-ai-title"><span id="status-dot" class="status-dot"></span><span id="status-text">Verificando...</span></div>
-        <span class="rail-ai-badge" id="rail-ai-badge">...</span>
-      </div>
-      <div class="rail-ai-sub" id="status-sub" style="margin-bottom:12px">Conectando ao servidor</div>
-      <button type="button" class="power-switch" id="btn-power-switch" role="switch" aria-checked="false" aria-label="Ligar ou desligar IA no WhatsApp">
-        <span class="ps-track">
-          <span class="ps-label ps-label-on">ON</span>
-          <span class="ps-label ps-label-off">OFF</span>
-          <span class="ps-thumb">
-            <svg viewBox="0 0 24 24" class="ps-ico" aria-hidden="true"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
-          </span>
+    <!-- Collapsible Group: Operação -->
+    <div class="rail-group" id="rail-group-ops" data-group="ops">
+      <button type="button" class="rail-section-btn" data-toggle-group="ops" aria-expanded="true">
+        <span>Operação</span>
+        <svg class="ico ico-sm rail-chev"><use href="#i-chevron"/></svg>
+      </button>
+      <nav class="rail-nav" aria-label="Operação">
+        <button class="nav-item active" data-screen="conversations"><svg class="ico"><use href="#i-chat"/></svg> Atendimentos <span id="nav-handoff-badge" class="nav-badge">0</span></button>
+        <button class="nav-item" data-screen="kanban"><svg class="ico"><use href="#i-kanban"/></svg> Funil Kanban</button>
+        <button class="nav-item" data-screen="simulator"><svg class="ico"><use href="#i-sparkles"/></svg> Simulador &amp; Cotação</button>
+        <button class="nav-item" data-screen="calendar"><svg class="ico"><use href="#i-calendar"/></svg> Calendário HospedInn</button>
+        <button class="nav-item" data-screen="resources"><svg class="ico"><use href="#i-folder"/></svg> Recursos &amp; Respostas</button>
+        <button class="nav-item" id="nav-open-catalog"><svg class="ico"><use href="#i-grid"/></svg> Catálogo WhatsApp</button>
+        <button class="nav-item" data-screen="panel"><svg class="ico"><use href="#i-home"/></svg> Visão Geral &amp; KPIs</button>
+      </nav>
+    </div>
+
+    <div class="rail-spacer"></div>
+
+    <!-- Collapsible Group: Inteligência (IA) — minimizado por padrão e afastado -->
+    <div class="rail-group rail-group-ia collapsed" id="rail-group-ia" data-group="ia">
+      <button type="button" class="rail-section-btn" data-toggle-group="ia" aria-expanded="false">
+        <span style="display:inline-flex;align-items:center;gap:6px"><svg class="ico ico-sm" style="width:13px;height:13px"><use href="#i-cpu"/></svg> Inteligência (IA)</span>
+        <span style="display:inline-flex;align-items:center;gap:6px">
+          <span id="nav-incidents-group-badge" class="nav-badge danger" style="position:static;margin:0">0</span>
+          <svg class="ico ico-sm rail-chev"><use href="#i-chevron"/></svg>
         </span>
+      </button>
+      <nav class="rail-nav" aria-label="Inteligência">
+        <button class="nav-item" data-screen="incidents"><svg class="ico"><use href="#i-alert"/></svg> Relatórios IA <span id="nav-incidents-badge" class="nav-badge danger">0</span></button>
+        <button class="nav-item" data-screen="prompt"><svg class="ico"><use href="#i-book"/></svg> Manual da IA</button>
+        <button class="nav-item" data-screen="llm-config"><svg class="ico"><use href="#i-cpu"/></svg> Modelo &amp; Motor</button>
+        <button class="nav-item" data-screen="functions"><svg class="ico"><use href="#i-concierge"/></svg> Serviços</button>
+      </nav>
+    </div>
+
+    <!-- Compact Global AI Switch at the Bottom of Sidebar -->
+    <div class="rail-ai-compact" id="rail-ai-box" title="Controla se a IA responde automaticamente no WhatsApp">
+      <div class="rail-ai-c-left" id="rail-ai-toggle-head">
+        <span id="status-dot" class="status-dot"></span>
+        <div class="rail-ai-c-txt">
+          <span id="status-text" class="rail-ai-c-lbl">Verificando...</span>
+          <span id="status-sub" class="rail-ai-c-sub">WhatsApp IA</span>
+        </div>
+        <span class="rail-ai-badge" id="rail-ai-badge" style="display:none">...</span>
+      </div>
+      <button type="button" class="mini-power-switch" id="btn-power-switch" role="switch" aria-checked="false" aria-label="Ligar ou desligar IA no WhatsApp">
+        <span class="mps-thumb"></span>
       </button>
       <div class="rail-ai-seg" id="rail-ai-seg" style="display:none" aria-hidden="true">
         <button class="rail-seg-btn" id="btn-enable">Ligada</button>
         <button class="rail-seg-btn" id="btn-disable">Pausada</button>
       </div>
     </div>
-
-    <div class="rail-section">Operação</div>
-    <nav class="rail-nav" aria-label="Operação">
-      <button class="nav-item active" data-screen="conversations"><svg class="ico"><use href="#i-chat"/></svg> Atendimentos <span id="nav-handoff-badge" class="nav-badge">0</span></button>
-      <button class="nav-item" data-screen="kanban"><svg class="ico"><use href="#i-kanban"/></svg> Funil Kanban</button>
-      <button class="nav-item" data-screen="simulator"><svg class="ico"><use href="#i-sparkles"/></svg> Simulador &amp; Cotação</button>
-      <button class="nav-item" data-screen="calendar"><svg class="ico"><use href="#i-calendar"/></svg> Calendário HospedInn</button>
-      <button class="nav-item" id="nav-open-catalog"><svg class="ico"><use href="#i-grid"/></svg> Catálogo WhatsApp</button>
-      <button class="nav-item" data-screen="panel"><svg class="ico"><use href="#i-home"/></svg> Visão Geral &amp; KPIs</button>
-    </nav>
-
-    <div class="rail-section">Inteligência</div>
-    <nav class="rail-nav" aria-label="Inteligência">
-      <button class="nav-item" data-screen="incidents"><svg class="ico"><use href="#i-alert"/></svg> Relatórios IA <span id="nav-incidents-badge" class="nav-badge danger">0</span></button>
-      <button class="nav-item" data-screen="prompt"><svg class="ico"><use href="#i-book"/></svg> Manual da IA</button>
-      <button class="nav-item" data-screen="llm-config"><svg class="ico"><use href="#i-cpu"/></svg> Modelo &amp; Motor</button>
-      <button class="nav-item" data-screen="functions"><svg class="ico"><use href="#i-concierge"/></svg> Serviços</button>
-    </nav>
 
     <div class="rail-foot">
       <div class="rail-server" id="rail-server">porta 4000</div>
@@ -423,7 +440,21 @@
 
           <div id="conv-messages" class="chat-msgs"></div>
 
+          <!-- Detailed Resources Drawer inside Chat (opens above composer) -->
+          <div id="chat-res-panel" class="chat-res-panel" style="display:none">
+            <div class="chat-res-head">
+              <div class="chat-res-tabs" id="chat-res-folders"></div>
+              <div style="display:flex;align-items:center;gap:6px">
+                <input type="text" id="chat-res-search" class="input chat-res-search" placeholder="Filtrar recursos...">
+                <button type="button" class="btn btn-ghost btn-sm" id="chat-res-manage" title="Gerenciar pastas e recursos">Gerenciar</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="chat-res-close" aria-label="Fechar">✕</button>
+              </div>
+            </div>
+            <div id="chat-res-list" class="chat-res-list">Carregando recursos...</div>
+          </div>
+
           <div id="quick-replies" class="quick-replies" aria-label="Respostas rápidas">
+            <button type="button" class="qr-btn qr-res-trigger" id="btn-chat-resources"><svg class="ico ico-sm" style="width:13px;height:13px"><use href="#i-folder"/></svg> Recursos &amp; Áudios</button>
             <button class="qr-btn" data-qr="pix">Sinal 50% (Pix)</button>
             <button class="qr-btn" data-qr="checkin">Check-in &amp; Café</button>
             <button class="qr-btn" data-qr="local">Localização</button>
@@ -460,6 +491,7 @@
                 <button type="button" class="btn-tool" id="btn-attach-media" title="Anexar foto ou documento (PDF, imagem...)">📎</button>
                 <button type="button" class="btn-tool" id="btn-record-audio" title="Gravar áudio (HTTPS) ou enviar arquivo de áudio">🎤</button>
                 <button type="button" class="btn-tool" id="btn-open-catalog" title="Abrir Catálogo de Suítes do WhatsApp">🏡</button>
+                <button type="button" class="btn-tool" id="btn-open-resources-tool" title="Recursos, Mensagens & Áudios salvos">📁</button>
               </div>
               <input type="text" id="conv-reply" class="input" placeholder="Escreva uma resposta ou legenda...">
               <button class="btn btn-brand btn-icon" id="btn-send-reply" title="Enviar"><svg class="ico ico-sm"><use href="#i-send"/></svg></button>
@@ -636,13 +668,29 @@
           </div>
 
           <div class="sim-inputs-grid">
-            <div class="sim-field">
-              <label for="sim-in">Check-in</label>
-              <input type="date" id="sim-in" class="input">
-            </div>
-            <div class="sim-field">
-              <label for="sim-out">Check-out</label>
-              <input type="date" id="sim-out" class="input">
+            <div class="sim-field sim-field-range" style="position:relative">
+              <label>Período (clique início → fim)</label>
+              <input type="hidden" id="sim-in">
+              <input type="hidden" id="sim-out">
+              <button type="button" class="sim-range-btn" id="sim-range-btn" aria-expanded="false">
+                <svg class="ico ico-sm"><use href="#i-calendar"/></svg>
+                <span class="sim-rb-dates">
+                  <strong id="sim-rb-in">—</strong>
+                  <span class="sim-rb-arrow">→</span>
+                  <strong id="sim-rb-out">—</strong>
+                </span>
+                <span class="sim-rb-hint" id="sim-rb-hint">Escolher datas</span>
+              </button>
+              <div id="sim-range-pop" class="sim-range-pop" style="display:none">
+                <div class="srp-head">
+                  <button type="button" class="cal-seg-btn" id="srp-prev" aria-label="Mês anterior">‹</button>
+                  <strong id="srp-month-lbl">—</strong>
+                  <button type="button" class="cal-seg-btn" id="srp-next" aria-label="Próximo mês">›</button>
+                </div>
+                <div class="srp-step-hint" id="srp-step-hint">1. Clique na data de Check-in</div>
+                <div class="srp-dow"><span>D</span><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span></div>
+                <div id="srp-grid" class="srp-grid"></div>
+              </div>
             </div>
 
             <div class="sim-field">
@@ -686,6 +734,47 @@
             <p>Escolha as datas e o número de pessoas acima e clique em <strong>Consultar &amp; Cotar</strong> para verificar disponibilidade em tempo real no Hospedin.</p>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- ==================== 2B-4. RECURSOS & RESPOSTAS (PASTAS, TEXTOS E ÁUDIOS) ==================== -->
+    <div id="view-resources" class="screen">
+      <div class="stage-head">
+        <div>
+          <h1>Recursos &amp; Respostas Pré-definidas</h1>
+          <p class="stage-sub">Organize mensagens prontas e áudios gravados em pastas para enviar com 1 clique dentro dos atendimentos.</p>
+        </div>
+        <div class="stage-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="res-btn-new-folder"><svg class="ico ico-sm"><use href="#i-plus"/></svg> Nova pasta</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="res-btn-new-audio">🎤 Novo áudio</button>
+          <button type="button" class="btn btn-brand btn-sm" id="res-btn-new-text"><svg class="ico ico-sm"><use href="#i-plus"/></svg> Nova mensagem</button>
+        </div>
+      </div>
+
+      <div class="res-layout">
+        <aside class="card res-folders-pane">
+          <div class="card-title-row" style="margin-bottom:10px">
+            <h2>Pastas</h2>
+          </div>
+          <div id="res-folders-list" class="res-folders-list"></div>
+        </aside>
+
+        <section class="res-items-pane">
+          <div class="res-toolbar">
+            <div class="search-box" style="flex:1;max-width:360px;height:36px">
+              <svg class="ico ico-sm"><use href="#i-search"/></svg>
+              <input type="text" id="res-search" placeholder="Buscar mensagem ou áudio...">
+            </div>
+            <div class="cal-filter-chips" id="res-kind-filters">
+              <button type="button" class="cal-chip active" data-rk="all">Todos</button>
+              <button type="button" class="cal-chip" data-rk="text">Mensagens</button>
+              <button type="button" class="cal-chip" data-rk="audio">Áudios</button>
+            </div>
+          </div>
+          <div id="res-items-grid" class="res-items-grid">
+            <div class="empty-note">Carregando recursos...</div>
+          </div>
+        </section>
       </div>
     </div>
 
@@ -989,6 +1078,71 @@
 <!-- FLOATING HOVER POPOVER FOR BOOKING BARS -->
 <div id="cal-tooltip" class="cal-tooltip" aria-hidden="true"></div>
 
+<!-- MODAL ALERTA DE CONFIRMAÇÃO PARA DESATIVAR A IA -->
+<div id="ai-disable-confirm-modal" class="overlay" role="dialog" aria-modal="true" aria-label="Confirmar desativação da IA">
+  <div class="modal" style="max-width:420px">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+      <span style="width:36px;height:36px;border-radius:10px;background:var(--danger-soft);color:var(--danger);display:inline-flex;align-items:center;justify-content:center"><svg class="ico"><use href="#i-alert"/></svg></span>
+      <h2 style="font-size:18px">Desativar a IA no WhatsApp?</h2>
+    </div>
+    <p style="font-size:13.5px;color:var(--ink-2);line-height:1.5;margin-bottom:18px">
+      Ao desativar, a IA vai <strong>parar de responder automaticamente</strong> todos os novos hóspedes no WhatsApp até você ativá-la novamente.
+    </p>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-disable-ai">Cancelar</button>
+      <button type="button" class="btn btn-danger btn-sm" id="btn-confirm-disable-ai">Sim, desativar IA</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL CRIAR / EDITAR RECURSO (TEXTO OU ÁUDIO) -->
+<div id="res-item-modal" class="overlay" role="dialog" aria-modal="true" aria-label="Recurso pré-definido">
+  <div class="modal cal-modal">
+    <div class="cal-modal-head">
+      <div>
+        <h2 id="rim-title">Nova Mensagem Pré-definida</h2>
+        <p class="stage-sub" style="margin-top:2px">Disponível imediatamente dentro de todas as conversas.</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="rim-close">✕</button>
+    </div>
+    <form id="rim-form" class="cal-modal-body">
+      <input type="hidden" id="rim-id" value="">
+      <input type="hidden" id="rim-kind" value="text">
+      <div class="cal-form-grid" style="margin-bottom:12px">
+        <div class="field">
+          <label for="rim-name">Título</label>
+          <input type="text" id="rim-name" class="input" placeholder="Ex.: Chave Pix da Pousada" required>
+        </div>
+        <div class="field">
+          <label for="rim-folder">Pasta</label>
+          <select id="rim-folder" class="select"></select>
+        </div>
+      </div>
+
+      <div id="rim-text-wrap" class="field">
+        <label for="rim-content">Texto da mensagem</label>
+        <textarea id="rim-content" class="folio-notes" rows="5" placeholder="Escreva a mensagem que será enviada ao hóspede..."></textarea>
+      </div>
+
+      <div id="rim-audio-wrap" style="display:none">
+        <label style="font-size:11.5px;font-weight:600;color:var(--ink-2);display:block;margin-bottom:6px">Áudio (grave agora ou selecione um arquivo)</label>
+        <div class="rim-audio-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="rim-rec-btn">🎤 Gravar do microfone</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="rim-upload-btn">📎 Escolher arquivo de áudio</button>
+          <input type="file" id="rim-audio-file" accept="audio/*" style="display:none">
+          <span id="rim-rec-status" style="font-size:12px;color:var(--ink-3)"></span>
+        </div>
+        <audio id="rim-audio-preview" controls style="width:100%;margin-top:10px;display:none"></audio>
+      </div>
+
+      <div class="cal-modal-foot" style="padding:14px 0 0;border-top:1px solid var(--line);margin-top:16px">
+        <button type="button" class="btn btn-ghost btn-sm" id="rim-cancel">Cancelar</button>
+        <button type="submit" class="btn btn-brand btn-sm" id="rim-save"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar recurso</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- COMMAND PALETTE (Ctrl K) -->
 <div id="cmd-overlay" class="overlay cmd-overlay" role="dialog" aria-modal="true" aria-label="Comandos rápidos">
   <div class="cmd-box">
@@ -1067,6 +1221,12 @@ function showScreen(name){
   if(name==='kanban') loadKanban();
   if(name==='calendar' && window.HospedinCalendar) window.HospedinCalendar.load();
   if(name==='simulator' && window.HospedinCalendar && window.HospedinCalendar.initSimulator) window.HospedinCalendar.initSimulator();
+  if(name==='resources' && window.AdminResources) window.AdminResources.load();
+  // Auto-expand Inteligência group if navigating to one of its screens
+  if(['incidents','prompt','llm-config','functions'].indexOf(name)!==-1){
+    var iaGrp=$('rail-group-ia');
+    if(iaGrp) iaGrp.classList.remove('collapsed');
+  }
   if(name==='incidents') loadIncidents();
   if(name==='prompt') loadPromptEditor();
   if(name==='functions') loadFunctions();
@@ -1173,16 +1333,45 @@ function setAiEnabled(enable){
     if(psw) psw.disabled=false;
   });
 }
+function requestAiToggle(targetEnable){
+  if(currentAiEnabled===targetEnable) return;
+  if(!targetEnable){
+    var m=$('ai-disable-confirm-modal');
+    if(m){ m.classList.add('active'); return; }
+  }
+  setAiEnabled(targetEnable);
+}
+if($('btn-cancel-disable-ai')) $('btn-cancel-disable-ai').addEventListener('click', function(){
+  $('ai-disable-confirm-modal').classList.remove('active');
+});
+if($('btn-confirm-disable-ai')) $('btn-confirm-disable-ai').addEventListener('click', function(){
+  $('ai-disable-confirm-modal').classList.remove('active');
+  setAiEnabled(false);
+});
+if($('ai-disable-confirm-modal')) $('ai-disable-confirm-modal').addEventListener('click', function(ev){
+  if(ev.target===$('ai-disable-confirm-modal')) $('ai-disable-confirm-modal').classList.remove('active');
+});
+
+// Collapsible sidebar nav groups (Inteligência começa minimizada por padrão)
+document.querySelectorAll('[data-toggle-group]').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    var grp=btn.closest('.rail-group');
+    if(!grp) return;
+    var collapsed=grp.classList.toggle('collapsed');
+    btn.setAttribute('aria-expanded', collapsed?'false':'true');
+  });
+});
+
 if($('btn-power-switch')) $('btn-power-switch').addEventListener('click', function(){
-  setAiEnabled(currentAiEnabled === null ? true : !currentAiEnabled);
+  requestAiToggle(currentAiEnabled === null ? true : !currentAiEnabled);
 });
 if($('rail-ai-toggle-head')) $('rail-ai-toggle-head').addEventListener('click', function(){
   if(currentAiEnabled===null) return;
-  setAiEnabled(!currentAiEnabled);
+  requestAiToggle(!currentAiEnabled);
 });
 if($('mobile-ai-pill')) $('mobile-ai-pill').addEventListener('click', function(){
   if(currentAiEnabled===null) return;
-  setAiEnabled(!currentAiEnabled);
+  requestAiToggle(!currentAiEnabled);
 });
 
 function fetchAll(){
@@ -2750,6 +2939,7 @@ function renderCmd(q){
     {g:'Telas',i:'i-kanban',l:'Funil Kanban',s:'Pipeline',r:function(){showScreen('kanban')}},
     {g:'Telas',i:'i-sparkles',l:'Simulador & Cotação',s:'Vagas e Preço',r:function(){showScreen('simulator')}},
     {g:'Telas',i:'i-calendar',l:'Calendário HospedInn',s:'Reservas',r:function(){showScreen('calendar')}},
+    {g:'Telas',i:'i-folder',l:'Recursos & Respostas',s:'Mensagens e Áudios',r:function(){showScreen('resources')}},
     {g:'Telas',i:'i-home',l:'Visão Geral & KPIs',s:'Recepção',r:function(){showScreen('panel')}},
     {g:'Telas',i:'i-alert',l:'Relatórios IA',s:'Aprimoramento',r:function(){showScreen('incidents')}},
     {g:'Telas',i:'i-book',l:'Manual da IA',s:'Prompt',r:function(){showScreen('prompt')}},
@@ -2845,6 +3035,16 @@ window.__adminBridge = {
   api: api,
   showToast: showToast,
   showScreen: showScreen,
+  getCurrentConversation: function(){ return currentConversation; },
+  insertIntoReply: function(txt){
+    var inp=$('conv-reply');
+    if(!inp) return;
+    inp.value = inp.value ? (inp.value + ' ' + txt) : txt;
+    inp.focus();
+  },
+  refreshActiveChat: function(){
+    if(currentConversation) showConversation(currentConversation, true);
+  },
 };
 
 // BOOT (restaura última tela onde parou)
@@ -2888,5 +3088,6 @@ setInterval(function(){
 })();
 </script>
 <script src="/calendar.js"></script>
+<script src="/resources.js"></script>
 </body>
 </html>

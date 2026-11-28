@@ -700,6 +700,143 @@
   // =========================================================================
   // 2. SIMULADOR & COTAÇÃO (DEDICATED INTERACTIVE SCREEN + PANORAMA DA ÉPOCA)
   // =========================================================================
+  // ── VISUAL CLICK-START → CLICK-END DATE RANGE PICKER (SIMULADOR) ──
+  var picker = {
+    open: false,
+    year: nowDate.getFullYear(),
+    month: nowDate.getMonth(),
+    tempStart: null,
+    hoverIso: null,
+  };
+
+  function syncRangeButtonUI() {
+    var cIn = $('sim-in')?.value;
+    var cOut = $('sim-out')?.value;
+    if ($('sim-rb-in')) $('sim-rb-in').textContent = cIn ? formatDateBR(cIn) : 'Check-in';
+    if ($('sim-rb-out')) $('sim-rb-out').textContent = cOut ? formatDateBR(cOut) : 'Check-out';
+    if ($('sim-rb-hint')) {
+      if (cIn && cOut && cOut > cIn) {
+        var n = diffDaysIso(cIn, cOut);
+        $('sim-rb-hint').textContent = n + (n === 1 ? ' noite' : ' noites');
+      } else {
+        $('sim-rb-hint').textContent = 'Escolher';
+      }
+    }
+    updateSimNightsBadge();
+  }
+
+  function updateRangePickerClasses() {
+    var grid = $('srp-grid');
+    if (!grid) return;
+    var curIn = picker.tempStart || $('sim-in')?.value || '';
+    var curOut = picker.tempStart
+      ? (picker.hoverIso && picker.hoverIso > picker.tempStart ? picker.hoverIso : '')
+      : ($('sim-out')?.value || '');
+
+    grid.querySelectorAll('.srp-day').forEach(function (btn) {
+      var iso = btn.dataset.iso;
+      btn.classList.toggle('is-start', iso === curIn);
+      btn.classList.toggle('is-end', Boolean(curOut && iso === curOut));
+      btn.classList.toggle('in-range', Boolean(curIn && curOut && iso > curIn && iso < curOut));
+    });
+  }
+
+  function renderRangePickerGrid() {
+    var grid = $('srp-grid');
+    var lbl = $('srp-month-lbl');
+    var hint = $('srp-step-hint');
+    if (!grid || !lbl) return;
+
+    lbl.textContent = MON_FULL[picker.month] + ' ' + picker.year;
+    if (hint) {
+      hint.textContent = picker.tempStart
+        ? ('2. Agora clique na data de Check-out (após ' + formatDateBR(picker.tempStart) + ')')
+        : '1. Clique na data de Check-in';
+    }
+
+    var first = new Date(Date.UTC(picker.year, picker.month, 1));
+    var daysInMonth = new Date(Date.UTC(picker.year, picker.month + 1, 0)).getUTCDate();
+    var startPad = first.getUTCDay();
+    var today = todayIso();
+
+    grid.innerHTML = '';
+    for (var s = 0; s < startPad; s++) {
+      var empty = document.createElement('span');
+      empty.className = 'srp-empty';
+      grid.appendChild(empty);
+    }
+
+    for (var d = 1; d <= daysInMonth; d++) {
+      var iso = picker.year + '-' + String(picker.month + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+      var isPast = iso < today;
+
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'srp-day' + (iso === today ? ' is-today' : '');
+      btn.dataset.iso = iso;
+      btn.textContent = String(d);
+      btn.disabled = isPast;
+
+      btn.addEventListener('mouseenter', (function (targetIso) {
+        return function () {
+          if (picker.tempStart && targetIso > picker.tempStart && picker.hoverIso !== targetIso) {
+            picker.hoverIso = targetIso;
+            updateRangePickerClasses();
+          }
+        };
+      })(iso));
+
+      btn.addEventListener('click', (function (targetIso) {
+        return function (ev) {
+          ev.stopPropagation();
+          if (!picker.tempStart || targetIso <= picker.tempStart) {
+            picker.tempStart = targetIso;
+            picker.hoverIso = null;
+            if (hint) hint.textContent = '2. Agora clique na data de Check-out (após ' + formatDateBR(picker.tempStart) + ')';
+            updateRangePickerClasses();
+          } else {
+            if ($('sim-in')) $('sim-in').value = picker.tempStart;
+            if ($('sim-out')) $('sim-out').value = targetIso;
+            picker.tempStart = null;
+            picker.hoverIso = null;
+            syncRangeButtonUI();
+            closeRangePicker();
+          }
+        };
+      })(iso));
+
+      grid.appendChild(btn);
+    }
+
+    updateRangePickerClasses();
+  }
+
+  function openRangePicker() {
+    var pop = $('sim-range-pop');
+    if (!pop) return;
+    var cIn = $('sim-in')?.value;
+    if (cIn && cIn.length >= 10) {
+      var p = cIn.split('-').map(Number);
+      picker.year = p[0];
+      picker.month = p[1] - 1;
+    }
+    picker.tempStart = null;
+    picker.hoverIso = null;
+    picker.open = true;
+    pop.style.display = 'block';
+    if ($('sim-range-btn')) $('sim-range-btn').setAttribute('aria-expanded', 'true');
+    renderRangePickerGrid();
+  }
+
+  function closeRangePicker() {
+    var pop = $('sim-range-pop');
+    if (pop) pop.style.display = 'none';
+    picker.open = false;
+    picker.tempStart = null;
+    picker.hoverIso = null;
+    if ($('sim-range-btn')) $('sim-range-btn').setAttribute('aria-expanded', 'false');
+  }
+
   function updateSimNightsBadge() {
     var badge = $('sim-nights-badge');
     if (!badge) return;
@@ -736,7 +873,7 @@
     if (cIn && cOut) {
       if ($('sim-in')) $('sim-in').value = cIn;
       if ($('sim-out')) $('sim-out').value = cOut;
-      updateSimNightsBadge();
+      syncRangeButtonUI();
     }
   }
 
@@ -1210,13 +1347,13 @@
   }
 
   function initSimulator() {
-    if (sim.initialized) return;
+    if (sim.initialized) { syncRangeButtonUI(); return; }
     sim.initialized = true;
     if ($('sim-in') && !$('sim-in').value) {
       $('sim-in').value = addDaysIso(todayIso(), 1);
       $('sim-out').value = addDaysIso(todayIso(), 3);
     }
-    updateSimNightsBadge();
+    syncRangeButtonUI();
   }
 
   // =========================================================================
@@ -1273,8 +1410,25 @@
 
     // Simulator events
     if ($('sim-open-calendar')) $('sim-open-calendar').addEventListener('click', function () { bridge().showScreen('calendar'); });
-    if ($('sim-in')) $('sim-in').addEventListener('change', updateSimNightsBadge);
-    if ($('sim-out')) $('sim-out').addEventListener('change', updateSimNightsBadge);
+    if ($('sim-range-btn')) $('sim-range-btn').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (picker.open) closeRangePicker();
+      else openRangePicker();
+    });
+    if ($('srp-prev')) $('srp-prev').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      picker.month -= 1;
+      if (picker.month < 0) { picker.month = 11; picker.year -= 1; }
+      renderRangePickerGrid();
+    });
+    if ($('srp-next')) $('srp-next').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      picker.month += 1;
+      if (picker.month > 11) { picker.month = 0; picker.year += 1; }
+      renderRangePickerGrid();
+    });
+    if ($('sim-range-pop')) $('sim-range-pop').addEventListener('click', function (ev) { ev.stopPropagation(); });
+    document.addEventListener('click', function () { if (picker.open) closeRangePicker(); });
 
     document.querySelectorAll('.sim-preset-btn').forEach(function (btn) {
       btn.addEventListener('click', function () {
