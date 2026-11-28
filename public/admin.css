@@ -1589,3 +1589,98 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 }
 .qr-btn:hover { background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand-hi); }
 .chat-composer.has-qr { border-top: 0; padding-top: 8px; }
+
+/* ==========================================================================
+   KANBAN LEAD QUICK-VIEW MODAL (CONVERSA + DADOS DA RESERVA)
+   ========================================================================== */
+.lead-modal {
+  width: 100%;
+  max-width: 980px;
+  height: min(86vh, 740px);
+  background: var(--surface);
+  border: 1px solid var(--line-hi);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: popIn 180ms var(--ease) both;
+}
+.lm-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+.lm-head-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lm-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.lm-close:hover { background: var(--surface-3); color: var(--ink); }
+
+.lm-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) 320px;
+}
+.lm-chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(19, 34, 43, 0.045) 1px, transparent 0);
+  background-size: 20px 20px;
+  background-color: var(--canvas);
+  border-right: 1px solid var(--line);
+}
+.lm-msgs {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.lm-composer {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.lm-composer .input { flex: 1; height: 38px; border-radius: var(--r-pill); padding: 0 15px; }
+
+.lm-aside {
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (max-width: 860px) {
+  .lead-modal { height: 92vh; }
+  .lm-body { grid-template-columns: 1fr; overflow-y: auto; }
+  .lm-chat { min-height: 340px; border-right: 0; border-bottom: 1px solid var(--line); }
+}

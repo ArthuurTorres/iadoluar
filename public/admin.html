@@ -631,6 +631,74 @@
   </div>
 </div>
 
+<!-- MODAL LEAD DO KANBAN (CONVERSA + DADOS) -->
+<div id="lead-modal-overlay" class="overlay" role="dialog" aria-modal="true" aria-label="Detalhes do lead">
+  <div class="lead-modal">
+    <div class="lm-head">
+      <div class="conv-av" id="lm-avatar" style="background:var(--rail-bg);color:var(--rail-ink)">?</div>
+      <div>
+        <div class="chat-h-name" id="lm-name">—</div>
+        <div class="chat-h-sub" id="lm-phone">—</div>
+      </div>
+      <span id="lm-status" class="pill pill-ok">IA atendendo</span>
+      <div class="lm-head-actions">
+        <button class="btn btn-ghost btn-sm" id="lm-open-full">Abrir em Atendimentos →</button>
+        <button class="btn btn-danger btn-sm" id="lm-delete"><svg class="ico ico-sm"><use href="#i-trash"/></svg> Apagar</button>
+        <button class="lm-close" id="lm-close" title="Fechar (ESC)" aria-label="Fechar">✕</button>
+      </div>
+    </div>
+    <div class="lm-body">
+      <div class="lm-chat">
+        <div id="lm-msgs" class="lm-msgs"><div class="empty-note">Carregando conversa...</div></div>
+        <div class="lm-composer">
+          <input type="text" id="lm-reply" class="input" placeholder="Responder diretamente pelo WhatsApp...">
+          <button class="btn btn-brand btn-icon" id="lm-send" title="Enviar"><svg class="ico ico-sm"><use href="#i-send"/></svg></button>
+        </div>
+      </div>
+      <aside class="lm-aside">
+        <div class="folio-card">
+          <div class="folio-top">
+            <div class="folio-kicker">Cartão de Reserva</div>
+            <div class="folio-suite" id="lm-room-hero">Sem suíte definida</div>
+            <div class="folio-price" id="lm-quote-box" style="display:none">
+              <span class="folio-price-val" id="lm-quote-val">—</span>
+              <span class="folio-price-sub" id="lm-quote-sub"></span>
+            </div>
+          </div>
+          <div class="folio-body">
+            <ul class="kv-list" style="margin-top:0">
+              <li class="kv-row"><span class="kv-k">Datas</span><span class="kv-v" id="lm-dates">—</span></li>
+              <li class="kv-row"><span class="kv-k">Hóspedes</span><span class="kv-v" id="lm-guests">—</span></li>
+              <li class="kv-row"><span class="kv-k">Suíte</span><span class="kv-v" id="lm-room">—</span></li>
+              <li class="kv-row"><span class="kv-k">Estágio</span><span class="kv-v" id="lm-stage-txt">—</span></li>
+            </ul>
+          </div>
+          <div class="folio-actions">
+            <div class="field" style="margin-bottom:10px">
+              <label for="lm-stage-select">Etapa no Funil (pausa/reativa IA)</label>
+              <select id="lm-stage-select" class="select" style="height:34px;font-size:12.5px">
+                <option value="">Automático · IA ativa</option>
+                <option value="novo">Novo Lead · IA ativa</option>
+                <option value="qualificacao">Em Qualificação · IA ativa</option>
+                <option value="cotacao">Cotação Enviada · IA ativa</option>
+                <option value="fechamento">Fechamento (Equipe) · Pausa IA</option>
+                <option value="confirmada">Reserva Confirmada · Pausa IA</option>
+                <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
+              </select>
+            </div>
+            <button class="btn btn-dark btn-sm" id="lm-copy" style="width:100%"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar resumo</button>
+          </div>
+        </div>
+        <div class="card" style="padding:14px 16px">
+          <div class="card-title-row"><h2>Anotações da equipe</h2></div>
+          <textarea id="lm-notes" class="folio-notes" placeholder="Ex.: Sinal 50% pago via Pix..." style="margin-top:8px"></textarea>
+          <button class="btn btn-ghost btn-sm" id="lm-save-notes" style="width:100%;margin-top:8px"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar anotação</button>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+
 <!-- COMMAND PALETTE (Ctrl K) -->
 <div id="cmd-overlay" class="overlay cmd-overlay" role="dialog" aria-modal="true" aria-label="Comandos rápidos">
   <div class="cmd-box">
@@ -1632,8 +1700,10 @@ function renderKanbanBoard(){
         });
         card.querySelector('.k-open-btn:not(.k-del-btn)').addEventListener('click', function(e){
           e.stopPropagation();
-          showScreen('conversations');
-          setTimeout(function(){ showConversation(it.phone_number, it.humanTakeover); }, 60);
+          openLeadModal(it.phone_number, it.humanTakeover);
+        });
+        card.addEventListener('click', function(){
+          openLeadModal(it.phone_number, it.humanTakeover);
         });
         cardsBox.appendChild(card);
       });
@@ -1665,6 +1735,142 @@ if($('btn-save-notes')) $('btn-save-notes').addEventListener('click', function()
     else{ showToast('Falha ao salvar anotação','error'); }
   }).finally(function(){ btn.disabled=false; });
 });
+
+// MODAL DE DETALHES DO LEAD NO KANBAN
+var modalLeadPhone = null;
+var modalLeadHuman = false;
+var modalLeadState = null;
+
+function renderModalFolio(state, humanTakeover){
+  modalLeadState = state || null;
+  var dates='—', guests='—', room='—', stage='Em atendimento';
+  var qBox=$('lm-quote-box'); qBox.style.display='none';
+  if(state){
+    if(state.checkIn&&state.checkOut){
+      var d1=new Date(state.checkIn+'T12:00:00'), d2=new Date(state.checkOut+'T12:00:00');
+      var n=(!isNaN(d1)&&!isNaN(d2)&&d2>d1)?Math.round((d2-d1)/86400000):0;
+      dates=fmtISODate(state.checkIn)+' → '+fmtISODate(state.checkOut)+(n?' ('+n+'n)':'');
+    }
+    var g=[];
+    if(state.adults!=null) g.push(state.adults+(state.adults===1?' adulto':' adultos'));
+    if(state.children>0){
+      var ages=Array.isArray(state.childrenAges)&&state.childrenAges.length?' ('+state.childrenAges.join(', ')+'a)':'';
+      g.push(state.children+(state.children===1?' criança':' crianças')+ages);
+    }
+    if(g.length) guests=g.join(' · ');
+    if(state.selectedRoom) room='Suíte '+state.selectedRoom;
+    var avail=state.lastAvailability&&(state.lastAvailability.result||state.lastAvailability);
+    var quote=state.lastQuote&&(state.lastQuote.result||state.lastQuote);
+    var qParams=state.lastQuote&&state.lastQuote.params?state.lastQuote.params:{};
+    if(humanTakeover||state.handoffConfirmed) stage='Aguardando equipe';
+    else if(state.quotePresented) stage='Cotação enviada';
+    else if(quote) stage='Cotação gerada';
+    else if(avail) stage=avail.available?'Vaga confirmada':'Sem vaga';
+    if(quote&&quote.total!=null){
+      qBox.style.display='flex';
+      $('lm-quote-val').textContent=fmtBRL(quote.total);
+      var sub=[];
+      if(quote.nights) sub.push(quote.nights+' noites');
+      if(state.quotePresented) sub.push('enviada');
+      $('lm-quote-sub').textContent=sub.join(' · ');
+      if(room==='—'&&(quote.room||qParams.room)) room='Suíte '+(quote.room||qParams.room);
+    }
+  } else if(humanTakeover){ stage='Aguardando equipe'; }
+  $('lm-room-hero').textContent=room!=='—'?room:'Sem suíte definida';
+  $('lm-dates').textContent=dates;
+  $('lm-guests').textContent=guests;
+  $('lm-room').textContent=room;
+  $('lm-stage-txt').textContent=stage;
+  $('lm-stage-select').value=(state&&state.kanbanStage)?state.kanbanStage:'';
+  $('lm-notes').value=(state&&state.notes)?state.notes:'';
+}
+
+function openLeadModal(phone, humanTakeover){
+  modalLeadPhone = phone;
+  modalLeadHuman = !!humanTakeover;
+  $('lm-avatar').textContent = initials(phone);
+  $('lm-name').textContent = prettyPhone(phone);
+  $('lm-phone').textContent = phone;
+  $('lm-status').textContent = modalLeadHuman ? 'Aguardando equipe' : 'IA atendendo';
+  $('lm-status').className = 'pill ' + (modalLeadHuman ? 'pill-warn' : 'pill-ok');
+  $('lm-reply').value = '';
+  $('lm-msgs').innerHTML = '<div class="empty-note">Carregando conversa...</div>';
+  $('lead-modal-overlay').classList.add('active');
+
+  api('/admin/conversations/' + encodeURIComponent(phone)).then(function(d){
+    renderModalFolio(d && d.state, modalLeadHuman);
+    var msgs = (d && d.messages) || [], box = $('lm-msgs'); box.innerHTML = '';
+    if(!msgs.length){ box.innerHTML = '<div class="empty-note">Sem mensagens.</div>'; return; }
+    var lastDay = null;
+    msgs.forEach(function(m){
+      var when = m.timestamp ? new Date(m.timestamp) : null;
+      var day = (when && !isNaN(when.getTime())) ? dayLabel(m.timestamp) : null;
+      if(day && day !== lastDay){ lastDay = day; var sep = document.createElement('div'); sep.className = 'msg-day'; sep.textContent = day; box.appendChild(sep); }
+      var div = document.createElement('div'); div.className = 'msg ' + (m.role === 'user' ? 'user' : 'assistant');
+      var sp = document.createElement('span'); sp.textContent = m.content; div.appendChild(sp);
+      var tm = document.createElement('div'); tm.className = 'msg-time';
+      tm.textContent = (when && !isNaN(when.getTime())) ? when.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : '';
+      div.appendChild(tm); box.appendChild(div);
+    });
+    box.scrollTop = box.scrollHeight;
+  });
+}
+
+function closeLeadModal(){
+  $('lead-modal-overlay').classList.remove('active');
+  modalLeadPhone = null;
+}
+$('lm-close').addEventListener('click', closeLeadModal);
+$('lead-modal-overlay').addEventListener('click', function(e){ if(e.target === this) closeLeadModal(); });
+$('lm-open-full').addEventListener('click', function(){
+  if(!modalLeadPhone) return;
+  var p = modalLeadPhone, h = modalLeadHuman;
+  closeLeadModal();
+  showScreen('conversations');
+  setTimeout(function(){ showConversation(p, h); }, 60);
+});
+$('lm-delete').addEventListener('click', function(){
+  if(!modalLeadPhone) return;
+  var p = modalLeadPhone;
+  deleteLead(p);
+  closeLeadModal();
+});
+$('lm-stage-select').addEventListener('change', function(){
+  if(!modalLeadPhone) return;
+  var st = this.value || null;
+  api('/admin/conversations/' + encodeURIComponent(modalLeadPhone) + '/stage', {method:'POST', body:{stage:st}}).then(function(r){
+    if(r && r.ok){
+      modalLeadHuman = !!r.aiPaused;
+      $('lm-status').textContent = modalLeadHuman ? 'Aguardando equipe' : 'IA atendendo';
+      $('lm-status').className = 'pill ' + (modalLeadHuman ? 'pill-warn' : 'pill-ok');
+      showToast(r.aiPaused ? 'Etapa atualizada · IA pausada' : 'Etapa atualizada · IA ativa', 'ok');
+      loadKanban(); loadConversations();
+    }
+  });
+});
+$('lm-save-notes').addEventListener('click', function(){
+  if(!modalLeadPhone) return;
+  api('/admin/conversations/' + encodeURIComponent(modalLeadPhone) + '/notes', {method:'POST', body:{notes:$('lm-notes').value}}).then(function(r){
+    if(r && r.ok){ showToast('Anotação salva', 'ok'); loadKanban(); }
+  });
+});
+$('lm-copy').addEventListener('click', function(){
+  if(!modalLeadPhone) return;
+  var lines = ['📋 Resumo — Casarão do Luar', '📱 ' + prettyPhone(modalLeadPhone), '📅 Datas: ' + $('lm-dates').textContent, '👥 Hóspedes: ' + $('lm-guests').textContent, '🏡 Suíte: ' + $('lm-room').textContent, '📌 Estágio: ' + $('lm-stage-txt').textContent];
+  var q = modalLeadState && modalLeadState.lastQuote && (modalLeadState.lastQuote.result || modalLeadState.lastQuote);
+  if(q && q.total != null) lines.push('💰 Cotação: ' + fmtBRL(q.total));
+  navigator.clipboard.writeText(lines.join('\n')).then(function(){ showToast('Resumo copiado', 'ok'); });
+});
+$('lm-send').addEventListener('click', function(){
+  if(!modalLeadPhone) return;
+  var inp = $('lm-reply'), msg = inp.value.trim(); if(!msg) return;
+  this.disabled = true; inp.disabled = true;
+  api('/admin/reply/' + encodeURIComponent(modalLeadPhone), {method:'POST', body:{text:msg}}).then(function(r){
+    if(r && r.ok){ inp.value = ''; showToast('Mensagem enviada', 'ok'); openLeadModal(modalLeadPhone, true); loadKanban(); }
+    else{ showToast('Erro: ' + (r && r.error || 'falha no WhatsApp'), 'error'); }
+  }).finally(function(){ $('lm-send').disabled = false; inp.disabled = false; });
+});
+$('lm-reply').addEventListener('keydown', function(e){ if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); $('lm-send').click(); } });
 
 // COMMAND PALETTE (Ctrl K)
 function openCmd(){ $('cmd-overlay').classList.add('active'); $('cmd-input').value=''; renderCmd(''); setTimeout(function(){ $('cmd-input').focus(); },30); }
@@ -1700,7 +1906,7 @@ $('cmd-overlay').addEventListener('click', function(e){ if(e.target===this) clos
 $('cmd-input').addEventListener('input', function(){ renderCmd(this.value); });
 document.addEventListener('keydown', function(e){
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){ e.preventDefault(); openCmd(); }
-  if(e.key==='Escape'){ closeCmd(); closeFuncModal(); closeRail(); }
+  if(e.key==='Escape'){ closeCmd(); closeFuncModal(); closeLeadModal(); closeRail(); }
 });
 
 // RESPOSTAS RÁPIDAS (ATALHOS DA RECEPÇÃO)
