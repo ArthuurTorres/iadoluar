@@ -10,7 +10,7 @@ const { sendText, sendTyping, sendLocation } = require('./adapters/evolution');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const iaSwitch = require('./utils/switch');
 const { getSettings, updateSettings } = require('./utils/settings');
-const { listHandoffs, resumeAI, triggerHandoff, clearAllHandoffs } = require('./utils/handoff');
+const { listHandoffs, resumeAI, triggerHandoff, clearHandoff, clearAllHandoffs } = require('./utils/handoff');
 const {
   clearHistory,
   clearAllConversations,
@@ -654,8 +654,9 @@ app.post('/admin/clear-memory', (req, res) => {
     }
     const cleaned = phoneNumber.replace(/\D/g, '');
     clearHistory(cleaned);
-    logInfo(`[admin] Memória limpa para ${cleaned.replace(/(\d{2})\d+(\d{4})/, '$1*****$2')}`);
-    res.json({ ok: true, phoneNumber: cleaned, message: 'Memória da conversa apagada com sucesso.' });
+    clearHandoff(cleaned);
+    logInfo(`[admin] Lead e memória apagados para ${cleaned.replace(/(\d{2})\d+(\d{4})/, '$1*****$2')}`);
+    res.json({ ok: true, phoneNumber: cleaned, message: 'Lead e memória da conversa apagados com sucesso.' });
   } catch (err) {
     logError('[admin] Falha ao limpar memória', err.message);
     res.status(500).json({ error: 'Falha ao limpar memória.', detail: err.message });

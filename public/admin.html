@@ -357,6 +357,7 @@
               <div class="chat-h-sub" id="conv-phone">—</div>
             </div>
             <span id="conv-status" class="pill pill-ok" style="margin-left:auto">IA atendendo</span>
+            <button class="btn btn-danger btn-sm" id="btn-delete-lead" title="Apagar este lead e toda a memória da conversa"><svg class="ico ico-sm"><use href="#i-trash"/></svg> Apagar lead</button>
           </div>
 
           <div id="handoff-bar" class="chat-takeover">
@@ -1151,6 +1152,35 @@ function showConversation(phone, humanTakeover){
   });
 }
 
+function closeOpenConversation(){
+  currentConversation='';
+  currentConversationState=null;
+  currentHumanTakeover=false;
+  lastKnownMsgCount=0;
+  $('conv-detail-empty').style.display='grid';
+  $('conv-header').style.display='none';
+  $('handoff-bar').style.display='none';
+  $('conv-messages').style.display='none';
+  if($('quick-replies')) $('quick-replies').style.display='none';
+  $('conv-composer').style.display='none';
+  renderFolio(null, false);
+}
+
+function deleteLead(phone){
+  if(!phone) return;
+  if(!confirm('Apagar o lead '+prettyPhone(phone)+' e toda a memória da conversa? A IA voltará do zero se ele chamar novamente.')) return;
+  api('/admin/clear-memory',{method:'POST',body:{phoneNumber:phone}}).then(function(d){
+    if(d&&d.ok){
+      if(currentConversation===phone) closeOpenConversation();
+      showToast('Lead e memória apagados','ok');
+      loadConversations();
+      loadKanban();
+    }else{ showToast('Erro ao apagar: '+(d&&d.error||'falha'),'error'); }
+  }).catch(function(e){ showToast('Erro: '+e.message,'error'); });
+}
+
+if($('btn-delete-lead')) $('btn-delete-lead').addEventListener('click', function(){ deleteLead(currentConversation); });
+
 $('btn-resume-ai').addEventListener('click', function(){
   if(!currentConversation||!confirm('Devolver esta conversa para a IA?')) return;
   api('/admin/handoffs',{method:'POST',body:{phoneNumber:currentConversation,action:'resume'}}).then(function(d){
@@ -1581,11 +1611,15 @@ function renderKanbanBoard(){
           suiteHtml+chipsHtml+
           '<div class="k-msg">'+esc(it.last_message||'')+'</div>'+
           noteHtml+
-          '<div class="k-foot"><span>'+tm+'</span><button class="k-open-btn">Abrir chat →</button></div>';
+          '<div class="k-foot"><span>'+tm+'</span><div style="display:flex;align-items:center;gap:10px"><button class="k-open-btn k-del-btn" style="color:var(--danger)" title="Apagar lead e memória">Apagar</button><button class="k-open-btn">Abrir chat →</button></div></div>';
 
         var rst=card.querySelector('.k-auto-reset');
         if(rst) rst.addEventListener('click', function(e){ e.stopPropagation(); moveKanbanCard(it.phone_number, null); });
-        card.querySelector('.k-open-btn').addEventListener('click', function(e){
+        card.querySelector('.k-del-btn').addEventListener('click', function(e){
+          e.stopPropagation();
+          deleteLead(it.phone_number);
+        });
+        card.querySelector('.k-open-btn:not(.k-del-btn)').addEventListener('click', function(e){
           e.stopPropagation();
           showScreen('conversations');
           setTimeout(function(){ showConversation(it.phone_number, it.humanTakeover); }, 60);

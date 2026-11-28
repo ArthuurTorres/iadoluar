@@ -101,9 +101,24 @@ function listHandoffs() {
     .sort((a, b) => String(b.updatedAt || b.triggeredAt).localeCompare(String(a.updatedAt || a.triggeredAt)));
 }
 
+function clearHandoff(phoneNumber) {
+  const safe = safePhone(phoneNumber);
+  if (!safe) return;
+  const handoffs = readJson(HANDOFFS_FILE);
+  if (handoffs[safe]) {
+    delete handoffs[safe];
+    writeJson(HANDOFFS_FILE, handoffs);
+  }
+  const overrides = readJson(OVERRIDE_FILE);
+  if (overrides[safe]) {
+    delete overrides[safe];
+    writeJson(OVERRIDE_FILE, overrides);
+  }
+}
+
 function clearAllHandoffs() {
   writeJson(HANDOFFS_FILE, {});
   writeJson(OVERRIDE_FILE, {});
 }
 
-module.exports = { isHandoffTriggered, triggerHandoff, isOverrideActive, resumeAI, shouldSilence, listHandoffs, clearAllHandoffs };
+module.exports = { isHandoffTriggered, triggerHandoff, isOverrideActive, resumeAI, shouldSilence, listHandoffs, clearHandoff, clearAllHandoffs };
