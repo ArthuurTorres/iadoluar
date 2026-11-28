@@ -53,6 +53,7 @@
 <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
 <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
 <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></symbol>
+<symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8Z"/><circle cx="7" cy="7" r="1.5"/></symbol>
 </defs></svg>
 
 <!-- LOGIN SPLIT SCREEN -->
@@ -119,6 +120,7 @@
         <button class="nav-item" data-screen="simulator"><svg class="ico"><use href="#i-sparkles"/></svg> Simulador &amp; Cotação</button>
         <button class="nav-item" data-screen="calendar"><svg class="ico"><use href="#i-calendar"/></svg> Calendário HospedInn</button>
         <button class="nav-item" data-screen="resources"><svg class="ico"><use href="#i-folder"/></svg> Recursos &amp; Respostas</button>
+        <button class="nav-item" data-screen="pricing"><svg class="ico"><use href="#i-tag"/></svg> Tarifário &amp; Valores</button>
         <button class="nav-item" id="nav-open-catalog"><svg class="ico"><use href="#i-grid"/></svg> Catálogo WhatsApp</button>
         <button class="nav-item" data-screen="panel"><svg class="ico"><use href="#i-home"/></svg> Visão Geral &amp; KPIs</button>
       </nav>
@@ -818,6 +820,125 @@
       </div>
     </div>
 
+    <!-- ==================== 2B-5. TARIFÁRIO & VALORES (BASE ÚNICA + IA) ==================== -->
+    <div id="view-pricing" class="screen">
+      <div class="stage-head">
+        <div>
+          <h1>Tarifário &amp; Regras Comerciais</h1>
+          <p class="stage-sub">Fonte única de valores para o <strong>Simulador</strong>, <strong>Cotação no Chat</strong> e <strong>Base de Conhecimento da IA</strong> em tempo real.</p>
+        </div>
+        <div class="stage-actions">
+          <span id="pr-updated-pill" class="pill pill-neutral" style="font-size:11.5px">—</span>
+          <button type="button" class="btn btn-brand btn-sm" id="pr-btn-save"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar Tarifário</button>
+        </div>
+      </div>
+
+      <div class="pr-layout">
+        <div class="pr-main">
+          <!-- Temporadas & Feriados -->
+          <section class="card pr-card">
+            <div class="card-title-row">
+              <div>
+                <h2>Temporadas &amp; Períodos Especiais</h2>
+                <p class="card-desc" style="margin-top:2px">Períodos mais curtos (ex.: Carnaval, Réveillon) têm prioridade automática sobre o mês geral.</p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="pr-btn-add-season"><svg class="ico ico-sm"><use href="#i-plus"/></svg> Adicionar período</button>
+            </div>
+            <div class="pr-seasons-head">
+              <span>Período / Feriado</span>
+              <span>Início</span>
+              <span>Fim</span>
+              <span>Diária casal (R$)</span>
+              <span>Mín. noites</span>
+              <span></span>
+            </div>
+            <div id="pr-seasons-list" class="pr-seasons-list"></div>
+          </section>
+
+          <!-- Hóspedes adicionais -->
+          <section class="card pr-card">
+            <div class="card-title-row" style="margin-bottom:10px">
+              <div>
+                <h2>Hóspedes Adicionais (por noite)</h2>
+                <p class="card-desc" style="margin-top:2px">Cobrado por noite para hóspedes além da capacidade base da diária.</p>
+              </div>
+            </div>
+            <div class="pr-grid-4">
+              <div class="field">
+                <label for="pr-base-guests">Diária base cobre (pessoas)</label>
+                <input type="number" id="pr-base-guests" class="input" min="1" max="10" value="2">
+              </div>
+              <div class="field">
+                <label for="pr-ex-02">Criança 0–2 anos (R$)</label>
+                <input type="number" id="pr-ex-02" class="input" min="0" step="0.01" value="0">
+              </div>
+              <div class="field">
+                <label for="pr-ex-310">Criança 3–10 anos (R$)</label>
+                <input type="number" id="pr-ex-310" class="input" min="0" step="0.01" value="90">
+              </div>
+              <div class="field">
+                <label for="pr-ex-over10">Adulto extra / 11+ anos (R$)</label>
+                <input type="number" id="pr-ex-over10" class="input" min="0" step="0.01" value="120">
+              </div>
+            </div>
+          </section>
+
+          <!-- Políticas & Condições -->
+          <section class="card pr-card">
+            <div class="card-title-row" style="margin-bottom:10px">
+              <div>
+                <h2>Políticas &amp; Condições da Pousada</h2>
+                <p class="card-desc" style="margin-top:2px">Usadas nas mensagens de cotação e injetadas diretamente no conhecimento da IA.</p>
+              </div>
+            </div>
+            <div class="pr-grid-3">
+              <div class="field">
+                <label for="pr-checkin">Horário Check-in</label>
+                <input type="text" id="pr-checkin" class="input" placeholder="14h">
+              </div>
+              <div class="field">
+                <label for="pr-checkout">Horário Check-out</label>
+                <input type="text" id="pr-checkout" class="input" placeholder="12h">
+              </div>
+              <div class="field">
+                <label for="pr-deposit">Sinal para confirmação (%)</label>
+                <input type="number" id="pr-deposit" class="input" min="0" max="100" value="50">
+              </div>
+            </div>
+            <div class="pr-grid-2" style="margin-top:12px">
+              <div class="field">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                  <input type="checkbox" id="pr-breakfast-inc">
+                  <span>Inclui café da manhã</span>
+                </label>
+                <input type="text" id="pr-breakfast-note" class="input" placeholder="Ex.: Não inclui café da manhã." style="margin-top:6px">
+              </div>
+              <div class="field">
+                <label for="pr-payment-note">Condições de pagamento</label>
+                <input type="text" id="pr-payment-note" class="input" placeholder="Ex.: Sinal 50% via Pix e saldo no check-in.">
+              </div>
+            </div>
+            <div class="field" style="margin-top:12px">
+              <label for="pr-extra-notes">Observações comerciais extras para a IA (opcional)</label>
+              <textarea id="pr-extra-notes" class="folio-notes" rows="3" placeholder="Ex.: Feriados prolongados exigem mínimo de 3 noites. Desconto de 10% para pagamento à vista no Pix..."></textarea>
+            </div>
+          </section>
+        </div>
+
+        <!-- Prévia da Base de Conhecimento injetada na IA -->
+        <aside class="pr-side">
+          <div class="card pr-card pr-kb-card">
+            <div class="card-title-row" style="margin-bottom:8px">
+              <h2><svg class="ico ico-sm" style="color:var(--info)"><use href="#i-cpu"/></svg> Base de Conhecimento da IA</h2>
+              <span class="pill pill-ok" style="font-size:10.5px">Sincronizada</span>
+            </div>
+            <p class="card-desc" style="margin-bottom:10px">Este bloco é injetado automaticamente no prompt da IA a cada atendimento.</p>
+            <pre id="pr-kb-preview" class="pr-kb-pre">Carregando...</pre>
+          </div>
+        </aside>
+      </div>
+    </div>
+
     <!-- ==================== 2C. RELATÓRIOS IA (INCIDENTES) ==================== -->
     <div id="view-incidents" class="screen">
       <div class="stage-head">
@@ -1262,6 +1383,7 @@ function showScreen(name){
   if(name==='calendar' && window.HospedinCalendar) window.HospedinCalendar.load();
   if(name==='simulator' && window.HospedinCalendar && window.HospedinCalendar.initSimulator) window.HospedinCalendar.initSimulator();
   if(name==='resources' && window.AdminResources) window.AdminResources.load();
+  if(name==='pricing' && window.AdminPricing) window.AdminPricing.load();
   // Auto-expand Inteligência group if navigating to one of its screens
   if(['incidents','prompt','llm-config','functions'].indexOf(name)!==-1){
     var iaGrp=$('rail-group-ia');
@@ -2980,6 +3102,7 @@ function renderCmd(q){
     {g:'Telas',i:'i-sparkles',l:'Simulador & Cotação',s:'Vagas e Preço',r:function(){showScreen('simulator')}},
     {g:'Telas',i:'i-calendar',l:'Calendário HospedInn',s:'Reservas',r:function(){showScreen('calendar')}},
     {g:'Telas',i:'i-folder',l:'Recursos & Respostas',s:'Mensagens e Áudios',r:function(){showScreen('resources')}},
+    {g:'Telas',i:'i-tag',l:'Tarifário & Valores',s:'Preços e Base IA',r:function(){showScreen('pricing')}},
     {g:'Telas',i:'i-home',l:'Visão Geral & KPIs',s:'Recepção',r:function(){showScreen('panel')}},
     {g:'Telas',i:'i-alert',l:'Relatórios IA',s:'Aprimoramento',r:function(){showScreen('incidents')}},
     {g:'Telas',i:'i-book',l:'Manual da IA',s:'Prompt',r:function(){showScreen('prompt')}},
@@ -3145,5 +3268,6 @@ setInterval(function(){
 </script>
 <script src="/calendar.js"></script>
 <script src="/resources.js"></script>
+<script src="/pricing.js"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@ const { getCatalog, updateCatalogItem, getCatalogImagePath } = require('./utils/
 const { recommendRooms } = require('./orchestrator/journey');
 const calendarStore = require('./utils/calendarStore');
 const resourcesStore = require('./utils/resourcesStore');
-const { calculateQuote, formatQuote, formatBRL, formatDateBR } = require('./utils/pricing');
+const { calculateQuote, formatQuote, formatBRL, formatDateBR, getPricingConfig, savePricingConfig, buildPricingKnowledgeBlock } = require('./utils/pricing');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const iaSwitch = require('./utils/switch');
 const { getSettings, updateSettings } = require('./utils/settings');
@@ -1679,6 +1679,31 @@ app.all('/admin/calendar/holds', requireAdmin, (_req, res) => res.status(403).js
 app.all('/admin/calendar/holds/:id', requireAdmin, (_req, res) => res.status(403).json({ ok: false, error: CALENDAR_LOCKED_MSG }));
 app.all('/admin/calendar/moves', requireAdmin, (_req, res) => res.status(403).json({ ok: false, error: CALENDAR_LOCKED_MSG }));
 app.all('/admin/calendar/moves/:bookingId', requireAdmin, (_req, res) => res.status(403).json({ ok: false, error: CALENDAR_LOCKED_MSG }));
+
+// ── Tarifário & Valores (Base Única do Projeto + Base de Conhecimento da IA) ──
+app.get('/admin/pricing', requireAdmin, (_req, res) => {
+  try {
+    const config = getPricingConfig();
+    res.json({ ok: true, config, knowledgePreview: buildPricingKnowledgeBlock() });
+  } catch (err) {
+    logError('[admin] Falha ao ler tarifário', err.message);
+    res.status(500).json({ error: 'Falha ao carregar tarifário' });
+  }
+});
+
+app.put('/admin/pricing', requireAdmin, (req, res) => {
+  try {
+    const config = savePricingConfig(req.body || {});
+    logInfo('[admin] Tarifário e regras atualizados via painel', { seasons: config.seasons.length, extraRates: config.extraRates });
+    res.json({ ok: true, config, knowledgePreview: buildPricingKnowledgeBlock() });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Dados inválidos no tarifário' });
+  }
+});
+
+app.get('/pricing.js', (_req, res) => {
+  res.type('application/javascript').sendFile(path.join(__dirname, '..', 'public', 'pricing.js'));
+});
 
 // ── Recursos & Respostas Pré-definidas (Pastas, Mensagens e Áudios) ──
 app.get('/admin/resources', requireAdmin, (_req, res) => {

@@ -4,7 +4,7 @@ const axios = require('axios');
 const { getHistory, getFullHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, isQuoteValidFor, appendMessageWithState, extractGuestsFromText, setKanbanStage, setConversationNotes, recordAiIncident, recordAiUsage } = require('./utils/context');
 const { shouldSilence, triggerHandoff } = require('./utils/handoff');
 const { getSettings } = require('./utils/settings');
-const { calculateQuote, formatQuote, extractChildrenAges, formatBRL, formatDateBR, toISO } = require('./utils/pricing');
+const { calculateQuote, formatQuote, extractChildrenAges, formatBRL, formatDateBR, toISO, buildPricingKnowledgeBlock } = require('./utils/pricing');
 const { checkAvailability, getRoomTypes } = require('./adapters/hospedinn');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const { ROOM_CATALOG, recommendRooms, computeJourneyStage, buildStageDirective } = require('./orchestrator/journey');
@@ -168,15 +168,22 @@ Tudo certo! Já estou encaminhando para nosso especialista confirmar sua reserva
  * Leitura síncrona intencional: chamada uma vez por requisição, custo desprezível.
  */
 function loadSystemPrompt() {
+  let basePrompt = SYSTEM_PROMPT;
   try {
     if (fs.existsSync(SYSTEM_PROMPT_FILE)) {
       const content = fs.readFileSync(SYSTEM_PROMPT_FILE, 'utf-8').trim();
-      if (content.length > 0) return content;
+      if (content.length > 0) basePrompt = content;
     }
   } catch (err) {
     logWarn(`Falha ao ler ${SYSTEM_PROMPT_FILE}: ${err.message}. Usando prompt padrão.`);
   }
-  return SYSTEM_PROMPT;
+  try {
+    const pricingBlock = buildPricingKnowledgeBlock();
+    if (pricingBlock) return `${basePrompt}\n\n${pricingBlock}`;
+  } catch (err) {
+    logWarn(`Falha ao anexar base de tarifário ao prompt: ${err.message}`);
+  }
+  return basePrompt;
 }
 
 const FALLBACK_MESSAGE = 'Opa, tô com um probleminha técnico aqui 😅 Pode me mandar de novo daqui a pouquinho?';
