@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/admin.css?v=20261128b">
+<link rel="stylesheet" href="/admin.css?v=20261128c">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
@@ -3026,7 +3026,7 @@ function renderKanbanBoard(){
     }else{
       colItems.forEach(function(it){
         var card=document.createElement('div');
-        card.className='k-card'; card.draggable=true;
+        card.className='k-card'+(it.humanTakeover?' is-human':''); card.draggable=true;
         card.addEventListener('dragstart', function(e){ kanbanData.dragging=true; card.classList.add('dragging'); e.dataTransfer.setData('text/plain', it.phone_number); });
         card.addEventListener('dragend', function(){ kanbanData.dragging=false; card.classList.remove('dragging'); });
 
@@ -3034,27 +3034,65 @@ function renderKanbanBoard(){
           ? '<span class="k-mode manual">Manual <button class="k-auto-reset" title="Voltar para automático da IA">↺</button></span>'
           : '<span class="k-mode auto">Auto IA</span>';
 
-        var suiteHtml=(it.room||it.quoteTotal!=null)
-          ? '<div class="k-suite-row"><span class="k-suite">'+(it.room?'Suíte '+esc(it.room):'Cotação')+'</span>'+(it.quoteTotal!=null?'<span class="k-price">'+fmtBRL(it.quoteTotal)+'</span>':'')+'</div>'
-          : '';
-
         var chips=[];
-        if(it.checkIn&&it.checkOut) chips.push(fmtISODate(it.checkIn).slice(0,5)+' → '+fmtISODate(it.checkOut).slice(0,5)+(it.nights?' ('+it.nights+'n)':''));
-        if(it.adults!=null) chips.push(it.adults+' ad'+(it.children>0?' · '+it.children+' cr':''));
+        if(it.checkIn&&it.checkOut) chips.push('📅 '+fmtISODate(it.checkIn).slice(0,5)+' → '+fmtISODate(it.checkOut).slice(0,5)+(it.nights?' · '+it.nights+'n':''));
+        if(it.adults!=null) chips.push('👥 '+it.adults+' ad'+(it.children>0?' + '+it.children+' cr':''));
         var fuChip=(it.followupAttempts>0)?('<span class="k-chip followup">Follow-up '+it.followupAttempts+'x</span>'):'';
-        var chipsHtml=(chips.length||fuChip)?'<div class="k-chips">'+chips.map(function(c){return '<span class="k-chip">'+esc(c)+'</span>'}).join('')+fuChip+'</div>':'';
+
+        var hasDeal = !!(it.room || it.quoteTotal!=null || chips.length || fuChip);
+        var dealHtml = '';
+        if(hasDeal){
+          var suiteRow = (it.room||it.quoteTotal!=null)
+            ? '<div class="k-suite-row"><span class="k-suite">'+(it.room?'Suíte '+esc(it.room):'Cotação')+'</span>'+(it.quoteTotal!=null?'<span class="k-price">'+fmtBRL(it.quoteTotal)+'</span>':'')+'</div>'
+            : '';
+          var chipsRow = (chips.length||fuChip)
+            ? '<div class="k-chips">'+chips.map(function(c){return '<span class="k-chip">'+esc(c)+'</span>'}).join('')+fuChip+'</div>'
+            : '';
+          dealHtml = '<div class="k-deal-strip">'+suiteRow+chipsRow+'</div>';
+        }
+
         var noteHtml=it.notes?'<div class="k-note">📝 '+esc(it.notes)+'</div>':'';
         var kbTagsHtml=(window.AdminTags && window.AdminTags.renderPillsHtml && it.tags && it.tags.length)
-          ? '<div class="k-tags-row">'+window.AdminTags.renderPillsHtml(it.tags, 4)+'</div>'
+          ? '<div class="k-tags-row">'+window.AdminTags.renderPillsHtml(it.tags, 3)+'</div>'
           : '';
-        var tm=it.last_message_at?new Date(it.last_message_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
 
-        var winBtnHtml=(col.id!=='confirmada'&&col.id!=='perdida')?'<button class="k-open-btn k-win-btn" title="Marcar venda fechada e confirmar reserva">✓ Venda</button>':'';
-        card.innerHTML='<div class="k-card-top"><span class="k-phone">'+(it.push_name?esc(it.push_name):prettyPhone(it.phone_number))+'</span>'+modeHtml+'</div>'+
-          suiteHtml+chipsHtml+kbTagsHtml+
-          '<div class="k-msg">'+esc(it.last_message||'')+'</div>'+
+        var tm='';
+        if(it.last_message_at){
+          var dt=new Date(it.last_message_at), nowD=new Date();
+          if(!isNaN(dt.getTime())){
+            var sameDay = dt.toDateString() === nowD.toDateString();
+            tm = sameDay
+              ? dt.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})
+              : dt.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+          }
+        }
+        var msgCountHtml = it.message_count ? '<span class="k-meta-sep">·</span><span>'+it.message_count+' msgs</span>' : '';
+        var subPhone = it.push_name ? '<div class="k-sub-phone">'+prettyPhone(it.phone_number)+'</div>' : '';
+        var winBtnHtml=(col.id!=='confirmada'&&col.id!=='perdida')?'<button type="button" class="k-act-pill win k-win-btn" title="Marcar venda fechada e confirmar reserva">✓ Venda</button>':'';
+
+        card.innerHTML=
+          '<div class="k-card-top">'+
+            '<div class="k-ident">'+
+              '<div class="k-av has-wa-av">'+waAvatarInner(it.phone_number)+'</div>'+
+              '<div class="k-ident-txt">'+
+                '<div class="k-name">'+(it.push_name?esc(it.push_name):prettyPhone(it.phone_number))+'</div>'+
+                subPhone+
+              '</div>'+
+            '</div>'+
+            modeHtml+
+          '</div>'+
+          dealHtml+
+          kbTagsHtml+
+          '<div class="k-msg">'+esc(formatPreviewText(it.last_message||''))+'</div>'+
           noteHtml+
-          '<div class="k-foot"><span>'+tm+'</span><div style="display:flex;align-items:center;gap:10px">'+winBtnHtml+'<button class="k-open-btn k-del-btn" style="color:var(--danger)" title="Apagar lead e memória">Apagar</button><button class="k-open-btn k-chat-btn">Abrir chat →</button></div></div>';
+          '<div class="k-foot">'+
+            '<span class="k-time">'+tm+msgCountHtml+'</span>'+
+            '<div class="k-foot-acts">'+
+              winBtnHtml+
+              '<button type="button" class="k-act-icon del k-del-btn" title="Apagar lead e memória" aria-label="Apagar lead"><svg class="ico ico-sm"><use href="#i-trash"/></svg></button>'+
+              '<button type="button" class="k-act-pill open k-chat-btn">Abrir →</button>'+
+            '</div>'+
+          '</div>';
 
         var rst=card.querySelector('.k-auto-reset');
         if(rst) rst.addEventListener('click', function(e){ e.stopPropagation(); moveKanbanCard(it.phone_number, null); });
