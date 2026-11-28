@@ -1,0 +1,24 @@
+{
+  "name": "Casarão do Luar — Central de Reservas",
+  "short_name": "Casarão Luar",
+  "description": "Painel de atendimento WhatsApp, IA SDR, Calendário Hospedin e Tarifário do Casarão do Luar.",
+  "start_url": "/admin",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6f7f9",
+  "theme_color": "#111318",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -147,7 +147,7 @@ ia-sdr-pousada/
 
 ## 10. Credenciais (referência)
 
-- **HospedInn client_id:** `app_nlZjhqX1AmIcNhqAQM8LNGvc88XY5BAK`
-- **HospedInn client_secret:** `xeAFzkNb65sGr8QP2pkYRJWy5CWm9hcGtVGA8mOfmlA`
+- **HospedInn client_id:** `[REDACTED — configurar via HOSPEDINN_CLIENT_ID no .env]`
+- **HospedInn client_secret:** `[REDACTED — configurar via HOSPEDINN_CLIENT_SECRET no .env]`
 - **Evolution API:** Já instalada na VPS do cliente
 - **LLM:** A definir (Anthropic ou OpenAI)

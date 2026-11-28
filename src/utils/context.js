@@ -165,6 +165,15 @@ function getDb() {
       }
       db.prepare('INSERT INTO schema_version (version) VALUES (9)').run();
     }
+    // Migration v10: nome de exibição do WhatsApp (push_name)
+    const hasVersion10 = db.prepare('SELECT version FROM schema_version WHERE version = 10').get();
+    if (!hasVersion10) {
+      const cols = db.prepare('PRAGMA table_info(conversation_state)').all();
+      if (!cols.some(c => c.name === 'push_name')) {
+        db.exec('ALTER TABLE conversation_state ADD COLUMN push_name TEXT');
+      }
+      db.prepare('INSERT INTO schema_version (version) VALUES (10)').run();
+    }
   }
   return db;
 }
@@ -899,19 +908,39 @@ function clearAllConversations() {
 function listConversations() {
   return getDb().prepare(`
     SELECT
-      phone_number,
+      c1.phone_number,
       COUNT(*) as message_count,
-      MAX(timestamp) as last_message_at,
+      MAX(c1.timestamp) as last_message_at,
       (SELECT content FROM conversations c2
        WHERE c2.phone_number = c1.phone_number
        ORDER BY timestamp DESC, id DESC LIMIT 1) as last_message,
       (SELECT role FROM conversations c2
        WHERE c2.phone_number = c1.phone_number
-       ORDER BY timestamp DESC, id DESC LIMIT 1) as last_role
+       ORDER BY timestamp DESC, id DESC LIMIT 1) as last_role,
+      (SELECT push_name FROM conversation_state cs
+       WHERE cs.phone_number = c1.phone_number LIMIT 1) as push_name
     FROM conversations c1
-    GROUP BY phone_number
+    GROUP BY c1.phone_number
     ORDER BY last_message_at DESC
   `).all();
+}
+
+/**
+ * Persists WhatsApp contact display name (pushName) in conversation_state.
+ */
+function setPushName(phoneNumber, pushName) {
+  const clean = String(pushName || '').trim().slice(0, 80);
+  if (!clean || /^\+?\d[\d\s()-]{6,}$/.test(clean)) return;
+  try {
+    const existing = getDb().prepare('SELECT phone_number, push_name FROM conversation_state WHERE phone_number = ?').get(phoneNumber);
+    if (existing) {
+      if (existing.push_name !== clean) {
+        getDb().prepare('UPDATE conversation_state SET push_name = ? WHERE phone_number = ?').run(clean, phoneNumber);
+      }
+    } else {
+      getDb().prepare('INSERT INTO conversation_state (phone_number, stage, push_name) VALUES (?, ?, ?)').run(phoneNumber, 'greeting', clean);
+    }
+  } catch { /* non-fatal */ }
 }
 
 /**
@@ -1054,6 +1083,7 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
 
     return {
       phone_number: r.phone_number,
+      push_name: r.push_name || null,
       message_count: r.message_count,
       last_message_at: r.last_message_at,
       last_message: r.last_message,
@@ -1339,6 +1369,119 @@ function markFollowupSent(phoneNumber, attemptsCount = 1) {
   }
 }
 
+/**
+ * Lists leads with a presented quote who haven't replied for >= minIdleHours.
+ */
+function listPendingQuoteFollowups(handoffPhonesSet = new Set(), minIdleHours = 4) {
+  const data = getKanbanAndKpis(handoffPhonesSet);
+  const nowMs = Date.now();
+  const pending = [];
+  for (const item of data.items || []) {
+    if (item.stage === 'confirmada' || item.stage === 'perdida') continue;
+    if (!item.quoteTotal || item.quoteTotal <= 0) continue;
+    if (item.last_role === 'user') continue; // hóspede respondeu por último — equipe precisa responder
+    const lastMs = new Date(item.last_message_at).getTime();
+    if (!Number.isFinite(lastMs)) continue;
+    const idleHours = (nowMs - lastMs) / (3600 * 1000);
+    if (idleHours < minIdleHours) continue;
+    pending.push({
+      phone_number: item.phone_number,
+      push_name: item.push_name || null,
+      stage: item.stage,
+      room: item.room || null,
+      checkIn: item.checkIn || null,
+      checkOut: item.checkOut || null,
+      nights: item.nights || null,
+      quoteTotal: item.quoteTotal,
+      last_message_at: item.last_message_at,
+      idleHours: Math.round(idleHours * 10) / 10,
+      followupAttempts: item.followupAttempts || 0,
+    });
+  }
+  pending.sort((a, b) => b.idleHours - a.idleHours);
+  return pending;
+}
+
+/**
+ * Aggregates monthly commercial report (leads, quotes, confirmed revenue, conversion & suite breakdown).
+ */
+function getMonthlyReport(handoffPhonesSet = new Set(), monthKey = null) {
+  const targetMonth = /^\d{4}-\d{2}$/.test(String(monthKey || ''))
+    ? String(monthKey)
+    : new Date().toISOString().slice(0, 7);
+
+  const data = getKanbanAndKpis(handoffPhonesSet);
+  const allItems = data.items || [];
+  const monthItems = allItems.filter((it) => String(it.last_message_at || '').startsWith(targetMonth));
+
+  function summarize(list) {
+    let totalLeads = list.length;
+    let quotedCount = 0;
+    let confirmedCount = 0;
+    let lostCount = 0;
+    let totalQuotedValue = 0;
+    let totalConfirmedValue = 0;
+    let nightsSum = 0;
+    let nightsCount = 0;
+    const suites = {};
+
+    for (const it of list) {
+      const val = Number(it.quoteTotal || 0);
+      const isQuoted = val > 0 || it.stage === 'cotacao' || it.stage === 'fechamento' || it.stage === 'confirmada';
+      if (isQuoted) {
+        quotedCount++;
+        totalQuotedValue += val;
+      }
+      if (it.stage === 'confirmada') {
+        confirmedCount++;
+        totalConfirmedValue += val;
+      }
+      if (it.stage === 'perdida') lostCount++;
+      if (it.nights && it.nights > 0) {
+        nightsSum += it.nights;
+        nightsCount++;
+      }
+      if (it.room) {
+        if (!suites[it.room]) suites[it.room] = { room: it.room, quoted: 0, confirmed: 0, quotedValue: 0, confirmedValue: 0 };
+        if (isQuoted) {
+          suites[it.room].quoted++;
+          suites[it.room].quotedValue += val;
+        }
+        if (it.stage === 'confirmada') {
+          suites[it.room].confirmed++;
+          suites[it.room].confirmedValue += val;
+        }
+      }
+    }
+
+    const conversionRate = quotedCount > 0 ? Math.round((confirmedCount / quotedCount) * 1000) / 10 : 0;
+    const avgTicket = confirmedCount > 0
+      ? Math.round((totalConfirmedValue / confirmedCount) * 100) / 100
+      : (quotedCount > 0 ? Math.round((totalQuotedValue / quotedCount) * 100) / 100 : 0);
+    const avgNights = nightsCount > 0 ? Math.round((nightsSum / nightsCount) * 10) / 10 : 0;
+    const suiteBreakdown = Object.values(suites).sort((a, b) => (b.confirmedValue - a.confirmedValue) || (b.quoted - a.quoted));
+
+    return {
+      totalLeads,
+      quotedCount,
+      confirmedCount,
+      lostCount,
+      conversionRate,
+      totalQuotedValue: Math.round(totalQuotedValue * 100) / 100,
+      totalConfirmedValue: Math.round(totalConfirmedValue * 100) / 100,
+      avgTicket,
+      avgNights,
+      suiteBreakdown,
+    };
+  }
+
+  return {
+    month: targetMonth,
+    currentMonth: summarize(monthItems),
+    allTime: summarize(allItems),
+  };
+}
+
 module.exports = {
   getDb,
   getHistory,
@@ -1348,6 +1491,7 @@ module.exports = {
   clearHistory,
   clearAllConversations,
   listConversations,
+  setPushName,
   getConversationMessages,
   getState,
   updateState,
@@ -1371,4 +1515,6 @@ module.exports = {
   getAiSpentSince,
   getFollowupCandidates,
   markFollowupSent,
+  listPendingQuoteFollowups,
+  getMonthlyReport,
 };

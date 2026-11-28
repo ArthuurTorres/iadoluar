@@ -56,6 +56,13 @@
     if ($('pr-payment-note')) $('pr-payment-note').value = pol.paymentNote || '';
     if ($('pr-extra-notes')) $('pr-extra-notes').value = pol.extraNotes || '';
 
+    var pix = cfg.pix || {};
+    if ($('pr-pix-type')) $('pr-pix-type').value = pix.keyType || 'cnpj';
+    if ($('pr-pix-key')) $('pr-pix-key').value = pix.key || '';
+    if ($('pr-pix-holder')) $('pr-pix-holder').value = pix.holder || 'Casarão do Luar';
+    if ($('pr-pix-bank')) $('pr-pix-bank').value = pix.bank || '';
+    window.__pricingConfig = cfg;
+
     var pill = $('pr-updated-pill');
     if (pill) {
       pill.textContent = cfg.updatedAt
@@ -142,6 +149,12 @@
         breakfastNote: $('pr-breakfast-note').value.trim(),
         paymentNote: $('pr-payment-note').value.trim(),
         extraNotes: $('pr-extra-notes').value.trim(),
+      },
+      pix: {
+        keyType: $('pr-pix-type') ? $('pr-pix-type').value : 'cnpj',
+        key: $('pr-pix-key') ? $('pr-pix-key').value.trim() : '',
+        holder: $('pr-pix-holder') ? $('pr-pix-holder').value.trim() : 'Casarão do Luar',
+        bank: $('pr-pix-bank') ? $('pr-pix-bank').value.trim() : '',
       },
       seasons: seasons,
     };

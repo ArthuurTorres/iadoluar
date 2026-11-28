@@ -32,11 +32,19 @@ const DEFAULT_POLICIES = {
   extraNotes: '',
 };
 
+const DEFAULT_PIX = {
+  key: '',
+  keyType: 'cnpj',
+  holder: 'Casarão do Luar',
+  bank: '',
+};
+
 function defaultPricingConfig() {
   return {
     baseGuests: 2,
     extraRates: { ...DEFAULT_EXTRA_RATES },
     policies: { ...DEFAULT_POLICIES },
+    pix: { ...DEFAULT_PIX },
     seasons: DEFAULT_SEASONS.map((s) => ({ ...s })),
     updatedAt: null,
   };
@@ -69,6 +77,12 @@ function getPricingConfig() {
           depositPercent: Math.max(0, Math.min(100, parseInt(parsed?.policies?.depositPercent ?? def.policies.depositPercent, 10) || 0)),
           paymentNote: String(parsed?.policies?.paymentNote ?? def.policies.paymentNote).trim().slice(0, 300),
           extraNotes: String(parsed?.policies?.extraNotes ?? '').trim().slice(0, 1500),
+        },
+        pix: {
+          key: String(parsed?.pix?.key ?? def.pix.key).trim().slice(0, 140),
+          keyType: ['cnpj', 'cpf', 'email', 'phone', 'random'].includes(parsed?.pix?.keyType) ? parsed.pix.keyType : def.pix.keyType,
+          holder: String(parsed?.pix?.holder ?? def.pix.holder).trim().slice(0, 100),
+          bank: String(parsed?.pix?.bank ?? def.pix.bank).trim().slice(0, 80),
         },
         seasons: Array.isArray(parsed?.seasons) && parsed.seasons.length > 0
           ? parsed.seasons.map((s) => ({
@@ -118,6 +132,14 @@ function savePricingConfig(input = {}) {
     extraNotes: String(rawPol.extraNotes ?? '').trim().slice(0, 1500),
   };
 
+  const rawPix = input.pix || cur.pix || DEFAULT_PIX;
+  const pix = {
+    key: String(rawPix.key ?? '').trim().slice(0, 140),
+    keyType: ['cnpj', 'cpf', 'email', 'phone', 'random'].includes(rawPix.keyType) ? rawPix.keyType : 'cnpj',
+    holder: String(rawPix.holder ?? 'Casarão do Luar').trim().slice(0, 100),
+    bank: String(rawPix.bank ?? '').trim().slice(0, 80),
+  };
+
   if (!Array.isArray(input.seasons) || input.seasons.length === 0) {
     throw new Error('Cadastre ao menos uma temporada ou período de tarifa');
   }
@@ -151,6 +173,7 @@ function savePricingConfig(input = {}) {
     baseGuests,
     extraRates,
     policies,
+    pix,
     seasons,
     updatedAt: new Date().toISOString(),
   };

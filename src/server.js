@@ -21,6 +21,7 @@ const {
   clearHistory,
   clearAllConversations,
   listConversations,
+  setPushName,
   getConversationMessages,
   getState,
   updateState,
@@ -34,6 +35,9 @@ const {
   resolveAiIncident,
   getAiMetrics,
   getAiSpentSince,
+  listPendingQuoteFollowups,
+  getMonthlyReport,
+  markFollowupSent,
 } = require('./utils/context');
 const { runBackupNow, listBackups, startBackupScheduler } = require('./utils/backup');
 const { runFollowupCycle, startFollowupScheduler } = require('./utils/followup');
@@ -226,6 +230,35 @@ function safeCompare(a, b) {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
+const ADMIN_COOKIE_NAME = 'casarao_admin';
+function computeAdminCookieValue(secret) {
+  if (!secret) return '';
+  return crypto.createHmac('sha256', secret).update('casarao_admin_session_v1').digest('hex');
+}
+const VALID_ADMIN_COOKIES = [
+  computeAdminCookieValue(ADMIN_TOKEN),
+  computeAdminCookieValue(ADMIN_PASSWORD),
+].filter(Boolean);
+
+function parseCookies(req) {
+  const raw = req.headers['cookie'];
+  if (!raw || typeof raw !== 'string') return {};
+  const out = {};
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = decodeURIComponent(v);
+  }
+  return out;
+}
+
+function isValidAdminCookie(cookieVal) {
+  if (!cookieVal || typeof cookieVal !== 'string') return false;
+  return VALID_ADMIN_COOKIES.some((valid) => safeCompare(cookieVal, valid));
+}
+
 function isValidAdminToken(token) {
   if (!token || typeof token !== 'string' || !token.trim()) return false;
   return (Boolean(ADMIN_TOKEN) && safeCompare(token, ADMIN_TOKEN))
@@ -237,7 +270,7 @@ function extractAdminToken(req) {
   const bearer = typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
     ? authHeader.slice(7).trim()
     : '';
-  return req.headers['x-admin-token'] || bearer || '';
+  return req.headers['x-admin-token'] || bearer || (req.query && typeof req.query.token === 'string' ? req.query.token.trim() : '') || '';
 }
 
 const adminAuthFailures = new Map();
@@ -252,7 +285,12 @@ function requireAdmin(req, res, next) {
     return res.status(429).json({ error: 'Muitas tentativas de autenticação. Tente novamente em alguns minutos.' });
   }
   const token = extractAdminToken(req);
-  if (!isValidAdminToken(token)) {
+  const cookies = parseCookies(req);
+  const cookieVal = cookies[ADMIN_COOKIE_NAME] || '';
+  const tokenOk = isValidAdminToken(token);
+  const cookieOk = !tokenOk && isValidAdminCookie(cookieVal);
+
+  if (!tokenOk && !cookieOk) {
     if (!record || now >= record.resetAt) {
       adminAuthFailures.set(ip, { count: 1, resetAt: now + ADMIN_AUTH_WINDOW_MS });
     } else {
@@ -261,8 +299,38 @@ function requireAdmin(req, res, next) {
     return res.status(401).json({ error: 'unauthorized' });
   }
   if (record) adminAuthFailures.delete(ip);
+
+  // Sincroniza cookie HttpOnly automaticamente quando autenticado via header (permite <img>, <audio> e SSE autenticados)
+  if (tokenOk && !isValidAdminCookie(cookieVal)) {
+    const nextCookie = computeAdminCookieValue(token);
+    if (nextCookie) {
+      const secureFlag = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+      res.setHeader('Set-Cookie', `${ADMIN_COOKIE_NAME}=${nextCookie}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${secureFlag}`);
+    }
+  }
   return next();
 }
+
+// ── SSE (Server-Sent Events) para atualizações em tempo real no painel ──
+const sseClients = new Set();
+function broadcastAdminEvent(event, payload = {}) {
+  if (sseClients.size === 0) return;
+  const line = `event: ${event}\ndata: ${JSON.stringify({ ...payload, ts: Date.now() })}\n\n`;
+  for (const client of sseClients) {
+    try {
+      client.write(line);
+    } catch {
+      sseClients.delete(client);
+    }
+  }
+}
+const sseHeartbeat = setInterval(() => {
+  if (sseClients.size === 0) return;
+  for (const client of sseClients) {
+    try { client.write(': ping\n\n'); } catch { sseClients.delete(client); }
+  }
+}, 25000);
+if (sseHeartbeat.unref) sseHeartbeat.unref();
 
 if (!ADMIN_TOKEN && !ADMIN_PASSWORD) {
   logWarn('[server] ADMIN_TOKEN não configurado! Endpoints de admin (/admin/*) ficarão inacessíveis. Defina a variável de ambiente ADMIN_TOKEN.');
@@ -290,21 +358,44 @@ app.use('/admin', (req, res, next) => {
 // Admin: enable IA explicitly
 app.post('/admin/enable', (_req, res) => {
   iaSwitch.enable();
+  broadcastAdminEvent('status_update', { enabled: true });
   res.json({ enabled: true, message: 'IA ativada' });
 });
 
 // Admin: disable IA explicitly
 app.post('/admin/disable', (req, res) => {
   iaSwitch.disable();
+  broadcastAdminEvent('status_update', { enabled: false });
   res.json({ enabled: false, message: 'IA desativada' });
 });
 
 // Admin: toggle IA on/off (legacy)
 app.post('/admin/toggle', (req, res) => {
   const enabled = iaSwitch.toggle();
+  broadcastAdminEvent('status_update', { enabled });
   res.json({
     enabled,
     message: enabled ? 'IA ativada' : 'IA desativada',
+  });
+});
+
+// Admin: logout (limpa cookie HttpOnly)
+app.post('/admin/logout', (_req, res) => {
+  res.setHeader('Set-Cookie', `${ADMIN_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+  res.json({ ok: true });
+});
+
+// Admin: SSE stream de eventos em tempo real
+app.get('/admin/events', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+  res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, ts: Date.now() })}\n\n`);
+  sseClients.add(res);
+  req.on('close', () => {
+    sseClients.delete(res);
   });
 });
 
@@ -376,6 +467,7 @@ const evolutionWebhookHandler = async (req, res) => {
         appendMessage(phoneNumber, 'assistant', outgoingText);
       }
       triggerHandoff(phoneNumber, 'human_whatsapp_reply');
+      broadcastAdminEvent('conversation_update', { phone: phoneNumber, source: 'human_whatsapp' });
       return;
     }
 
@@ -523,14 +615,20 @@ const evolutionWebhookHandler = async (req, res) => {
     // Extract pushName (contact display name from Evolution API)
     const pushName = data.pushName || '';
     logInfo('[webhook] Extracted pushName', { phoneNumber, pushName });
+    if (pushName) {
+      setPushName(phoneNumber, pushName);
+    }
 
     // Se a IA global estiver desligada, salva a mensagem do cliente direto no banco
     // para que o atendimento humano pelo painel continue recebendo tudo ao vivo!
     if (!iaSwitch.isEnabled()) {
       appendMessage(phoneNumber, 'user', text);
+      broadcastAdminEvent('new_message', { phone: phoneNumber, pushName, preview: text.slice(0, 120) });
       logInfo('[webhook] IA global desligada — mensagem salva para atendimento humano', { phoneNumber });
       return;
     }
+
+    broadcastAdminEvent('new_message', { phone: phoneNumber, pushName, preview: text.slice(0, 120) });
 
     // Debounce: acumula as mensagens rápidas do mesmo número e processa uma única vez,
     // depois que o cliente parar de digitar (evita a IA responder no meio da digitação).
@@ -614,6 +712,7 @@ async function handleMessage(phoneNumber, text, pushName) {
             break;
           }
           logInfo('[handler] Reply sent successfully', { phoneNumber });
+          broadcastAdminEvent('conversation_update', { phone: phoneNumber, source: 'ai_reply' });
           // Só agora o cliente viu a cotação: a flag nasce do envio confirmado,
           // nunca da geração. Falha de entrega mantém quotePresented = false.
           if (result.quoteGenerated) {
@@ -793,10 +892,12 @@ app.post('/admin/handoffs', (req, res) => {
   }
   if (action === 'resume') {
     resumeAI(cleaned);
+    broadcastAdminEvent('handoff_update', { phone: cleaned, humanTakeover: false });
     return res.json({ ok: true, phoneNumber: cleaned, humanTakeover: false });
   }
   if (action === 'handoff') {
     triggerHandoff(cleaned, 'manual_painel');
+    broadcastAdminEvent('handoff_update', { phone: cleaned, humanTakeover: true });
     return res.json({ ok: true, phoneNumber: cleaned, humanTakeover: true });
   }
   return res.status(400).json({ error: 'action deve ser "handoff" ou "resume"' });
@@ -858,6 +959,7 @@ app.post('/admin/reply/:phone', async (req, res) => {
       logWarn('[admin-reply] Falha ao persistir mensagem humana', dbErr.message);
     }
     logInfo('[admin-reply] Mensagem enviada', { phone, chars: msg.length });
+    broadcastAdminEvent('conversation_update', { phone, source: 'admin_reply' });
     res.json({ ok: true, phone, sent: true });
   } catch (err) {
     logError('[admin-reply] Falha ao enviar mensagem', err.message);
@@ -1575,7 +1677,22 @@ const AVATAR_MISS_TTL_MS = 60 * 60 * 1000;
 const avatarMissCache = new Map();
 const avatarInFlight = new Map();
 
-app.get('/avatar/:phone', async (req, res) => {
+const avatarRateMap = new Map();
+function allowAvatarRequest(ip) {
+  const now = Date.now();
+  const rec = avatarRateMap.get(ip);
+  if (!rec || now >= rec.resetAt) {
+    avatarRateMap.set(ip, { count: 1, resetAt: now + 60000 });
+    return true;
+  }
+  if (rec.count >= 120) return false;
+  rec.count += 1;
+  return true;
+}
+
+app.get('/avatar/:phone', requireAdmin, async (req, res) => {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  if (!allowAvatarRequest(ip)) return res.status(429).end();
   const phone = String(req.params.phone || '').replace(/\D/g, '');
   if (!/^\d{10,15}$/.test(phone)) return res.status(400).end();
 
@@ -1632,7 +1749,7 @@ app.get('/avatar/:phone', async (req, res) => {
   return res.sendFile(filePath);
 });
 
-app.get('/chat-media/:file', (req, res) => {
+app.get('/chat-media/:file', requireAdmin, (req, res) => {
   const name = String(req.params.file || '');
   if (!/^[a-z0-9._-]+$/i.test(name)) return res.status(400).end();
   const full = path.join(CHAT_MEDIA_DIR, name);
@@ -1937,10 +2054,98 @@ app.post('/admin/conversations/:phone/resource', requireAdmin, async (req, res) 
   }
 });
 
-app.get('/resource-audio/:file', (req, res) => {
+app.get('/resource-audio/:file', requireAdmin, (req, res) => {
   const full = resourcesStore.getAudioFilePath(req.params.file);
   if (!full) return res.status(404).end();
   res.sendFile(full);
+});
+
+// ── Relatório Mensal de Receita, Conversão & Previsão de Ocupação ──
+app.get('/admin/reports/monthly', requireAdmin, async (req, res) => {
+  try {
+    const month = typeof req.query.month === 'string' ? req.query.month.trim() : null;
+    const handoffPhones = new Set(listHandoffs().map((h) => String(h.phone).replace(/\D/g, '')));
+    const report = getMonthlyReport(handoffPhones, month);
+
+    // Previsão de ocupação dos próximos 30 dias via Hospedin (cacheada)
+    let occupancy = { available: false, ratePct: 0, occupiedRoomNights: 0, totalRoomNights: 0, activeBookings: 0, days: 30 };
+    try {
+      const now = new Date();
+      const startDate = now.toISOString().slice(0, 10);
+      const endObj = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 30));
+      const endDate = endObj.toISOString().slice(0, 10);
+      const pms = await getCalendarData({ startDate, endDate, includeCanceled: false, forceRefresh: false });
+      if (pms && pms.ok && Array.isArray(pms.rooms) && pms.rooms.length > 0) {
+        const totalRoomNights = pms.rooms.length * 30;
+        let occupiedRoomNights = 0;
+        const bookings = Array.isArray(pms.bookings) ? pms.bookings : [];
+        const startMs = new Date(`${startDate}T00:00:00Z`).getTime();
+        const endMs = new Date(`${endDate}T00:00:00Z`).getTime();
+        for (const b of bookings) {
+          const bStart = Math.max(startMs, new Date(`${String(b.checkIn || '').slice(0, 10)}T00:00:00Z`).getTime());
+          const bEnd = Math.min(endMs, new Date(`${String(b.checkOut || '').slice(0, 10)}T00:00:00Z`).getTime());
+          if (Number.isFinite(bStart) && Number.isFinite(bEnd) && bEnd > bStart) {
+            occupiedRoomNights += Math.round((bEnd - bStart) / 86400000);
+          }
+        }
+        occupancy = {
+          available: true,
+          days: 30,
+          roomsCount: pms.rooms.length,
+          activeBookings: bookings.length,
+          occupiedRoomNights,
+          totalRoomNights,
+          ratePct: totalRoomNights > 0 ? Math.min(100, Math.round((occupiedRoomNights / totalRoomNights) * 1000) / 10) : 0,
+        };
+      }
+    } catch { /* Hospedin opcional no relatório */ }
+
+    res.json({ ok: true, ...report, occupancy });
+  } catch (err) {
+    logError('[admin] Falha ao gerar relatório mensal', err.message);
+    res.status(500).json({ error: 'Falha ao gerar relatório mensal' });
+  }
+});
+
+// ── Follow-up de Orçamentos Esquecidos ──
+app.get('/admin/followups/pending', requireAdmin, (req, res) => {
+  try {
+    const minHours = Math.max(0.5, Math.min(168, parseFloat(req.query.minHours) || 4));
+    const handoffPhones = new Set(listHandoffs().map((h) => String(h.phone).replace(/\D/g, '')));
+    const items = listPendingQuoteFollowups(handoffPhones, minHours);
+    res.json({ ok: true, minHours, items });
+  } catch (err) {
+    logError('[admin] Falha ao listar follow-ups pendentes', err.message);
+    res.status(500).json({ error: 'Falha ao listar follow-ups pendentes' });
+  }
+});
+
+app.post('/admin/followups/:phone/send', requireAdmin, async (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) return res.status(400).json({ error: 'phone inválido' });
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Mensagem de follow-up obrigatória' });
+  try {
+    const sent = await sendText(phone, text);
+    if (!sent || sent.success !== true) {
+      return res.status(502).json({ error: sent?.error || 'Falha ao enviar follow-up pelo WhatsApp' });
+    }
+    appendMessage(phone, 'assistant', text);
+    markFollowupSent(phone, (Number(req.body?.attempts) || 0) + 1);
+    broadcastAdminEvent('conversation_update', { phone, source: 'followup' });
+    res.json({ ok: true, phone });
+  } catch (err) {
+    logError('[admin] Falha ao enviar follow-up', err.message);
+    res.status(500).json({ error: 'Falha ao enviar follow-up' });
+  }
+});
+
+// PWA manifest & service worker
+app.get('/manifest.json', (_req, res) => {
+  res.type('application/manifest+json').sendFile(path.join(__dirname, '..', 'public', 'manifest.json'));
+});
+app.get('/sw.js', (_req, res) => {
+  res.type('application/javascript').setHeader('Cache-Control', 'no-cache').sendFile(path.join(__dirname, '..', 'public', 'sw.js'));
 });
 
 app.get('/resources.js', (_req, res) => {

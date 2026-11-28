@@ -4,7 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Casarão do Luar · Pousada &amp; Bistrô</title>
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#111318">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Casarão Luar">
+<link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3">
 <link rel="alternate icon" href="/favicon.ico?v=3">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3">
@@ -166,7 +170,10 @@
 
     <div class="rail-foot">
       <div class="rail-server" id="rail-server">porta 4000</div>
-      <button class="rail-logout" id="btn-logout"><svg class="ico ico-sm"><use href="#i-logout"/></svg> Sair</button>
+      <div style="display:flex;align-items:center;gap:4px">
+        <button class="rail-notif-btn" id="btn-notif-toggle" type="button" title="Alertas sonoros e notificações no navegador">🔔</button>
+        <button class="rail-logout" id="btn-logout"><svg class="ico ico-sm"><use href="#i-logout"/></svg> Sair</button>
+      </div>
     </div>
   </aside>
 
@@ -247,6 +254,57 @@
             <div style="font-size:12px;font-weight:700;color:var(--ink-3);text-transform:uppercase;letter-spacing:0.07em;margin-bottom:10px">Suítes Mais Procuradas</div>
             <div id="kpi-top-rooms" class="rooms-rank"><div class="empty-note" style="padding:12px">Sem dados de suítes ainda.</div></div>
           </div>
+        </div>
+      </section>
+
+      <!-- Relatório Mensal de Receita, Conversão & Previsão de Ocupação -->
+      <section class="card" style="margin-bottom:20px" id="card-monthly-report">
+        <div class="card-title-row">
+          <div>
+            <h2><svg class="ico" style="color:var(--ok)"><use href="#i-activity"/></svg> Relatório Mensal &amp; Previsão de Ocupação</h2>
+            <p class="card-desc" style="margin-top:2px">Receita confirmada vs. cotada no mês, conversão por suíte e ocupação dos próximos 30 dias na Hospedin.</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <input type="month" id="rep-month-picker" class="input" style="width:155px;height:32px;font-size:12.5px">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-refresh-report"><svg class="ico ico-sm"><use href="#i-refresh"/></svg></button>
+          </div>
+        </div>
+        <div class="kpi-commerce-grid">
+          <div class="kpi-mini">
+            <div class="kpi-mini-label">Confirmado no Mês</div>
+            <div class="kpi-mini-val ok" id="rep-confirmed-val">R$ 0,00</div>
+            <div class="kpi-mini-sub" id="rep-confirmed-sub">0 reservas fechadas</div>
+          </div>
+          <div class="kpi-mini">
+            <div class="kpi-mini-label">Total Cotado no Mês</div>
+            <div class="kpi-mini-val brand" id="rep-quoted-val">R$ 0,00</div>
+            <div class="kpi-mini-sub" id="rep-quoted-sub">0 orçamentos enviados</div>
+          </div>
+          <div class="kpi-mini">
+            <div class="kpi-mini-label">Conversão do Mês</div>
+            <div class="kpi-mini-val" id="rep-conv-val">0%</div>
+            <div class="kpi-mini-sub" id="rep-ticket-sub">Ticket médio R$ 0,00</div>
+          </div>
+          <div class="kpi-mini">
+            <div class="kpi-mini-label">Ocupação Próx. 30d</div>
+            <div class="kpi-mini-val" id="rep-occ-val">—</div>
+            <div class="kpi-mini-sub" id="rep-occ-sub">Hospedin em tempo real</div>
+          </div>
+        </div>
+        <div id="rep-suites-wrap" style="margin-top:12px"></div>
+      </section>
+
+      <!-- Follow-up de Orçamentos Esquecidos -->
+      <section class="card" style="margin-bottom:20px" id="card-pending-followups">
+        <div class="card-title-row">
+          <div>
+            <h2><svg class="ico" style="color:var(--warn)"><use href="#i-clock"/></svg> Follow-up de Orçamentos Esquecidos</h2>
+            <p class="card-desc" style="margin-top:2px">Hóspedes que receberam cotação há mais de 4h e ainda não responderam. Envie um lembrete educado em 1 clique.</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-refresh-followups"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Verificar</button>
+        </div>
+        <div id="followup-pending-list" class="fu-list">
+          <div class="empty-note" style="padding:14px">Verificando orçamentos pendentes...</div>
         </div>
       </section>
 
@@ -586,7 +644,8 @@
                 </div>
                 <div class="folio-act-row">
                   <button class="btn btn-sale btn-sm" id="btn-close-sale" style="flex:1"><svg class="ico ico-sm"><use href="#i-check"/></svg> Confirmar</button>
-                  <button class="btn btn-ghost btn-sm" id="btn-copy-resume" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar</button>
+                  <button class="btn btn-pix btn-sm" id="btn-send-pix" title="Calcular sinal 50% e enviar dados Pix no WhatsApp">Pix 50%</button>
+                  <button class="btn btn-ghost btn-sm" id="btn-copy-resume" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg></button>
                 </div>
               </div>
             </div>
@@ -961,6 +1020,33 @@
             <div class="field" style="margin-top:12px">
               <label for="pr-extra-notes">Observações comerciais extras para a IA (opcional)</label>
               <textarea id="pr-extra-notes" class="folio-notes" rows="3" placeholder="Ex.: Feriados prolongados exigem mínimo de 3 noites. Desconto de 10% para pagamento à vista no Pix..."></textarea>
+            </div>
+            <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
+              <div style="font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:8px">Dados do Pix (usado no botão "Pix 50%" do atendimento)</div>
+              <div class="pr-grid-4">
+                <div class="field">
+                  <label for="pr-pix-type">Tipo da chave</label>
+                  <select id="pr-pix-type" class="input">
+                    <option value="cnpj">CNPJ</option>
+                    <option value="cpf">CPF</option>
+                    <option value="email">E-mail</option>
+                    <option value="phone">Telefone</option>
+                    <option value="random">Aleatória</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pr-pix-key">Chave Pix</label>
+                  <input type="text" id="pr-pix-key" class="input" placeholder="Ex.: 12.345.678/0001-99">
+                </div>
+                <div class="field">
+                  <label for="pr-pix-holder">Favorecido</label>
+                  <input type="text" id="pr-pix-holder" class="input" placeholder="Casarão do Luar">
+                </div>
+                <div class="field">
+                  <label for="pr-pix-bank">Banco (opcional)</label>
+                  <input type="text" id="pr-pix-bank" class="input" placeholder="Ex.: Itaú / Nubank">
+                </div>
+              </div>
             </div>
           </section>
         </div>
@@ -1496,6 +1582,7 @@ $('btn-login').addEventListener('click', function(){
       $('screen-panel').classList.add('active');
       renderGreeting();
       updateStatus(d);
+      if(typeof connectAdminSse==='function') connectAdminSse();
       showScreen('conversations');
     }else{
       $('login-feedback').textContent='Token inválido'; $('login-feedback').className='feedback error'; clearToken();
@@ -1503,7 +1590,12 @@ $('btn-login').addEventListener('click', function(){
   }).catch(function(){ $('login-feedback').textContent='Erro de conexão'; $('login-feedback').className='feedback error'; clearToken(); });
 });
 $('login-token').addEventListener('keydown', function(e){ if(e.key==='Enter') $('btn-login').click(); });
-$('btn-logout').addEventListener('click', function(){ clearToken(); location.reload(); });
+$('btn-logout').addEventListener('click', function(){
+  api('/admin/logout', { method: 'POST' }).catch(function(){}).finally(function(){
+    clearToken();
+    location.reload();
+  });
+});
 
 // STATUS DA IA (GLOBAL NO SIDEBAR)
 function updateStatus(d){
@@ -1618,6 +1710,8 @@ function fetchAll(){
   loadConversations();
   loadKanban();
   loadAiMetrics();
+  if(typeof loadMonthlyReport==='function') loadMonthlyReport();
+  if(typeof loadPendingFollowups==='function') loadPendingFollowups();
 }
 
 var currentFollowupEnabled = true;
@@ -1975,8 +2069,9 @@ function renderHomeQueue(){
   box.innerHTML='';
   pending.slice(0,5).forEach(function(c){
     var el=document.createElement('div'); el.className='queue-item';
+    var displayName=c.push_name ? esc(c.push_name)+' <span style="font-weight:400;color:var(--ink-3);font-size:11.5px">· '+prettyPhone(c.phone_number)+'</span>' : prettyPhone(c.phone_number);
     el.innerHTML='<div class="queue-av has-wa-av">'+waAvatarInner(c.phone_number)+'</div>'+
-      '<div class="queue-info"><div class="queue-phone">'+prettyPhone(c.phone_number)+'</div><div class="queue-msg">'+esc(formatPreviewText(c.last_message||''))+'</div></div>'+
+      '<div class="queue-info"><div class="queue-phone">'+displayName+'</div><div class="queue-msg">'+esc(formatPreviewText(c.last_message||''))+'</div></div>'+
       '<span class="pill pill-warn">Assumir →</span>';
     el.addEventListener('click', function(){
       showScreen('conversations');
@@ -1992,7 +2087,7 @@ function renderConvList(){
   var items=convState.items.filter(function(c){
     if(convState.filter==='humano'&&!c.humanTakeover) return false;
     if(convState.filter==='ia'&&c.humanTakeover) return false;
-    if(q&&String(c.phone_number||'').indexOf(q)===-1&&String(c.last_message||'').toLowerCase().indexOf(q)===-1) return false;
+    if(q && String(c.phone_number||'').indexOf(q)===-1 && String(c.push_name||'').toLowerCase().indexOf(q)===-1 && String(c.last_message||'').toLowerCase().indexOf(q)===-1) return false;
     return true;
   });
   list.innerHTML='';
@@ -2002,9 +2097,14 @@ function renderConvList(){
     var unread=isConvUnread(c);
     div.className='conv-row'+(currentConversation===c.phone_number?' active':'')+(c.humanTakeover?' is-human':'')+(unread?' is-unread':'');
     var tm=c.last_message_at?new Date(c.last_message_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
+    var titleHtml=c.push_name
+      ? '<span class="conv-phone-txt">'+esc(c.push_name)+'</span>'
+      : '<span class="conv-phone-txt">'+prettyPhone(c.phone_number)+'</span>';
+    var subPhoneHtml=c.push_name ? '<div class="conv-sub-phone">'+prettyPhone(c.phone_number)+'</div>' : '';
     div.innerHTML='<div class="conv-av has-wa-av">'+waAvatarInner(c.phone_number)+'</div>'+
       '<div class="conv-body">'+
-      '<div class="conv-top"><span class="conv-phone-txt">'+prettyPhone(c.phone_number)+'</span><span class="conv-time-txt">'+(unread?'<span class="conv-unread-dot" title="Nova mensagem"></span>':'')+tm+'</span></div>'+
+      '<div class="conv-top">'+titleHtml+'<span class="conv-time-txt">'+(unread?'<span class="conv-unread-dot" title="Nova mensagem"></span>':'')+tm+'</span></div>'+
+      subPhoneHtml+
       '<div class="conv-prev">'+esc(formatPreviewText(c.last_message||''))+'</div>'+
       '<div class="conv-tags"><span class="pill '+(c.humanTakeover?'pill-warn':'pill-ok')+'">'+(c.humanTakeover?'👤 Atendimento humano':'IA atendendo')+'</span></div>'+
       '</div>';
@@ -2262,11 +2362,11 @@ function showConversation(phone, humanTakeover){
   $('handoff-bar').style.display=humanTakeover?'flex':'none';
   $('conv-avatar').classList.add('has-wa-av');
   $('conv-avatar').innerHTML=waAvatarInner(phone);
-  $('conv-name').textContent=prettyPhone(phone);
-  $('conv-phone').textContent=phone;
+  $('conv-name').textContent=(matchItem && matchItem.push_name) ? matchItem.push_name : prettyPhone(phone);
+  $('conv-phone').textContent=(matchItem && matchItem.push_name) ? prettyPhone(phone) : phone;
   $('conv-status').textContent=humanTakeover?'👤 Atendimento humano':'IA atendendo';
   $('conv-status').className='pill '+(humanTakeover?'pill-warn':'pill-ok');
-  $('conv-reply').placeholder='Responder para '+prettyPhone(phone)+'...';
+  $('conv-reply').placeholder='Responder para '+((matchItem && matchItem.push_name) || prettyPhone(phone))+'...';
   syncModeBtns(humanTakeover);
   $('conv-messages').innerHTML='<div class="empty-note">Carregando mensagens...</div>';
 
@@ -3442,15 +3542,321 @@ window.__adminBridge = {
 };
 
 // BOOT (restaura última tela onde parou)
+// ── ALERTAS SONOROS & NOTIFICAÇÕES DESKTOP ──
+var notifState = { enabled: true };
+try {
+  var savedNotif = localStorage.getItem('admin_notif_enabled');
+  if (savedNotif === '0') notifState.enabled = false;
+} catch(e){}
+
+function syncNotifBtn(){
+  var btn=$('btn-notif-toggle');
+  if(!btn) return;
+  btn.textContent = notifState.enabled ? '🔔' : '🔕';
+  btn.classList.toggle('is-muted', !notifState.enabled);
+  btn.title = notifState.enabled ? 'Alertas sonoros e notificações ativados (clique para silenciar)' : 'Alertas silenciados (clique para ativar)';
+}
+syncNotifBtn();
+
+function playNotifChime(){
+  if(!notifState.enabled) return;
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    var ctx = new AC();
+    var now = ctx.currentTime;
+    [587.33, 880].forEach(function(freq, i){
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.11);
+      gain.gain.setValueAtTime(0.001, now + i * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.09, now + i * 0.11 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.11 + 0.24);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.26);
+    });
+    setTimeout(function(){ try { ctx.close(); } catch(e){} }, 700);
+  } catch(e){}
+}
+
+function sendDesktopNotif(title, body, phone){
+  if(!notifState.enabled) return;
+  if(!('Notification' in window) || Notification.permission !== 'granted') return;
+  if(!document.hidden && $('view-conversations') && $('view-conversations').classList.contains('active') && currentConversation === phone) return;
+  try {
+    var n = new Notification(title, { body: body || '', icon: '/apple-touch-icon.png', tag: 'casarao-' + (phone || 'alert') });
+    n.onclick = function(){
+      window.focus();
+      if(phone){ showScreen('conversations'); setTimeout(function(){ showConversation(phone, true); }, 80); }
+      n.close();
+    };
+  } catch(e){}
+}
+
+if($('btn-notif-toggle')) $('btn-notif-toggle').addEventListener('click', function(){
+  notifState.enabled = !notifState.enabled;
+  try { localStorage.setItem('admin_notif_enabled', notifState.enabled ? '1' : '0'); } catch(e){}
+  syncNotifBtn();
+  if(notifState.enabled){
+    playNotifChime();
+    if('Notification' in window && Notification.permission === 'default'){
+      Notification.requestPermission().catch(function(){});
+    }
+    showToast('Alertas sonoros e notificações ativados', 'ok');
+  } else {
+    showToast('Alertas silenciados', 'ok');
+  }
+});
+
+// ── BOTÃO PIX 50% AUTOMÁTICO NO ATENDIMENTO ──
+function openEditableWaModal(opts){
+  var ov = document.createElement('div');
+  ov.className = 'overlay active';
+  ov.style.zIndex = '220';
+  ov.innerHTML =
+    '<div class="modal" style="max-width:540px" role="dialog" aria-modal="true">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">'+
+        '<h3>'+esc(opts.title || 'Enviar mensagem no WhatsApp')+'</h3>'+
+        '<button type="button" class="btn btn-ghost btn-sm" id="ewm-x">✕</button>'+
+      '</div>'+
+      (opts.subtitle ? '<p style="font-size:12.5px;color:var(--ink-3);margin:0 0 10px">'+esc(opts.subtitle)+'</p>' : '')+
+      '<textarea id="ewm-text" class="wa-preview-edit" rows="9" style="width:100%;min-height:190px;font-size:13.5px;line-height:1.5"></textarea>'+
+      '<div class="modal-foot" style="margin-top:12px">'+
+        '<button type="button" class="btn btn-ghost btn-sm" id="ewm-copy">Copiar</button>'+
+        '<button type="button" class="btn btn-ghost btn-sm" id="ewm-cancel">Cancelar</button>'+
+        '<button type="button" class="btn btn-brand btn-sm" id="ewm-send">'+esc(opts.sendLabel || 'Enviar no WhatsApp')+'</button>'+
+      '</div>'+
+    '</div>';
+  document.body.appendChild(ov);
+  var ta = ov.querySelector('#ewm-text');
+  ta.value = opts.text || '';
+  function close(){ ov.remove(); }
+  ov.querySelector('#ewm-x').addEventListener('click', close);
+  ov.querySelector('#ewm-cancel').addEventListener('click', close);
+  ov.addEventListener('click', function(e){ if(e.target===ov) close(); });
+  ov.querySelector('#ewm-copy').addEventListener('click', function(){
+    navigator.clipboard.writeText(ta.value).then(function(){ showToast('Mensagem copiada!', 'ok'); });
+  });
+  ov.querySelector('#ewm-send').addEventListener('click', function(){
+    var txt = ta.value.trim();
+    if(!txt){ showToast('A mensagem não pode estar vazia', 'error'); return; }
+    var btn = this; btn.disabled = true; btn.textContent = 'Enviando...';
+    Promise.resolve(opts.onSend(txt)).then(function(ok){
+      if(ok) close();
+      else { btn.disabled = false; btn.textContent = opts.sendLabel || 'Enviar no WhatsApp'; }
+    }).catch(function(){ btn.disabled = false; btn.textContent = opts.sendLabel || 'Enviar no WhatsApp'; });
+  });
+  setTimeout(function(){ ta.focus(); }, 40);
+}
+
+if($('btn-send-pix')) $('btn-send-pix').addEventListener('click', function(){
+  if(!currentConversation){ showToast('Selecione um atendimento primeiro', 'error'); return; }
+  var ensurePricing = window.__pricingConfig
+    ? Promise.resolve(window.__pricingConfig)
+    : api('/admin/pricing').then(function(d){ window.__pricingConfig = (d && d.config) || {}; return window.__pricingConfig; }).catch(function(){ return {}; });
+
+  ensurePricing.then(function(cfg){
+    var pol = (cfg && cfg.policies) || {};
+    var pix = (cfg && cfg.pix) || {};
+    var pct = Number(pol.depositPercent || 50);
+    var st = currentConversationState || {};
+    var quote = st.lastQuote && (st.lastQuote.result || st.lastQuote);
+    var total = quote && quote.total != null ? Number(quote.total) : null;
+    var depositVal = total != null ? (total * pct / 100) : null;
+    var room = st.selectedRoom ? ('Suíte ' + st.selectedRoom) : (quote && quote.room ? ('Suíte ' + quote.room) : 'sua reserva');
+    var dates = (st.checkIn && st.checkOut) ? (fmtISODate(st.checkIn) + ' a ' + fmtISODate(st.checkOut)) : '';
+
+    var lines = ['Olá! Para confirmar ' + room + (dates ? (' (' + dates + ')') : '') + ' no *Casarão do Luar*, segue os dados para o sinal de *' + pct + '%* via Pix:'];
+    if(total != null && depositVal != null){
+      lines.push('');
+      lines.push('💰 *Valor total:* ' + fmtBRL(total));
+      lines.push('✅ *Sinal (' + pct + '%):* ' + fmtBRL(depositVal));
+      lines.push('🏨 *Saldo no check-in:* ' + fmtBRL(Math.max(0, total - depositVal)));
+    }
+    lines.push('');
+    if(pix.key){
+      var typeLabels = { cnpj:'CNPJ', cpf:'CPF', email:'E-mail', phone:'Telefone', random:'Chave aleatória' };
+      lines.push('🔑 *Chave Pix (' + (typeLabels[pix.keyType] || 'Pix') + '):* ' + pix.key);
+      if(pix.holder) lines.push('👤 *Favorecido:* ' + pix.holder);
+      if(pix.bank) lines.push('🏦 *Banco:* ' + pix.bank);
+    } else {
+      lines.push('🔑 *Chave Pix:* [configure sua chave em Tarifário & Valores]');
+    }
+    lines.push('');
+    lines.push('Assim que realizar a transferência, por favor envie o comprovante por aqui para garantirmos o bloqueio imediato da sua suíte! ✨');
+
+    openEditableWaModal({
+      title: 'Enviar Pix do Sinal (' + pct + '%)',
+      subtitle: pix.key ? 'Revise ou edite a mensagem antes de enviar no WhatsApp.' : 'Dica: cadastre sua chave Pix fixa em "Tarifário & Valores" para preencher automaticamente.',
+      text: lines.join('\n'),
+      sendLabel: 'Enviar Pix no WhatsApp',
+      onSend: function(txt){
+        return api('/admin/reply/' + encodeURIComponent(currentConversation), { method:'POST', body:{ text: txt } }).then(function(d){
+          if(d && (d.ok || d.success)){
+            showToast('Dados do Pix enviados no WhatsApp!', 'ok');
+            showConversation(currentConversation, true);
+            return true;
+          }
+          showToast((d && d.error) || 'Erro ao enviar Pix', 'error');
+          return false;
+        });
+      }
+    });
+  });
+});
+
+// ── RELATÓRIO MENSAL & FOLLOW-UPS PENDENTES ──
+function loadMonthlyReport(){
+  var picker = $('rep-month-picker');
+  if(picker && !picker.value) picker.value = new Date().toISOString().slice(0, 7);
+  var q = (picker && picker.value) ? ('?month=' + encodeURIComponent(picker.value)) : '';
+  api('/admin/reports/monthly' + q).then(function(d){
+    if(!d || !d.ok) return;
+    var cm = d.currentMonth || {};
+    var occ = d.occupancy || {};
+    if($('rep-confirmed-val')) $('rep-confirmed-val').textContent = fmtBRL(cm.totalConfirmedValue || 0);
+    if($('rep-confirmed-sub')) $('rep-confirmed-sub').textContent = (cm.confirmedCount || 0) + ' reserva(s) confirmada(s)';
+    if($('rep-quoted-val')) $('rep-quoted-val').textContent = fmtBRL(cm.totalQuotedValue || 0);
+    if($('rep-quoted-sub')) $('rep-quoted-sub').textContent = (cm.quotedCount || 0) + ' orçamento(s) · ' + (cm.totalLeads || 0) + ' lead(s)';
+    if($('rep-conv-val')) $('rep-conv-val').textContent = (cm.conversionRate || 0) + '%';
+    if($('rep-ticket-sub')) $('rep-ticket-sub').textContent = 'Ticket médio ' + fmtBRL(cm.avgTicket || 0) + (cm.avgNights ? (' · ' + cm.avgNights + 'n') : '');
+    if($('rep-occ-val')) $('rep-occ-val').textContent = occ.available ? (occ.ratePct + '%') : '—';
+    if($('rep-occ-sub')) $('rep-occ-sub').textContent = occ.available
+      ? (occ.occupiedRoomNights + '/' + occ.totalRoomNights + ' diárias · ' + occ.activeBookings + ' reservas')
+      : 'Hospedin indisponível';
+
+    var wrap = $('rep-suites-wrap');
+    if(!wrap) return;
+    var suites = cm.suiteBreakdown || [];
+    if(!suites.length){
+      wrap.innerHTML = '<div class="empty-note" style="padding:10px">Sem cotações por suíte neste mês.</div>';
+      return;
+    }
+    wrap.innerHTML =
+      '<div class="rep-table-wrap"><table class="rep-table"><thead><tr><th>Suíte</th><th>Cotadas</th><th>Confirmadas</th><th>Valor Cotado</th><th>Confirmado</th></tr></thead><tbody>'+
+      suites.map(function(s){
+        return '<tr><td><strong>Suíte '+esc(s.room)+'</strong></td><td>'+s.quoted+'</td><td>'+s.confirmed+'</td><td>'+fmtBRL(s.quotedValue)+'</td><td style="color:var(--ok);font-weight:600">'+fmtBRL(s.confirmedValue)+'</td></tr>';
+      }).join('')+
+      '</tbody></table></div>';
+  }).catch(function(){});
+}
+if($('rep-month-picker')) $('rep-month-picker').addEventListener('change', loadMonthlyReport);
+if($('btn-refresh-report')) $('btn-refresh-report').addEventListener('click', loadMonthlyReport);
+
+function loadPendingFollowups(){
+  var box = $('followup-pending-list');
+  if(!box) return;
+  api('/admin/followups/pending?minHours=4').then(function(d){
+    var items = (d && d.items) || [];
+    if(!items.length){
+      box.innerHTML = '<div class="queue-ok"><svg class="ico"><use href="#i-check"/></svg> Nenhum orçamento esquecido no momento.</div>';
+      return;
+    }
+    box.innerHTML = '';
+    items.slice(0, 8).forEach(function(it){
+      var row = document.createElement('div');
+      row.className = 'fu-row';
+      var title = it.push_name ? (esc(it.push_name) + ' · ' + prettyPhone(it.phone_number)) : prettyPhone(it.phone_number);
+      var info = [it.room ? ('Suíte ' + it.room) : null, (it.checkIn && it.checkOut) ? (fmtISODate(it.checkIn).slice(0,5) + '→' + fmtISODate(it.checkOut).slice(0,5)) : null, fmtBRL(it.quoteTotal)].filter(Boolean).join(' · ');
+      row.innerHTML =
+        '<div class="fu-info">'+
+          '<div class="fu-name">'+title+' <span class="pill pill-warn" style="font-size:10.5px">'+it.idleHours+'h sem resposta</span></div>'+
+          '<div class="fu-sub">'+esc(info)+'</div>'+
+        '</div>'+
+        '<div style="display:flex;gap:6px">'+
+          '<button type="button" class="btn btn-ghost btn-sm fu-open">Abrir</button>'+
+          '<button type="button" class="btn btn-brand btn-sm fu-send">Enviar follow-up</button>'+
+        '</div>';
+      row.querySelector('.fu-open').addEventListener('click', function(){
+        showScreen('conversations');
+        setTimeout(function(){ showConversation(it.phone_number, true); }, 60);
+      });
+      row.querySelector('.fu-send').addEventListener('click', function(){
+        var greet = it.push_name ? ('Olá, ' + it.push_name.split(' ')[0] + '! ') : 'Olá! ';
+        var defaultMsg = greet + 'Passando só para saber se ficou alguma dúvida sobre a cotação' + (it.room ? (' da Suíte ' + it.room) : '') + ' (' + fmtBRL(it.quoteTotal) + '). Se quiser garantir as datas, posso te ajudar a confirmar agora mesmo! 😊';
+        openEditableWaModal({
+          title: 'Follow-up de Orçamento',
+          subtitle: 'Destino: ' + (it.push_name || prettyPhone(it.phone_number)) + ' (' + it.idleHours + 'h sem resposta)',
+          text: defaultMsg,
+          sendLabel: 'Enviar follow-up',
+          onSend: function(txt){
+            return api('/admin/followups/' + encodeURIComponent(it.phone_number) + '/send', { method:'POST', body:{ text: txt, attempts: it.followupAttempts || 0 } }).then(function(r){
+              if(r && r.ok){
+                showToast('Follow-up enviado!', 'ok');
+                loadPendingFollowups();
+                return true;
+              }
+              showToast((r && r.error) || 'Erro ao enviar follow-up', 'error');
+              return false;
+            });
+          }
+        });
+      });
+      box.appendChild(row);
+    });
+  }).catch(function(){});
+}
+if($('btn-refresh-followups')) $('btn-refresh-followups').addEventListener('click', loadPendingFollowups);
+
+// ── SSE (SERVER-SENT EVENTS) EM TEMPO REAL ──
+var adminEventSource = null;
+function connectAdminSse(){
+  if(!getToken() || !('EventSource' in window)) return;
+  if(adminEventSource){ try { adminEventSource.close(); } catch(e){} }
+  try {
+    adminEventSource = new EventSource('/admin/events');
+    adminEventSource.addEventListener('new_message', function(ev){
+      var payload = {};
+      try { payload = JSON.parse(ev.data || '{}'); } catch(e){}
+      playNotifChime();
+      var who = payload.pushName || prettyPhone(payload.phone || '');
+      sendDesktopNotif('Nova mensagem · ' + who, payload.preview || 'Mensagem recebida no WhatsApp', payload.phone);
+      loadConversations();
+      if(currentConversation && payload.phone === currentConversation){
+        setTimeout(silentRefreshChat, 350);
+      }
+    });
+    adminEventSource.addEventListener('conversation_update', function(ev){
+      var payload = {};
+      try { payload = JSON.parse(ev.data || '{}'); } catch(e){}
+      loadConversations();
+      if(currentConversation && payload.phone === currentConversation){
+        setTimeout(silentRefreshChat, 250);
+      }
+    });
+    adminEventSource.addEventListener('handoff_update', function(){
+      loadConversations();
+    });
+    adminEventSource.addEventListener('status_update', function(ev){
+      try {
+        var p = JSON.parse(ev.data || '{}');
+        if(typeof p.enabled === 'boolean') updateStatus({ enabled: p.enabled, toggledAt: new Date().toISOString() });
+      } catch(e){}
+    });
+  } catch(e){}
+}
+
+// Registra PWA Service Worker
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('/sw.js').catch(function(){});
+}
+
 if(getToken()){
   $('screen-login').style.display='none';
   $('screen-panel').classList.add('active');
   renderGreeting();
-  api('/admin/status').then(updateStatus).catch(function(){ updateStatus(null); });
+  api('/admin/status').then(function(d){
+    updateStatus(d);
+    connectAdminSse();
+  }).catch(function(){ updateStatus(null); });
   var savedScreen='conversations';
   try { savedScreen=localStorage.getItem('admin_last_screen')||'conversations'; } catch(e){}
   if(!$('view-'+savedScreen)) savedScreen='conversations';
   showScreen(savedScreen);
+  if(typeof loadMonthlyReport==='function') loadMonthlyReport();
+  if(typeof loadPendingFollowups==='function') loadPendingFollowups();
 }
 setInterval(function(){
   if($('screen-panel').classList.contains('active') && getToken()){
@@ -3459,6 +3865,7 @@ setInterval(function(){
       if(!d||!d.conversations) return;
       var pending=d.conversations.filter(function(c){return c.humanTakeover}).length;
       if(lastKnownPendingCount!==null && pending>lastKnownPendingCount){
+        playNotifChime();
         showToast('Novo hóspede aguardando equipe!','ok');
       }
       lastKnownPendingCount=pending;
@@ -3477,7 +3884,7 @@ setInterval(function(){
     api('/admin/incidents?status=open').then(function(d){ if(d) updateIncidentsBadge(d.openCount || 0); }).catch(function(){});
     if($('view-incidents').classList.contains('active')) loadIncidents();
   }
-}, 5000);
+}, 20000);
 })();
 </script>
 <script src="/calendar.js"></script>
