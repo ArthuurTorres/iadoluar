@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
-const { getHistory, getFullHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, isQuoteValidFor, appendMessageWithState, extractGuestsFromText } = require('./utils/context');
+const { getHistory, getFullHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, isQuoteValidFor, appendMessageWithState, extractGuestsFromText, setKanbanStage, setConversationNotes, recordAiIncident } = require('./utils/context');
 const { shouldSilence, triggerHandoff } = require('./utils/handoff');
 const { getSettings } = require('./utils/settings');
 const { calculateQuote, formatQuote, extractChildrenAges, formatBRL, formatDateBR, toISO } = require('./utils/pricing');
@@ -1078,11 +1078,55 @@ function withAvailabilityLocation(history, reply, forcePin = false) {
 }
 
 // Falha real do sistema: nada de inventar suíte/valor — o humano assume.
+const AI_UNCERTAINTY_PATTERN = /(?:n[aã]o\s+(?:sei|consigo)\s+(?:responder|informar|confirmar|te\s+dizer)|n[aã]o\s+tenho\s+essa\s+informa[cç][aã]o|n[aã]o\s+disponho\s+dessa\s+informa[cç][aã]o|fog[eu]\s+ao\s+meu\s+conhecimento|vou\s+verificar\s+com\s+a\s+(?:ger[eê]ncia|recep[cç][aã]o|equipe))/i;
+
+function isLoopingReply(history, candidateReply) {
+  if (!candidateReply || candidateReply.length < 25) return false;
+  const lastAssistant = [...history].reverse().find(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]' && !/^\[AVAILABILITY_CHECK:/.test(m.content));
+  if (!lastAssistant || !lastAssistant.content) return false;
+  const normA = normalizeForMatch(lastAssistant.content).replace(/\s+/g, ' ').trim();
+  const normB = normalizeForMatch(candidateReply).replace(/\s+/g, ' ').trim();
+  return normA.length >= 25 && normA === normB;
+}
+
+function escalateToAiReview(phoneNumber, { incidentType, reason, userMessage = '', aiReply = '', suggestion = '' }) {
+  try {
+    const recent = getHistory(phoneNumber).slice(-6).map(m => ({ role: m.role, content: String(m.content || '').slice(0, 300), ts: m.timestamp }));
+    const st = getState(phoneNumber);
+    recordAiIncident({
+      phoneNumber,
+      incidentType,
+      reason,
+      userMessage,
+      aiReply,
+      suggestion,
+      contextSnapshot: { recent, state: { checkIn: st.checkIn, checkOut: st.checkOut, adults: st.adults, children: st.children, selectedRoom: st.selectedRoom, regionAsked: st.regionAsked, quotePresented: st.quotePresented } },
+    });
+    setKanbanStage(phoneNumber, 'revisao_ia');
+    const prevNotes = (st && st.notes) ? st.notes + '\n' : '';
+    const tag = `[Revisão IA · ${incidentType}] ${reason}`;
+    if (!prevNotes.includes(tag)) {
+      setConversationNotes(phoneNumber, (prevNotes + tag).trim());
+    }
+    triggerHandoff(phoneNumber, `revisao_ia_${incidentType}`);
+    logWarn('[orchestrator] Lead escalated to revisao_ia with incident report', { phoneNumber, incidentType, reason });
+  } catch (err) {
+    logError('[orchestrator] Failed to escalate to revisao_ia', err.message);
+  }
+}
+
 async function handoffAfterFailure(phoneNumber, reason) {
   logWarn('[orchestrator] Availability check failed, handing off to human', { phoneNumber, reason });
+  const lastUser = [...getHistory(phoneNumber)].reverse().find(m => m.role === 'user');
+  escalateToAiReview(phoneNumber, {
+    incidentType: 'erro_hospedinn',
+    reason: `Falha técnica ao consultar disponibilidade/cotação (${reason})`,
+    userMessage: lastUser ? lastUser.content : '',
+    aiReply: HANDOFF_FAILURE_MESSAGE,
+    suggestion: 'Verificar conectividade/credenciais da HospedInn ou período fora da tabela de preços.',
+  });
   appendMessage(phoneNumber, 'assistant', HANDOFF_FAILURE_MESSAGE);
   await humanDelay();
-  triggerHandoff(phoneNumber, reason);
   return { type: 'reply', content: HANDOFF_FAILURE_MESSAGE };
 }
 
@@ -1979,7 +2023,13 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   // ENCAMINHAMENTO: quando a resposta passa a conversa para o especialista, ou quando a IA
   // falha tecnicamente, o atendimento humano assume e a IA para de responder este contato.
   if (!llmReply) {
-    triggerHandoff(phoneNumber, 'ia_sem_resposta');
+    escalateToAiReview(phoneNumber, {
+      incidentType: 'erro_llm',
+      reason: 'A LLM não respondeu (timeout, erro de API ou resposta vazia).',
+      userMessage: cleanText,
+      aiReply: FALLBACK_MESSAGE,
+      suggestion: 'Verificar chave LLM_API_KEY, saldo/limites do provedor ou latência no painel Modelo & Motor.',
+    });
   } else if (!/\?\s*$/.test(reply.trim()) && HANDOFF_SENT_PATTERN.test(reply)) {
     triggerHandoff(phoneNumber, 'encaminhado_especialista');
   }
@@ -2051,8 +2101,33 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   const hasValidQuote = toolState.quoteGenerated || !!(freshStateAfterLlm.quotePresented || freshStateAfterLlm.quoteGenerated);
   if ((HAS_PRICE_CLAIM && !hasValidQuote) || (HAS_AVAILABILITY_CLAIM && !hasValidAvailability)) {
     logWarn('[orchestrator] Hallucination blocked: unverified price or availability claim', { phoneNumber, HAS_PRICE_CLAIM, HAS_AVAILABILITY_CLAIM });
-    whatsappSafeReply = 'Para eu confirmar disponibilidade e valores certinhos, me informe as datas de entrada e saída e quantas pessoas vão se hospedar.';
+    escalateToAiReview(phoneNumber, {
+      incidentType: 'alucinacao_bloqueada',
+      reason: HAS_PRICE_CLAIM ? 'IA tentou informar preço sem cotação validada.' : 'IA tentou afirmar disponibilidade sem consulta validada.',
+      userMessage: cleanText,
+      aiReply: whatsappSafeReply,
+      suggestion: 'Revisar instrução no Manual da IA ou verificar se a ferramenta check_availability/calculate_quote foi chamada.',
+    });
+    whatsappSafeReply = 'Vou chamar nossa equipe aqui para confirmar esses detalhes certinhos para você. Um instante!';
     finalReplyBlocks = null;
+  } else if (isLoopingReply(historyForRegion, whatsappSafeReply)) {
+    escalateToAiReview(phoneNumber, {
+      incidentType: 'loop_detectado',
+      reason: 'IA tentou repetir exatamente a mesma resposta anterior para o hóspede.',
+      userMessage: cleanText,
+      aiReply: whatsappSafeReply,
+      suggestion: 'Analisar a mensagem do hóspede que não foi entendida pelo fluxo/prompt e adicionar tratamento para esse cenário.',
+    });
+    whatsappSafeReply = 'Vou chamar nossa equipe aqui para te ajudar pessoalmente com esse detalhe. Um instante!';
+    finalReplyBlocks = null;
+  } else if (llmReply && AI_UNCERTAINTY_PATTERN.test(whatsappSafeReply)) {
+    escalateToAiReview(phoneNumber, {
+      incidentType: 'nao_soube_responder',
+      reason: 'IA indicou não ter a informação solicitada pelo hóspede.',
+      userMessage: cleanText,
+      aiReply: whatsappSafeReply,
+      suggestion: 'Adicionar a resposta para essa dúvida no Manual da IA para que ela saiba responder nos próximos atendimentos.',
+    });
   }
 
   // Aplica delay humano antes de retornar resposta da LLM

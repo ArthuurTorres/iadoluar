@@ -23,6 +23,8 @@ const {
   setKanbanStage,
   setConversationNotes,
   getKanbanAndKpis,
+  listAiIncidents,
+  resolveAiIncident,
 } = require('./utils/context');
 const promptHistory = require('./utils/promptHistory');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
@@ -780,7 +782,7 @@ app.get('/admin/kanban', (req, res) => {
 });
 
 // Etapas do Kanban que pausam a IA automaticamente para o hóspede
-const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'confirmada', 'perdida']);
+const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'revisao_ia', 'confirmada', 'perdida']);
 
 // Admin: move guest card on Kanban (stage = null returns to automatic AI tracking)
 app.post('/admin/conversations/:phone/stage', (req, res) => {
@@ -822,6 +824,36 @@ app.post('/admin/conversations/:phone/notes', (req, res) => {
   } catch (err) {
     logError('[admin] Falha ao salvar notas', err.message);
     res.status(500).json({ error: 'Falha ao salvar anotações.' });
+  }
+});
+
+// Admin: list automatic AI incident reports (loops, errors, hallucinations, uncertainty)
+app.get('/admin/incidents', (req, res) => {
+  try {
+    const status = req.query.status === 'open' || req.query.status === 'resolved' ? req.query.status : null;
+    const incidents = listAiIncidents(status, 100);
+    const openCount = listAiIncidents('open', 200).length;
+    res.json({ incidents, openCount });
+  } catch (err) {
+    logError('[admin] Falha ao listar incidentes da IA', err.message);
+    res.status(500).json({ error: 'Falha ao carregar relatórios da IA.' });
+  }
+});
+
+// Admin: mark an AI incident report as resolved or reopen it
+app.post('/admin/incidents/:id/resolve', (req, res) => {
+  const id = Number(req.params.id);
+  if (!id || isNaN(id)) {
+    return res.status(400).json({ error: 'id inválido' });
+  }
+  const resolved = req.body && req.body.resolved === false ? false : true;
+  try {
+    const ok = resolveAiIncident(id, resolved);
+    if (!ok) return res.status(404).json({ error: 'Relatório não encontrado.' });
+    res.json({ ok: true, id, status: resolved ? 'resolved' : 'open' });
+  } catch (err) {
+    logError('[admin] Falha ao atualizar incidente da IA', err.message);
+    res.status(500).json({ error: 'Falha ao atualizar relatório.' });
   }
 });
 

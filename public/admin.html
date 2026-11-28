@@ -128,6 +128,7 @@
 
     <div class="rail-section">Inteligência</div>
     <nav class="rail-nav" aria-label="Inteligência">
+      <button class="nav-item" data-screen="incidents"><svg class="ico"><use href="#i-alert"/></svg> Relatórios IA <span id="nav-incidents-badge" class="nav-badge danger">0</span></button>
       <button class="nav-item" data-screen="prompt"><svg class="ico"><use href="#i-book"/></svg> Manual da IA</button>
       <button class="nav-item" data-screen="llm-config"><svg class="ico"><use href="#i-cpu"/></svg> Modelo &amp; Motor</button>
       <button class="nav-item" data-screen="functions"><svg class="ico"><use href="#i-concierge"/></svg> Serviços</button>
@@ -414,6 +415,7 @@
                   <option value="qualificacao">Em Qualificação · IA ativa</option>
                   <option value="cotacao">Cotação Enviada · IA ativa</option>
                   <option value="fechamento">Fechamento (Equipe) · Pausa IA</option>
+                  <option value="revisao_ia">Revisão IA (Alerta) · Pausa IA</option>
                   <option value="confirmada">Reserva Confirmada · Pausa IA</option>
                   <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
                 </select>
@@ -456,6 +458,25 @@
         </div>
         <div id="kanban-board" class="kanban-board"></div>
       </div>
+    </div>
+
+    <!-- ==================== 2C. RELATÓRIOS IA (INCIDENTES) ==================== -->
+    <div id="view-incidents" class="screen">
+      <div class="stage-head">
+        <div>
+          <h1>Relatórios de Aprimoramento da IA</h1>
+          <p class="stage-sub">Gerados automaticamente sempre que a IA detecta loop, erro técnico, bloqueio ou dúvida sem resposta — com lead movido para Revisão IA.</p>
+        </div>
+        <div class="stage-actions">
+          <button class="btn btn-ghost btn-sm" id="btn-refresh-incidents"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
+        </div>
+      </div>
+      <div class="toolbar" style="margin-bottom:16px">
+        <button class="chip active" data-inc-filter="open">Abertos</button>
+        <button class="chip" data-inc-filter="resolved">Resolvidos</button>
+        <button class="chip" data-inc-filter="all">Todos</button>
+      </div>
+      <div id="incidents-list" class="inc-list"><div class="empty-note">Carregando relatórios...</div></div>
     </div>
 
     <!-- ==================== 3. MANUAL DA IA ==================== -->
@@ -682,6 +703,7 @@
                 <option value="qualificacao">Em Qualificação · IA ativa</option>
                 <option value="cotacao">Cotação Enviada · IA ativa</option>
                 <option value="fechamento">Fechamento (Equipe) · Pausa IA</option>
+                <option value="revisao_ia">Revisão IA (Alerta) · Pausa IA</option>
                 <option value="confirmada">Reserva Confirmada · Pausa IA</option>
                 <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
               </select>
@@ -775,6 +797,7 @@ function showScreen(name){
   if(name==='panel') fetchAll();
   if(name==='conversations') loadConversations(true);
   if(name==='kanban') loadKanban();
+  if(name==='incidents') loadIncidents();
   if(name==='prompt') loadPromptEditor();
   if(name==='functions') loadFunctions();
   if(name==='llm-config') loadLlmConfig();
@@ -1567,6 +1590,7 @@ var KANBAN_COLS=[
   {id:'qualificacao', label:'Em Qualificação', pausesAi:false},
   {id:'cotacao', label:'Cotação Enviada', pausesAi:false},
   {id:'fechamento', label:'Fechamento (Equipe)', pausesAi:true},
+  {id:'revisao_ia', label:'Revisão IA (Alerta)', pausesAi:true},
   {id:'confirmada', label:'Reserva Confirmada', pausesAi:true},
   {id:'perdida', label:'Perdida / Sem Vaga', pausesAi:true}
 ];
@@ -1872,6 +1896,91 @@ $('lm-send').addEventListener('click', function(){
 });
 $('lm-reply').addEventListener('keydown', function(e){ if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); $('lm-send').click(); } });
 
+// RELATÓRIOS IA (INCIDENTES AUTOMÁTICOS)
+var incFilter = 'open';
+var INC_LABELS = {
+  loop_detectado: 'Loop detectado',
+  erro_llm: 'Erro na LLM',
+  erro_hospedinn: 'Erro na HospedInn',
+  alucinacao_bloqueada: 'Alucinação bloqueada',
+  placeholder_bloqueado: 'Placeholder bloqueado',
+  nao_soube_responder: 'Não soube responder'
+};
+
+function updateIncidentsBadge(count){
+  var b = $('nav-incidents-badge');
+  if(!b) return;
+  b.textContent = String(count || 0);
+  b.classList.toggle('show', (count || 0) > 0);
+}
+
+function loadIncidents(){
+  var q = incFilter === 'all' ? '' : ('?status=' + incFilter);
+  api('/admin/incidents' + q).then(function(d){
+    if(!d) return;
+    updateIncidentsBadge(d.openCount || 0);
+    var box = $('incidents-list'); if(!box) return;
+    var list = d.incidents || [];
+    if(!list.length){
+      box.innerHTML = '<div class="card empty-note">Nenhum relatório ' + (incFilter === 'open' ? 'em aberto — a IA está operando sem incidentes!' : 'neste filtro.') + '</div>';
+      return;
+    }
+    box.innerHTML = '';
+    list.forEach(function(inc){
+      var el = document.createElement('div');
+      el.className = 'inc-card' + (inc.status === 'resolved' ? ' resolved' : '');
+      var lbl = INC_LABELS[inc.incidentType] || inc.incidentType;
+      var isRes = inc.status === 'resolved';
+      el.innerHTML = '<div class="inc-head">' +
+        '<span class="pill ' + (isRes ? 'pill-ok' : 'pill-danger') + '">' + esc(lbl) + '</span>' +
+        '<span class="inc-phone">' + prettyPhone(inc.phoneNumber) + '</span>' +
+        '<span class="inc-date">#' + inc.id + ' · ' + fmtDate(inc.createdAt) + '</span>' +
+        '</div>' +
+        '<div class="inc-reason">' + esc(inc.reason) + '</div>' +
+        '<div class="inc-grid">' +
+          '<div class="inc-box"><span class="inc-box-lbl">Mensagem do hóspede</span>' + esc(inc.userMessage || '—') + '</div>' +
+          '<div class="inc-box"><span class="inc-box-lbl">Resposta da IA / Bloqueio</span>' + esc(inc.aiReply || '—') + '</div>' +
+        '</div>' +
+        (inc.suggestion ? '<div class="inc-sug"><strong>Sugestão de melhoria:</strong> ' + esc(inc.suggestion) + '</div>' : '') +
+        '<div class="inc-actions">' +
+          '<button class="btn btn-ghost btn-sm inc-copy"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar report</button>' +
+          '<button class="btn btn-ghost btn-sm inc-open">Abrir conversa →</button>' +
+          '<button class="btn ' + (isRes ? 'btn-ghost' : 'btn-brand') + ' btn-sm inc-toggle" style="margin-left:auto">' + (isRes ? 'Reabrir' : 'Marcar como resolvido') + '</button>' +
+        '</div>';
+
+      el.querySelector('.inc-copy').addEventListener('click', function(){
+        var md = [
+          '### Report IA #' + inc.id + ' — ' + lbl,
+          '- **Hóspede:** ' + prettyPhone(inc.phoneNumber),
+          '- **Data:** ' + fmtDate(inc.createdAt),
+          '- **Motivo:** ' + inc.reason,
+          '- **Mensagem do hóspede:** ' + (inc.userMessage || '—'),
+          '- **Resposta da IA:** ' + (inc.aiReply || '—'),
+          '- **Sugestão:** ' + (inc.suggestion || '—')
+        ].join('\n');
+        navigator.clipboard.writeText(md).then(function(){ showToast('Report copiado!', 'ok'); });
+      });
+      el.querySelector('.inc-open').addEventListener('click', function(){
+        showScreen('conversations');
+        setTimeout(function(){ showConversation(inc.phoneNumber, true); }, 60);
+      });
+      el.querySelector('.inc-toggle').addEventListener('click', function(){
+        api('/admin/incidents/' + inc.id + '/resolve', {method:'POST', body:{resolved: !isRes}}).then(function(r){
+          if(r && r.ok){ showToast(isRes ? 'Report reaberto' : 'Report marcado como resolvido', 'ok'); loadIncidents(); }
+        });
+      });
+      box.appendChild(el);
+    });
+  }).catch(function(){});
+}
+document.querySelectorAll('[data-inc-filter]').forEach(function(b){
+  b.addEventListener('click', function(){
+    document.querySelectorAll('[data-inc-filter]').forEach(function(x){ x.classList.remove('active'); });
+    this.classList.add('active'); incFilter = this.dataset.incFilter; loadIncidents();
+  });
+});
+if($('btn-refresh-incidents')) $('btn-refresh-incidents').addEventListener('click', function(){ loadIncidents(); showToast('Relatórios atualizados'); });
+
 // COMMAND PALETTE (Ctrl K)
 function openCmd(){ $('cmd-overlay').classList.add('active'); $('cmd-input').value=''; renderCmd(''); setTimeout(function(){ $('cmd-input').focus(); },30); }
 function closeCmd(){ $('cmd-overlay').classList.remove('active'); }
@@ -1881,6 +1990,7 @@ function renderCmd(q){
     {g:'Telas',i:'i-chat',l:'Atendimentos',s:'Hóspedes',r:function(){showScreen('conversations')}},
     {g:'Telas',i:'i-kanban',l:'Funil Kanban',s:'Pipeline',r:function(){showScreen('kanban')}},
     {g:'Telas',i:'i-home',l:'Visão Geral & KPIs',s:'Recepção',r:function(){showScreen('panel')}},
+    {g:'Telas',i:'i-alert',l:'Relatórios IA',s:'Aprimoramento',r:function(){showScreen('incidents')}},
     {g:'Telas',i:'i-book',l:'Manual da IA',s:'Prompt',r:function(){showScreen('prompt')}},
     {g:'Telas',i:'i-cpu',l:'Modelo & Motor',s:'LLM',r:function(){showScreen('llm-config')}},
     {g:'Telas',i:'i-concierge',l:'Serviços',s:'Funções',r:function(){showScreen('functions')}},
@@ -2004,6 +2114,8 @@ setInterval(function(){
     if(($('view-kanban').classList.contains('active') || $('view-panel').classList.contains('active')) && !kanbanData.dragging){
       loadKanban();
     }
+    api('/admin/incidents?status=open').then(function(d){ if(d) updateIncidentsBadge(d.openCount || 0); }).catch(function(){});
+    if($('view-incidents').classList.contains('active')) loadIncidents();
   }
 }, 5000);
 })();

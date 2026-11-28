@@ -1684,3 +1684,53 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
   .lm-body { grid-template-columns: 1fr; overflow-y: auto; }
   .lm-chat { min-height: 340px; border-right: 0; border-bottom: 1px solid var(--line); }
 }
+
+/* Revisão IA Kanban column & Relatórios IA screen */
+.kanban-board { grid-template-columns: repeat(7, minmax(264px, 1fr)); }
+.k-col[data-stage="revisao_ia"] .k-col-head { border-top-color: #9b2c5c; background: #fff6f9; }
+.k-col[data-stage="revisao_ia"] { background: #f8eff2; border-color: rgba(155, 44, 92, 0.22); }
+
+.nav-badge.danger { background: var(--danger); color: #fff; }
+
+.inc-list { display: flex; flex-direction: column; gap: 14px; }
+.inc-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--danger);
+  border-radius: var(--r-md);
+  padding: 18px 20px;
+  box-shadow: var(--sh-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.inc-card.resolved { border-left-color: var(--ok); opacity: 0.78; }
+.inc-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.inc-phone { font-family: var(--f-mono); font-size: 13px; font-weight: 600; color: var(--ink); }
+.inc-date { font-family: var(--f-mono); font-size: 11.5px; color: var(--ink-3); margin-left: auto; }
+.inc-reason { font-size: 14px; font-weight: 600; color: var(--ink); }
+.inc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.inc-box {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.inc-box-lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); margin-bottom: 4px; display: block; }
+.inc-sug {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--info-soft);
+  color: var(--info);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.inc-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding-top: 6px; border-top: 1px solid var(--line); }
+
+@media (max-width: 800px) {
+  .inc-grid { grid-template-columns: 1fr; }
+}

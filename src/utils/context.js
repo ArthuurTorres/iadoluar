@@ -112,6 +112,27 @@ function getDb() {
       }
       db.prepare('INSERT INTO schema_version (version) VALUES (6)').run();
     }
+    // Migration v7: tabela ai_incidents para reports automáticos de erro, loop ou incerteza da IA
+    const hasVersion7 = db.prepare('SELECT version FROM schema_version WHERE version = 7').get();
+    if (!hasVersion7) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS ai_incidents (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          phone_number TEXT NOT NULL,
+          incident_type TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          user_message TEXT,
+          ai_reply TEXT,
+          suggestion TEXT,
+          context_json TEXT,
+          status TEXT DEFAULT 'open',
+          created_at TEXT NOT NULL,
+          resolved_at TEXT
+        )
+      `);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_ai_incidents_status ON ai_incidents(status)');
+      db.prepare('INSERT INTO schema_version (version) VALUES (7)').run();
+    }
   }
   return db;
 }
@@ -195,7 +216,7 @@ function clearHistory(phoneNumber) {
 // --- Structured state management ---
 
 const STAGES = ['greeting', 'collecting', 'quoting', 'confirming', 'handed_off'];
-const KANBAN_STAGES = ['novo', 'qualificacao', 'cotacao', 'fechamento', 'confirmada', 'perdida'];
+const KANBAN_STAGES = ['novo', 'qualificacao', 'cotacao', 'fechamento', 'revisao_ia', 'confirmada', 'perdida'];
 
 const stmtGetState = () => getDb().prepare(`
   SELECT phone_number, stage, check_in, check_out, adults, children,
@@ -933,8 +954,8 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
   `).all();
   const stateMap = new Map(stateRows.map(r => [r.phone_number, rowToState(r)]));
 
-  const stageCounts = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, confirmada: 0, perdida: 0 };
-  const stageValues = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, confirmada: 0, perdida: 0 };
+  const stageCounts = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, confirmada: 0, perdida: 0 };
+  const stageValues = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, confirmada: 0, perdida: 0 };
   const roomStats = {};
 
   let totalQuotedValue = 0;
@@ -1039,6 +1060,66 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
   };
 }
 
+/**
+ * Records an automatic AI incident report (loop, error, hallucination, or uncertainty)
+ * so the team can review and continuously improve the prompt/orchestrator.
+ */
+function recordAiIncident({ phoneNumber, incidentType, reason, userMessage = '', aiReply = '', suggestion = '', contextSnapshot = null }) {
+  const createdAt = new Date().toISOString();
+  const res = getDb().prepare(`
+    INSERT INTO ai_incidents (phone_number, incident_type, reason, user_message, ai_reply, suggestion, context_json, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)
+  `).run(
+    String(phoneNumber || ''),
+    String(incidentType || 'erro_ia'),
+    String(reason || 'Incidente detectado automaticamente'),
+    String(userMessage || '').slice(0, 1000),
+    String(aiReply || '').slice(0, 1500),
+    String(suggestion || '').slice(0, 800),
+    contextSnapshot ? JSON.stringify(contextSnapshot).slice(0, 4000) : null,
+    createdAt
+  );
+  return { id: res.lastInsertRowid, createdAt };
+}
+
+/**
+ * Lists AI incident reports ordered newest first.
+ */
+function listAiIncidents(statusFilter = null, limit = 100) {
+  const rows = statusFilter
+    ? getDb().prepare('SELECT * FROM ai_incidents WHERE status = ? ORDER BY id DESC LIMIT ?').all(statusFilter, limit)
+    : getDb().prepare('SELECT * FROM ai_incidents ORDER BY id DESC LIMIT ?').all(limit);
+  return rows.map(r => {
+    let context = null;
+    if (r.context_json) {
+      try { context = JSON.parse(r.context_json); } catch (_) { context = null; }
+    }
+    return {
+      id: r.id,
+      phoneNumber: r.phone_number,
+      incidentType: r.incident_type,
+      reason: r.reason,
+      userMessage: r.user_message || '',
+      aiReply: r.ai_reply || '',
+      suggestion: r.suggestion || '',
+      context,
+      status: r.status || 'open',
+      createdAt: r.created_at,
+      resolvedAt: r.resolved_at || null,
+    };
+  });
+}
+
+/**
+ * Marks an AI incident report as resolved (or reopens it).
+ */
+function resolveAiIncident(id, resolved = true) {
+  const status = resolved ? 'resolved' : 'open';
+  const resolvedAt = resolved ? new Date().toISOString() : null;
+  const info = getDb().prepare('UPDATE ai_incidents SET status = ?, resolved_at = ? WHERE id = ?').run(status, resolvedAt, Number(id));
+  return info.changes > 0;
+}
+
 module.exports = {
   getHistory,
   getFullHistory,
@@ -1061,4 +1142,7 @@ module.exports = {
   setKanbanStage,
   setConversationNotes,
   getKanbanAndKpis,
+  recordAiIncident,
+  listAiIncidents,
+  resolveAiIncident,
 };
