@@ -1948,13 +1948,22 @@ $('log-search').addEventListener('input', function(){ logState.search=this.value
 if($('log-since')) $('log-since').addEventListener('change', function(){ loadLogs(); });
 $('btn-refresh-logs').addEventListener('click', function(){ logState.search=''; $('log-search').value=''; loadLogs(); });
 if($('btn-clear-logs')) $('btn-clear-logs').addEventListener('click', function(){
-  if(!confirm('Limpar todo o histórico da Atividade ao vivo? O log anterior será arquivado no servidor.')) return;
-  var btn=this; btn.disabled=true;
-  api('/admin/logs/clear', {method:'POST'}).then(function(r){
-    if(r&&r.ok){ showToast('Atividade ao vivo limpa!', 'ok'); loadLogs(); }
-    else showToast('Falha ao limpar logs', 'error');
-  }).catch(function(){ showToast('Erro ao limpar logs', 'error'); })
-  .finally(function(){ btn.disabled=false; });
+  var btn=this;
+  confirmModal({
+    title: 'Limpar atividade ao vivo?',
+    message: 'Todo o histórico atual da Atividade ao vivo será limpo. O log anterior ficará arquivado no servidor.',
+    confirmText: 'Sim, limpar logs',
+    tone: 'danger',
+    icon: '#i-trash'
+  }).then(function(ok){
+    if(!ok) return;
+    btn.disabled=true;
+    api('/admin/logs/clear', {method:'POST'}).then(function(r){
+      if(r&&r.ok){ showToast('Atividade ao vivo limpa!', 'ok'); loadLogs(); }
+      else showToast('Falha ao limpar logs', 'error');
+    }).catch(function(){ showToast('Erro ao limpar logs', 'error'); })
+    .finally(function(){ btn.disabled=false; });
+  });
 });
 setInterval(function(){
   if($('view-panel') && $('view-panel').classList.contains('active') && getToken()){
@@ -1964,19 +1973,70 @@ setInterval(function(){
 
 // REBUILD & CLEAR MEMORY
 $('btn-rebuild').addEventListener('click', function(){
-  if(!confirm('Reconstruir o container na VPS? Isso leva ~30s.')) return;
-  this.disabled=true; $('rebuild-overlay').classList.add('active');
-  api('/admin/rebuild',{method:'POST'}).then(function(d){
-    if(d&&(d.ok||d.status==='in_progress')){
-      var poll=setInterval(function(){
-        api('/admin/rebuild/status').then(function(s){
-          if(s&&!s.rebuilding){ clearInterval(poll); $('rebuild-overlay').classList.remove('active'); showToast('Rebuild concluído','ok'); fetchAll(); }
-        }).catch(function(){ clearInterval(poll); $('rebuild-overlay').classList.remove('active'); });
-      },3000);
-    }else{ $('rebuild-overlay').classList.remove('active'); $('rebuild-feedback').textContent=(d&&d.error||'Falha'); $('rebuild-feedback').className='feedback error'; }
-  }).catch(function(e){ $('rebuild-overlay').classList.remove('active'); $('rebuild-feedback').textContent=e.message; $('rebuild-feedback').className='feedback error'; })
-  .finally(function(){ $('btn-rebuild').disabled=false; });
+  var btn=this;
+  confirmModal({
+    title: 'Reconstruir container na VPS?',
+    message: 'O servidor será reconstruído e reiniciado. O processo leva cerca de 30 segundos.',
+    confirmText: 'Sim, reconstruir',
+    tone: 'warn',
+    icon: '#i-refresh'
+  }).then(function(ok){
+    if(!ok) return;
+    btn.disabled=true; $('rebuild-overlay').classList.add('active');
+    api('/admin/rebuild',{method:'POST'}).then(function(d){
+      if(d&&(d.ok||d.status==='in_progress')){
+        var poll=setInterval(function(){
+          api('/admin/rebuild/status').then(function(s){
+            if(s&&!s.rebuilding){ clearInterval(poll); $('rebuild-overlay').classList.remove('active'); showToast('Rebuild concluído','ok'); fetchAll(); }
+          }).catch(function(){ clearInterval(poll); $('rebuild-overlay').classList.remove('active'); });
+        },3000);
+      }else{ $('rebuild-overlay').classList.remove('active'); $('rebuild-feedback').textContent=(d&&d.error||'Falha'); $('rebuild-feedback').className='feedback error'; }
+    }).catch(function(e){ $('rebuild-overlay').classList.remove('active'); $('rebuild-feedback').textContent=e.message; $('rebuild-feedback').className='feedback error'; })
+    .finally(function(){ $('btn-rebuild').disabled=false; });
+  });
 });
+
+function confirmModal(opts){
+  opts = opts || {};
+  return new Promise(function(resolve){
+    var tone = opts.tone || 'primary';
+    var badgeBg = tone === 'danger' ? 'var(--danger-soft)' : (tone === 'ok' ? 'var(--ok-soft, #dcfce7)' : (tone === 'warn' ? 'var(--warn-soft, #fef3c7)' : 'var(--accent-soft, #eef2ff)'));
+    var badgeFg = tone === 'danger' ? 'var(--danger)' : (tone === 'ok' ? 'var(--ok, #15803d)' : (tone === 'warn' ? 'var(--warn, #b45309)' : 'var(--accent, #2563eb)'));
+    var btnCls = tone === 'danger' ? 'btn btn-danger btn-sm' : 'btn btn-brand btn-sm';
+    var iconHref = opts.icon || (tone === 'danger' ? '#i-alert' : '#i-bot');
+    var ov = document.createElement('div');
+    ov.className = 'overlay active';
+    ov.style.zIndex = '220';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.innerHTML =
+      '<div class="modal" style="max-width:420px">' +
+        '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">' +
+          '<span style="width:36px;height:36px;flex-shrink:0;border-radius:10px;background:' + badgeBg + ';color:' + badgeFg + ';display:inline-flex;align-items:center;justify-content:center"><svg class="ico"><use href="' + iconHref + '"/></svg></span>' +
+          '<h2 style="font-size:17px;margin:0">' + esc(opts.title || 'Confirmar ação') + '</h2>' +
+        '</div>' +
+        '<p style="font-size:13.5px;color:var(--ink-2);line-height:1.55;margin:0 0 18px">' + (opts.html || esc(opts.message || '')) + '</p>' +
+        '<div style="display:flex;justify-content:flex-end;gap:8px">' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-cm="no">' + esc(opts.cancelText || 'Cancelar') + '</button>' +
+          '<button type="button" class="' + btnCls + '" data-cm="yes">' + esc(opts.confirmText || 'Confirmar') + '</button>' +
+        '</div>' +
+      '</div>';
+    function done(val){
+      document.removeEventListener('keydown', onKey);
+      ov.remove();
+      resolve(val);
+    }
+    function onKey(e){ if(e.key === 'Escape') done(false); }
+    document.addEventListener('keydown', onKey);
+    ov.addEventListener('click', function(e){ if(e.target === ov) done(false); });
+    ov.querySelector('[data-cm="no"]').addEventListener('click', function(){ done(false); });
+    ov.querySelector('[data-cm="yes"]').addEventListener('click', function(){ done(true); });
+    document.body.appendChild(ov);
+    var yesBtn = ov.querySelector('[data-cm="yes"]');
+    if(yesBtn) setTimeout(function(){ try { yesBtn.focus(); } catch(e){} }, 10);
+  });
+}
+window.confirmModal = confirmModal;
 
 function confirmDestructive(title, msg, onConfirm){
   var ov=document.createElement('div'); ov.className='overlay active'; ov.style.zIndex='200';
@@ -2408,27 +2468,47 @@ function closeOpenConversation(){
 
 function deleteLead(phone){
   if(!phone) return;
-  if(!confirm('Apagar o lead '+prettyPhone(phone)+' e toda a memória da conversa? A IA voltará do zero se ele chamar novamente.')) return;
-  api('/admin/clear-memory',{method:'POST',body:{phoneNumber:phone}}).then(function(d){
-    if(d&&d.ok){
-      if(currentConversation===phone) closeOpenConversation();
-      showToast('Lead e memória apagados','ok');
-      loadConversations();
-      loadKanban();
-    }else{ showToast('Erro ao apagar: '+(d&&d.error||'falha'),'error'); }
-  }).catch(function(e){ showToast('Erro: '+e.message,'error'); });
+  confirmModal({
+    title: 'Apagar lead e memória?',
+    html: 'Deseja apagar <strong>' + esc(prettyPhone(phone)) + '</strong> e todo o histórico desta conversa? A IA voltará do zero se o hóspede chamar novamente.',
+    confirmText: 'Sim, apagar lead',
+    tone: 'danger',
+    icon: '#i-trash'
+  }).then(function(ok){
+    if(!ok) return;
+    api('/admin/clear-memory',{method:'POST',body:{phoneNumber:phone}}).then(function(d){
+      if(d&&d.ok){
+        if(currentConversation===phone) closeOpenConversation();
+        showToast('Lead e memória apagados','ok');
+        loadConversations();
+        loadKanban();
+      }else{ showToast('Erro ao apagar: '+(d&&d.error||'falha'),'error'); }
+    }).catch(function(e){ showToast('Erro: '+e.message,'error'); });
+  });
 }
 
 if($('btn-delete-lead')) $('btn-delete-lead').addEventListener('click', function(){ deleteLead(currentConversation); });
 
 $('btn-resume-ai').addEventListener('click', function(){
-  if(!currentConversation||!confirm('Devolver esta conversa para a IA?')) return;
-  api('/admin/handoffs',{method:'POST',body:{phoneNumber:currentConversation,action:'resume'}}).then(function(d){
-    if(d&&d.ok){
-      currentHumanTakeover=false; $('handoff-bar').style.display='none';
-      $('conv-status').textContent='IA atendendo'; $('conv-status').className='pill pill-ok';
-      syncModeBtns(false); showToast('Conversa devolvida para a IA','ok'); loadConversations();
-    }
+  if(!currentConversation) return;
+  var targetPhone = currentConversation;
+  var curItem = (convState.items || []).find(function(c){ return c.phone_number === targetPhone; });
+  var who = (curItem && curItem.push_name) ? (curItem.push_name + ' (' + prettyPhone(targetPhone) + ')') : prettyPhone(targetPhone);
+  confirmModal({
+    title: 'Devolver conversa para a IA?',
+    html: 'A IA voltará a responder automaticamente as próximas mensagens de <strong>' + esc(who) + '</strong> no WhatsApp.',
+    confirmText: 'Sim, ativar IA',
+    tone: 'ok',
+    icon: '#i-bot'
+  }).then(function(ok){
+    if(!ok) return;
+    api('/admin/handoffs',{method:'POST',body:{phoneNumber:targetPhone,action:'resume'}}).then(function(d){
+      if(d&&d.ok){
+        currentHumanTakeover=false; $('handoff-bar').style.display='none';
+        $('conv-status').textContent='IA atendendo'; $('conv-status').className='pill pill-ok';
+        syncModeBtns(false); showToast('Conversa devolvida para a IA','ok'); loadConversations();
+      }
+    });
   });
 });
 document.querySelectorAll('.mode-btn').forEach(function(b){
@@ -2527,8 +2607,16 @@ $('btn-save-prompt').addEventListener('click', function(){
   }).finally(function(){ self.disabled=false; });
 });
 $('btn-reset-prompt').addEventListener('click', function(){
-  if(!confirm('Descartar alterações não salvas?')) return;
-  $('prompt-textarea').value=originalPrompt; paintEditor(); renderSections(); showToast('Alterações descartadas');
+  confirmModal({
+    title: 'Descartar alterações?',
+    message: 'Todas as edições não publicadas no manual da IA serão perdidas.',
+    confirmText: 'Descartar',
+    tone: 'danger',
+    icon: '#i-alert'
+  }).then(function(ok){
+    if(!ok) return;
+    $('prompt-textarea').value=originalPrompt; paintEditor(); renderSections(); showToast('Alterações descartadas');
+  });
 });
 function loadPromptHistory(){
   var list=$('prompt-history-list');
@@ -2617,8 +2705,17 @@ function loadLlmHistory(){
       d.history.map(function(h){ return '<tr><td>'+fmtDate(h.timestamp)+'</td><td>'+esc(h.provider)+'</td><td><code>'+esc(h.model)+'</code></td><td style="text-align:right"><button class="btn btn-ghost btn-sm llm-res" data-id="'+esc(h.id)+'">Restaurar</button></td></tr>'; }).join('')+'</tbody></table>';
     box.querySelectorAll('.llm-res').forEach(function(b){
       b.addEventListener('click', function(){
-        if(!confirm('Restaurar esta configuração?')) return;
-        api('/admin/llm/restore',{method:'POST',body:{id:this.dataset.id}}).then(function(r){ if(r&&r.ok){ showToast('Configuração restaurada','ok'); loadLlmConfig(); } });
+        var targetId = this.dataset.id;
+        confirmModal({
+          title: 'Restaurar configuração do modelo?',
+          message: 'A configuração selecionada do histórico passará a ser usada pela IA imediatamente.',
+          confirmText: 'Restaurar',
+          tone: 'primary',
+          icon: '#i-refresh'
+        }).then(function(ok){
+          if(!ok) return;
+          api('/admin/llm/restore',{method:'POST',body:{id:targetId}}).then(function(r){ if(r&&r.ok){ showToast('Configuração restaurada','ok'); loadLlmConfig(); } });
+        });
       });
     });
   });
@@ -2685,9 +2782,23 @@ function renderFunctions(){
   });
   c.querySelectorAll('.switch input').forEach(function(cb){
     cb.addEventListener('change',function(){
-      var i=parseInt(this.dataset.idx), f=functionsList[i];
-      if(!this.checked&&f&&ESSENTIAL.indexOf(f.name||f.id)!==-1&&!confirm('Desativar função essencial "'+f.name+'"?')){ this.checked=true; return; }
-      functionsList[i].enabled=this.checked;
+      var el=this, i=parseInt(el.dataset.idx), f=functionsList[i];
+      if(!el.checked&&f&&ESSENTIAL.indexOf(f.name||f.id)!==-1){
+        el.checked=true;
+        confirmModal({
+          title: 'Desativar função essencial?',
+          html: 'A função <strong>' + esc(f.name) + '</strong> é essencial para o fluxo da IA. Deseja realmente desativá-la?',
+          confirmText: 'Sim, desativar',
+          tone: 'danger',
+          icon: '#i-alert'
+        }).then(function(ok){
+          if(!ok) return;
+          el.checked=false;
+          functionsList[i].enabled=false;
+        });
+        return;
+      }
+      functionsList[i].enabled=el.checked;
     });
   });
   c.querySelectorAll('.f-edit').forEach(function(b){ b.addEventListener('click', function(){ openFuncModal(parseInt(this.dataset.idx)); }); });
@@ -2930,26 +3041,34 @@ if($('btn-expand-kanban')) $('btn-expand-kanban').addEventListener('click', func
 if($('kanban-search')) $('kanban-search').addEventListener('input', function(){ kanbanData.search=this.value; renderKanbanBoard(); });
 function markSaleClosed(phone){
   if(!phone) return;
-  if(!confirm('Confirmar Venda Fechada para '+prettyPhone(phone)+'? O lead irá para "Reserva Confirmada" nos KPIs e a IA será pausada.')) return;
-  api('/admin/conversations/'+encodeURIComponent(phone)+'/stage', {method:'POST', body:{stage:'confirmada'}}).then(function(r){
-    if(r&&r.ok){
-      showToast('Venda fechada! Reserva confirmada 🎉', 'ok');
-      if(currentConversation===phone){
-        currentHumanTakeover=true;
-        if($('folio-stage-select')) $('folio-stage-select').value='confirmada';
-        $('handoff-bar').style.display='flex';
-        $('conv-status').textContent='Reserva confirmada';
-        $('conv-status').className='pill pill-ok';
-        syncModeBtns(true);
-      }
-      if(modalLeadPhone===phone && $('lm-stage-select')){
-        $('lm-stage-select').value='confirmada';
-      }
-      loadKanban();
-      loadConversations();
-      loadAiMetrics();
-    }else{ showToast('Falha ao confirmar venda', 'error'); }
-  }).catch(function(){ showToast('Erro ao confirmar venda', 'error'); });
+  confirmModal({
+    title: 'Confirmar Venda Fechada?',
+    html: 'O lead <strong>' + esc(prettyPhone(phone)) + '</strong> será movido para <strong>Reserva Confirmada</strong> nos KPIs e a IA será pausada automaticamente.',
+    confirmText: 'Sim, confirmar venda',
+    tone: 'ok',
+    icon: '#i-check'
+  }).then(function(ok){
+    if(!ok) return;
+    api('/admin/conversations/'+encodeURIComponent(phone)+'/stage', {method:'POST', body:{stage:'confirmada'}}).then(function(r){
+      if(r&&r.ok){
+        showToast('Venda fechada! Reserva confirmada 🎉', 'ok');
+        if(currentConversation===phone){
+          currentHumanTakeover=true;
+          if($('folio-stage-select')) $('folio-stage-select').value='confirmada';
+          $('handoff-bar').style.display='flex';
+          $('conv-status').textContent='Reserva confirmada';
+          $('conv-status').className='pill pill-ok';
+          syncModeBtns(true);
+        }
+        if(modalLeadPhone===phone && $('lm-stage-select')){
+          $('lm-stage-select').value='confirmada';
+        }
+        loadKanban();
+        loadConversations();
+        loadAiMetrics();
+      }else{ showToast('Falha ao confirmar venda', 'error'); }
+    }).catch(function(){ showToast('Erro ao confirmar venda', 'error'); });
+  });
 }
 if($('btn-close-sale')) $('btn-close-sale').addEventListener('click', function(){ markSaleClosed(currentConversation); });
 if($('lm-close-sale')) $('lm-close-sale').addEventListener('click', function(){ markSaleClosed(modalLeadPhone); });

@@ -99,13 +99,18 @@
       if (removable) {
         row.querySelector('.res-folder-del').addEventListener('click', function (ev) {
           ev.stopPropagation();
-          if (!confirm('Excluir a pasta "' + label + '"? Os itens serão mantidos em "Sem pasta".')) return;
-          bridge().api('/admin/resources/folders/' + encodeURIComponent(id), { method: 'DELETE' }).then(function (d) {
-            if (d && d.ok) {
-              if (state.activeFolder === id) state.activeFolder = 'all';
-              bridge().showToast('Pasta excluída', 'ok');
-              load();
-            }
+          var ask = typeof window.confirmModal === 'function'
+            ? window.confirmModal({ title: 'Excluir pasta?', message: 'Excluir a pasta "' + label + '"? Os itens serão mantidos em "Sem pasta".', confirmText: 'Excluir pasta', tone: 'danger', icon: '#i-trash' })
+            : Promise.resolve(confirm('Excluir a pasta "' + label + '"? Os itens serão mantidos em "Sem pasta".'));
+          ask.then(function (ok) {
+            if (!ok) return;
+            bridge().api('/admin/resources/folders/' + encodeURIComponent(id), { method: 'DELETE' }).then(function (d) {
+              if (d && d.ok) {
+                if (state.activeFolder === id) state.activeFolder = 'all';
+                bridge().showToast('Pasta excluída', 'ok');
+                load();
+              }
+            });
           });
         });
       }
@@ -173,12 +178,17 @@
         openItemModal(it.kind, it);
       });
       card.querySelector('[data-act="del"]').addEventListener('click', function () {
-        if (!confirm('Excluir "' + it.title + '"?')) return;
-        bridge().api('/admin/resources/items/' + encodeURIComponent(it.id), { method: 'DELETE' }).then(function (d) {
-          if (d && d.ok) {
-            bridge().showToast('Recurso excluído', 'ok');
-            load();
-          }
+        var ask = typeof window.confirmModal === 'function'
+          ? window.confirmModal({ title: 'Excluir recurso?', message: 'Deseja excluir "' + it.title + '" permanentemente?', confirmText: 'Excluir', tone: 'danger', icon: '#i-trash' })
+          : Promise.resolve(confirm('Excluir "' + it.title + '"?'));
+        ask.then(function (ok) {
+          if (!ok) return;
+          bridge().api('/admin/resources/items/' + encodeURIComponent(it.id), { method: 'DELETE' }).then(function (d) {
+            if (d && d.ok) {
+              bridge().showToast('Recurso excluído', 'ok');
+              load();
+            }
+          });
         });
       });
 
