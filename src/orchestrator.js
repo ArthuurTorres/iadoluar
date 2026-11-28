@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
-const { getHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, isQuoteValidFor, appendMessageWithState, extractGuestsFromText } = require('./utils/context');
+const { getHistory, getFullHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, isQuoteValidFor, appendMessageWithState, extractGuestsFromText } = require('./utils/context');
 const { shouldSilence, triggerHandoff } = require('./utils/handoff');
 const { getSettings } = require('./utils/settings');
 const { calculateQuote, formatQuote, extractChildrenAges, formatBRL, formatDateBR, toISO } = require('./utils/pricing');
@@ -47,13 +47,13 @@ const RESERVE_NEGATION_PATTERN = /n[aã]o\s+(?:quero|desejo|posso|pretendo|preci
 // Aprovação da cotação: cliente gostou do que viu e quer seguir.
 // Não confirma reserva (isso é EXPLICIT_RESERVE_PATTERN), mas encerra a repetição
 // do orçamento e leva ao resumo de confirmação.
-const QUOTE_APPROVAL_PATTERN = /^(?:gostei|amei|adorei|ficou\s+(?:bom|ótimo|otimo|perfeito)|achei\s+(?:bom|ótimo|otimo|perfeito)|(?:está|esta|tá|ta)\s+(?:bom|ótimo|otimo|perfeito)|perfeito|ótimo|otimo|excelente|maravilha|pode\s+ser|por\s+mim\s+(?:ok|tudo\s+bem)|com\s+certeza|quero\s+(?:sim|esse|essa)|vamos\s+(?:nessa|fechar|em\s+frente)|bora)\b/i;
+const QUOTE_APPROVAL_PATTERN = /^(?:gostei|amei|adorei|ficou\s+(?:bom|ótimo|otimo|perfeito)|achei\s+(?:bom|ótimo|otimo|perfeito)|(?:está|esta|tá|ta)\s+(?:bom|ótimo|otimo|perfeito)|perfeito|ótimo|otimo|excelente|maravilha|pode\s+(?:ser|sim)|por\s+mim\s+(?:ok|tudo\s+bem)|com\s+certeza|quero\s+(?:sim|esse|essa|seguir|prosseguir|continuar)|vamos\s+(?:nessa|fechar|em\s+frente|seguir)|bora)\b/i;
 
 const AUDIO_PATTERN = /(?:^|\s)(?:audio|áudio|voz)\s*$/i;
 
 // Texto que precede o pin: endereço ou diferenciais da pousada/região
 const LOCATION_CONTEXT_PATTERN = /pra[cç]a bandeira|rua dos tri[aâ]ngulos|endereço|500 metros|praia do forte|polo gastron|bairro da passagem|[aá]guas cristalinas|p[oô]r do sol|canal itajuru|gastron[oô]mico|curiosidade|sabia que|imperd[ií]vel|vale a pena|encantador|charme|vibe|clima acolhedor|para[í]so|lugar especial/i;
-const LOCATION_REQUEST_PATTERN = /(?:manda|envia|me\s+envie|pode\s+mandar|quero)\s+(?:o\s+|a\s+)?(?:pin|localiza[cç][aã]o|endere[cç]o)|(?:onde\s+(?:fica|\s+\w+\s+fica)|me\s+passa\s+o\s+endere[cç]o)/i;
+const LOCATION_REQUEST_PATTERN = /(?:manda|envia|me\s+envie|me\s+envia|me\s+manda|pode\s+mandar|quero)\s+(?:o\s+|a\s+)?(?:pin|localiza[cç][aã]o|endere[cç]o)|(?:onde\s+(?:fica|\s+\w+\s+fica)|me\s+passa\s+o\s+endere[cç]o|qual\s+(?:[eé]\s+)?(?:o\s+|a\s+)?(?:endere[cç]o|localiza[cç][aã]o))/i;
 
 // Catálogo de suítes com links do WhatsApp e capacidade máxima
 // A IA deve recomendar a suíte com MENOR capacidade que ainda comporte o grupo (best fit)
@@ -832,11 +832,12 @@ async function processMessage(phoneNumber, incomingText, pushName) {
 
   // Contexto da conversa para respostas opcionais sobre localização/região.
   const historyForRegion = getHistory(phoneNumber);
+  const fullHistoryForLocation = getFullHistory(phoneNumber);
   const firstAssistantIdx = historyForRegion.findIndex(h => h.role === 'assistant');
   const askedAboutRegion = historyForRegion.some((m, idx) => m.role === 'assistant' && idx !== firstAssistantIdx && /regi[aã]o|casar[aã]o do luar|bairro da passagem|j[aá] esteve|conhece\s+(?:a\s+)?(?:regi[aã]o|pousada|casar[aã]o|bairro|local)|ainda n[aã]o/i.test(m.content));
   // LOCALIZAÇÃO: o pin só pode sair DEPOIS da mensagem textual com diferenciais/endereço.
-  // O orquestrador apenas sinaliza; o servidor envia o pin após entregar o texto.
-  const locationAlreadySent = historyForRegion.some(m => m.role === 'assistant' && m.content === '[LOCATION_SENT]');
+  // Usa getFullHistory porque getHistory filtra o marcador '[LOCATION_SENT]' da janela da LLM.
+  const locationAlreadySent = fullHistoryForLocation.some(m => m.role === 'assistant' && m.content === '[LOCATION_SENT]');
   const regionQuestionIdx = historyForRegion.findIndex((m, idx) => m.role === 'assistant' && idx !== firstAssistantIdx && /regi[aã]o|j[aá] esteve|conhece\s+(?:a\s+)?(?:regi[aã]o|pousada|casar[aã]o|bairro|local)|ainda n[aã]o/i.test(m.content));
   const userMessagesAfterRegionQuestion = regionQuestionIdx < 0 ? [] : historyForRegion
     .slice(regionQuestionIdx + 1)
@@ -845,9 +846,12 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   const userSaidNotKnowsRegion = userMessagesAfterRegionQuestion.some(text =>
     /(?:^|\b)(?:ainda\s+)?nao\b|nao\s+(?:conheco|conhece|sei|fui|conhecia)|nunca\s+(?:fui|estive|vim)|primeira\s+vez/.test(text)
   );
-  const explicitlyRequestedLocation = /(?:manda|envia|me\s+envie|pode\s+mandar|quero)\s+(?:o\s+|a\s+)?(?:pin|localiza[cç][aã]o|endere[cç]o)|(?:onde\s+(?:fica|\s+\w+\s+fica)|me\s+passa\s+o\s+endere[cç]o)/i.test(cleanText);
-  const offeredLocationAndAccepted = /^(?:sim|pode|claro|quero|manda|envia|por favor)(?:\b|[,!.])/i.test(normalizeForMatch(cleanText)) &&
-    historyForRegion.some(m => m.role === 'assistant' && /(?:quer|posso|gostaria).{0,60}(?:pin|localiza[cç][aã]o|endere[cç]o)|(?:pin|localiza[cç][aã]o).{0,60}(?:posso enviar|quer que eu)/i.test(m.content));
+  const lastAssistantTextForLoc = [...historyForRegion].reverse().find(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]');
+  const explicitlyRequestedLocation = LOCATION_REQUEST_PATTERN.test(cleanText);
+  const isReservationProceedPhrase = /\b(?:seguir|prosseguir|continuar|fechar|reservar|encaminhar)\b/i.test(normalizeForMatch(cleanText));
+  const offeredLocationAndAccepted = !isReservationProceedPhrase &&
+    /^(?:me\s+)?(?:sim|pode|claro|quero|manda|envia|envie|por favor)(?:\b|[,!.])/i.test(normalizeForMatch(cleanText)) &&
+    !!(lastAssistantTextForLoc && /(?:quer|posso|gostaria|precisar).{0,60}(?:pin|localiza[cç][aã]o|endere[cç]o)|(?:pin|localiza[cç][aã]o).{0,60}(?:posso enviar|quer que eu)/i.test(lastAssistantTextForLoc.content));
   const canOfferLocation = !locationAlreadySent && (
     (askedAboutRegion && userSaidNotKnowsRegion) || explicitlyRequestedLocation || offeredLocationAndAccepted
   );
