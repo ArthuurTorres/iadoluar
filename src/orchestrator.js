@@ -28,6 +28,10 @@ const HANDOFF_PATTERNS = [
 // Cliente pediu explicitamente uma pessoa: o atendimento humano assume na hora
 const REQUEST_HUMAN_PATTERN = /(?:falar|conversar)\s+com\s+(?:um\s+|uma\s+)?(?:humano|atendente|pessoa|algu[eé]m|respons[aá]vel)|atendimento\s+humano|quero\s+(?:um\s+)?atendente|(?:me\s+)?passa[r]?\s+(?:para|pra)\s+(?:um[a]?\s+)?(?:humano|atendente|pessoa)|chama[r]?\s+(?:um\s+)?(?:humano|atendente)/i;
 
+// Cliente já tem reserva ou já é hóspede: direciona imediatamente para a equipe humana
+const EXISTING_GUEST_OR_RESERVATION_PATTERN = /(?:j[aá]\s+(?:tenho|fiz|possuo|estou\s+com)\s+(?:uma\s+)?reserva|tenho\s+(?:uma\s+)?reserva\s+(?:confirmada|feita|marcada|paga|para|pro|pra|a[ií]|com\s+voc[eê]s|no\s+casar[aã]o)|minha\s+reserva\b|reserva\s+(?:j[aá]\s+)?(?:confirmada|feita|paga)|j[aá]\s+reservei|reservei\s+(?:pelo|pela|no|na)\s+(?:booking|airbnb|site|decolar|expedia|hospedinn|ag[eê]ncia)|(?:j[aá]\s+)?(?:sou|estou)\s+h[oó]spede|estou\s+hospedad[oa]|estamos\s+hospedad[oa]s|(?:alterar|mudar|remarcar|cancelar|trocar)\s+(?:a\s+|minha\s+)?reserva)/i;
+const EXISTING_GUEST_NEGATION_PATTERN = /\bn[aã]o\s+(?:tenho|fiz|possuo|sou|estou)\s+(?:uma\s+)?(?:reserva|h[oó]spede|hospedad[oa])\b|\bainda\s+n[aã]o\s+(?:tenho|fiz|reservei)\b/i;
+
 // Resposta da IA que encerra o atendimento passando a conversa para o especialista
 const HANDOFF_SENT_PATTERN = /(?:estou|vou)\s+encaminhando|encaminhando\s+(?:agora|sua reserva|seu atendimento|para)|transferindo\s+(?:voc[eê]|sua conversa)|(?:especialista|atendente|equipe)\s+(?:vai|ir[aá])\s+(?:te\s+)?(?:confirmar|entrar em contato)/i;
 
@@ -1183,6 +1187,16 @@ async function processMessage(phoneNumber, incomingText, pushName) {
     appendMessage(phoneNumber, 'assistant', reply);
     await humanDelay();
     triggerHandoff(phoneNumber, 'comprovante_recebido');
+    return { type: 'reply', content: reply };
+  }
+
+  // CLIENTE QUE JÁ TEM RESERVA OU JÁ É HÓSPEDE: direciona direto para um atendente humano
+  if (EXISTING_GUEST_OR_RESERVATION_PATTERN.test(cleanText) && !EXISTING_GUEST_NEGATION_PATTERN.test(cleanText)) {
+    logInfo('[orchestrator] Existing reservation or current guest detected — routing directly to human', { phoneNumber });
+    const reply = 'Que bom ter você com a gente! Como você já tem reserva ou já é nosso hóspede, já estou direcionando seu atendimento diretamente para nossa equipe da recepção cuidar de tudo para você. Só um instante!';
+    appendMessage(phoneNumber, 'assistant', reply);
+    await humanDelay();
+    triggerHandoff(phoneNumber, 'ja_tem_reserva_ou_hospede');
     return { type: 'reply', content: reply };
   }
 

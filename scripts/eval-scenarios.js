@@ -241,6 +241,35 @@ async function scenario(name, fn) {
     assert.ok(all.length >= 1);
   });
 
+  // 17. Cliente que já tem reserva ou já é hóspede vai direto para humano
+  await scenario('17. Cliente que já tem reserva ou já é hóspede aciona handoff imediato', async () => {
+    const cases = [
+      ['5522999998810', 'Oi, já tenho uma reserva confirmada para sexta'],
+      ['5522999998811', 'Olá, já sou hóspede da pousada e preciso de uma informação'],
+      ['5522999998812', 'Reservei pelo Booking e queria tirar uma dúvida sobre minha reserva'],
+    ];
+    for (const [phone, msg] of cases) {
+      clearHistory(phone);
+      clearHandoff(phone);
+      const res = await processMessage(phone, msg, 'Teste');
+      assert.strictEqual(res.type, 'reply', `Esperava reply para: ${msg}`);
+      assert.strictEqual(shouldSilence(phone), true, `Esperava handoff imediato para: ${msg}`);
+      clearHistory(phone);
+      clearHandoff(phone);
+    }
+  });
+
+  // 18. Negação ("ainda não tenho reserva") NÃO dispara handoff de hóspede existente
+  await scenario('18. Cliente que diz "ainda não tenho reserva" não é encaminhado como hóspede existente', async () => {
+    const phone = '5522999998813';
+    clearHistory(phone);
+    clearHandoff(phone);
+    await processMessage(phone, 'Oi, ainda não tenho reserva, gostaria de ver disponibilidade', 'Teste');
+    assert.strictEqual(shouldSilence(phone), false, 'Não deveria acionar handoff para quem ainda não tem reserva');
+    clearHistory(phone);
+    clearHandoff(phone);
+  });
+
   console.log(`\n${'='.repeat(50)}`);
   console.log(`Evals: ${passed} passed, ${failed} failed (total ${passed + failed})`);
   console.log(`${'='.repeat(50)}\n`);
