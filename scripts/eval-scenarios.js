@@ -424,6 +424,50 @@ async function scenario(name, fn) {
     clearHandoff(phone);
   });
 
+  // 31. Aceitar data alternativa sugerida ("pode ser" ou "a segunda") adota a data 🗓️ e NUNCA a data lotada
+  await scenario('31. "pode ser" / "a segunda" após lotação adota exatamente a data alternativa 🗓️ (não a lotada)', async () => {
+    const { getState } = require('../src/utils/context');
+    const phone = '5522999998831';
+    clearHistory(phone);
+    clearHandoff(phone);
+    updateState(phone, { regionAsked: true, checkIn: '2027-01-15', checkOut: '2027-01-18', adults: 2, children: 0 });
+    appendMessage(phone, 'assistant',
+      'Poxa, nesse período (15/01/2027 a 18/01/2027) estamos com lotação máxima 😔\n\n' +
+      'Mas tenho boas notícias! Encontrei disponibilidade mantendo suas *3 diárias* nestas datas próximas:\n' +
+      '🗓️ Opção 1: 08/01/2027 a 11/01/2027\n' +
+      '🗓️ Opção 2: 22/01/2027 a 25/01/2027\n\nAlguma dessas opções funciona para você? 😊'
+    );
+    await processMessage(phone, 'a segunda', 'Teste');
+    const st = getState(phone);
+    assert.strictEqual(st.checkIn, '2027-01-22', `Esperava 2027-01-22 (Opção 2), veio: ${st.checkIn}`);
+    assert.strictEqual(st.checkOut, '2027-01-25', `Esperava 2027-01-25 (Opção 2), veio: ${st.checkOut}`);
+    clearHistory(phone);
+    clearHandoff(phone);
+  });
+
+  // 32. Pergunta sobre parcelamento após cotação encaminha direto para o especialista (não repete cotação)
+  await scenario('32. "vocês parcelam esse valor?" pós-cotação encaminha direto para especialista (handoff)', async () => {
+    const phone = '5522999998832';
+    clearHistory(phone);
+    clearHandoff(phone);
+    updateState(phone, {
+      regionAsked: true,
+      checkIn: '2027-01-08',
+      checkOut: '2027-01-11',
+      adults: 2,
+      children: 0,
+      selectedRoom: 'Japonês',
+      lastQuote: { total: 899.7, nights: 3 },
+      quotePresented: true,
+    });
+    const res = await processMessage(phone, 'vocês parcelam esse valor?', 'Teste');
+    assert.strictEqual(res.type, 'reply');
+    assert.ok(/parcelamento|especialista/i.test(res.content), `Esperava encaminhamento sobre parcelamento, veio: ${res.content}`);
+    assert.strictEqual(shouldSilence(phone), true, 'Deveria acionar handoff imediato ao perguntar parcelamento');
+    clearHistory(phone);
+    clearHandoff(phone);
+  });
+
   console.log(`\n${'='.repeat(50)}`);
   console.log(`Evals: ${passed} passed, ${failed} failed (total ${passed + failed})`);
   console.log(`${'='.repeat(50)}\n`);

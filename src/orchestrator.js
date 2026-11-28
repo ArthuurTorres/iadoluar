@@ -1017,6 +1017,7 @@ function buildHandoffSummary({ phoneNumber, pushName, history, checkIn, checkOut
 
 async function findAlternativeDates(checkIn, checkOut, totalGuests) {
   const alternatives = [];
+  const seen = new Set([`${checkIn}_${checkOut}`]);
   const ci = new Date(checkIn + 'T12:00:00');
   const co = new Date(checkOut + 'T12:00:00');
   if (isNaN(ci.getTime()) || isNaN(co.getTime()) || co <= ci) return alternatives;
@@ -1024,7 +1025,9 @@ async function findAlternativeDates(checkIn, checkOut, totalGuests) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const durationMs = co.getTime() - ci.getTime();
-  const offsets = [1, -1, 7, -7];
+  // Busca lacunas próximas preservando exatamente o número de diárias solicitado,
+  // alternando antes e depois para oferecer 2 boas opções distintas.
+  const offsets = [-7, 7, -4, 4, -10, 10, -14, 14, -3, 3, 21, -21];
 
   for (const off of offsets) {
     const altCi = new Date(ci);
@@ -1033,6 +1036,18 @@ async function findAlternativeDates(checkIn, checkOut, totalGuests) {
     const altCo = new Date(altCi.getTime() + durationMs);
     const altCiStr = toISO(altCi);
     const altCoStr = toISO(altCo);
+    const key = `${altCiStr}_${altCoStr}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    // Evita sugerir duas opções que se sobreponham quase nos mesmos dias
+    const overlapsExisting = alternatives.some(a => {
+      const aCi = new Date(a.checkIn + 'T12:00:00').getTime();
+      const aCo = new Date(a.checkOut + 'T12:00:00').getTime();
+      return altCi.getTime() < aCo && altCo.getTime() > aCi;
+    });
+    if (overlapsExisting) continue;
+
     try {
       const altResult = await checkAvailability(altCiStr, altCoStr, totalGuests);
       if (altResult && altResult.available === true) {
@@ -1041,7 +1056,7 @@ async function findAlternativeDates(checkIn, checkOut, totalGuests) {
       }
     } catch (_) { /* ignora falha na busca de alternativa */ }
   }
-  return alternatives;
+  return alternatives.sort((a, b) => a.checkIn.localeCompare(b.checkIn));
 }
 
 function formatAvailabilityReply(result, checkIn, checkOut, totalGuests, selectedRoom = null, alternatives = []) {
@@ -1084,12 +1099,14 @@ function formatAvailabilityReply(result, checkIn, checkOut, totalGuests, selecte
     return reply;
   }
   if (result.available === false) {
+    const nightsCount = Math.max(1, Math.round((new Date(checkOut + 'T12:00:00') - new Date(checkIn + 'T12:00:00')) / 86400000));
     let reply = `Poxa, nesse período (${fmtDate(checkIn)} a ${fmtDate(checkOut)}) estamos com lotação máxima 😔`;
     if (Array.isArray(alternatives) && alternatives.length > 0) {
-      reply += '\n\nMas tenho boas notícias! Encontrei disponibilidade nestas datas próximas:';
-      for (const alt of alternatives) {
-        reply += `\n🗓️ ${fmtDate(alt.checkIn)} a ${fmtDate(alt.checkOut)}`;
-      }
+      reply += `\n\nMas tenho boas notícias! Encontrei disponibilidade mantendo suas *${nightsCount} ${nightsCount === 1 ? 'diária' : 'diárias'}* nestas datas próximas:`;
+      alternatives.forEach((alt, idx) => {
+        const prefix = alternatives.length > 1 ? `Opção ${idx + 1}: ` : '';
+        reply += `\n🗓️ ${prefix}${fmtDate(alt.checkIn)} a ${fmtDate(alt.checkOut)}`;
+      });
       reply += '\n\nAlguma dessas opções funciona para você? 😊';
     } else {
       reply += '\n\nMas não desanime! Posso verificar outras datas para você. Qual seria sua segunda opção? 🗓️';
@@ -1389,22 +1406,57 @@ async function processMessage(phoneNumber, incomingText, pushName) {
     }
   }
 
+  // INTERESSE EM PARCELAMENTO / CONDIÇÕES DE PAGAMENTO (ALTO INTERESSE DE COMPRA):
+  // Quando o cliente pergunta sobre parcelamento, cartão ou forma de pagamento já tendo cotação ou dados da estadia,
+  // encaminha diretamente para o especialista fechar a reserva sem repetir a cotação!
+  const PAYMENT_CLOSING_PATTERN = /(?:parcela(?:m|r|mento|do)?|quantas\s+vezes|em\s+\d+\s*x\b|cart[aã]o\s+de\s+cr[eé]dito|pagar\s+(?:no|com)\s+(?:cart[aã]o|pix)|chave\s+pix|mandar\s+o\s+pix|pagar\s+o\s+sinal|como\s+(?:fa[cç]o\s+para\s+|posso\s+)?(?:pagar|fechar))/i;
+  if (PAYMENT_CLOSING_PATTERN.test(cleanText)) {
+    const stPay = getState(phoneNumber);
+    const hasBookingContext = !!(stPay && (stPay.quotePresented || stPay.lastQuote || (stPay.checkIn && stPay.adults)));
+    if (hasBookingContext) {
+      logInfo('[orchestrator] Installment/payment interest detected — routing directly to specialist', { phoneNumber });
+      const chosenRoomPay = stPay.selectedRoom ? roomByName(stPay.selectedRoom) : null;
+      const summaryPay = buildHandoffSummary({
+        history: historyForRegion,
+        pushName,
+        phoneNumber,
+        checkIn: stPay.checkIn,
+        checkOut: stPay.checkOut,
+        room: chosenRoomPay,
+      });
+      const payReply = summaryPay
+        ? `Ótima pergunta! Nossas condições de parcelamento e pagamento são confirmadas diretamente com nosso especialista para garantir a melhor opção para você.\n\n${summaryPay}`
+        : 'Ótima pergunta! Já estou encaminhando seu atendimento diretamente para nosso especialista confirmar as condições de parcelamento e pagamento e finalizar sua reserva. Só um instante!';
+      appendMessage(phoneNumber, 'assistant', payReply);
+      markHandoffConfirmed(phoneNumber);
+      await humanDelay();
+      triggerHandoff(phoneNumber, 'interesse_parcelamento_pagamento');
+      return { type: 'reply', content: payReply };
+    }
+  }
+
   // Aceite de data alternativa sugerida após lotação máxima:
-  // se a última mensagem da IA ofereceu datas alternativas ("🗓️ DD/MM/AAAA a DD/MM/AAAA")
-  // e o cliente respondeu "sim" / "pode ser" / "funciona", adota a alternativa e consulta!
+  // extrai APENAS as datas marcadas com 🗓️ (nunca a data lotada citada entre parênteses no início da mensagem!)
   const lastAssistantMsgForAlt = [...historyForRegion].reverse().find(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]');
   const altDateAccepted = !hasDates && lastAssistantMsgForAlt &&
     /datas pr[oó]ximas|alguma dessas op[cç][oõ]es funciona/i.test(lastAssistantMsgForAlt.content) &&
-    (isConfirmation || /^(?:pode\s+ser|funciona|serve|sim|quero|essa|fechado|bora|vamos)\b/i.test(cleanText.trim()));
+    (isConfirmation || /^(?:pode\s+ser|funciona|serve|sim|quero|essa|fechado|bora|vamos|a\s+primeira|a\s+segunda|op[cç][aã]o\s*[12]|primeira|segunda|[12])\b/i.test(cleanText.trim()));
   if (altDateAccepted) {
-    const altMatch = lastAssistantMsgForAlt.content.match(/(\d{2})\/(\d{2})\/(\d{4})\s+a\s+(\d{2})\/(\d{2})\/(\d{4})/);
-    if (altMatch) {
-      hasDates = {
-        checkIn: `${altMatch[3]}-${altMatch[2]}-${altMatch[1]}`,
-        checkOut: `${altMatch[6]}-${altMatch[5]}-${altMatch[4]}`,
-      };
+    const altRegex = /🗓️\s*(?:Op[cç][aã]o\s*\d+:\s*)?(\d{2})\/(\d{2})\/(\d{4})\s+a\s+(\d{2})\/(\d{2})\/(\d{4})/g;
+    const altMatches = [];
+    let m;
+    while ((m = altRegex.exec(lastAssistantMsgForAlt.content)) !== null) {
+      altMatches.push({
+        checkIn: `${m[3]}-${m[2]}-${m[1]}`,
+        checkOut: `${m[6]}-${m[5]}-${m[4]}`,
+      });
+    }
+    if (altMatches.length > 0) {
+      const wantsSecond = /(?:segunda|op[cç][aã]o\s*2|^2$)/i.test(cleanText.trim());
+      const picked = (wantsSecond && altMatches[1]) ? altMatches[1] : altMatches[0];
+      hasDates = picked;
       try { updateState(phoneNumber, { checkIn: hasDates.checkIn, checkOut: hasDates.checkOut }); } catch (_) {}
-      logInfo('[orchestrator] Client accepted suggested alternative dates', { phoneNumber, checkIn: hasDates.checkIn, checkOut: hasDates.checkOut });
+      logInfo('[orchestrator] Client accepted suggested alternative dates', { phoneNumber, checkIn: hasDates.checkIn, checkOut: hasDates.checkOut, pickedIndex: wantsSecond && altMatches[1] ? 1 : 0 });
     }
   }
   // Se a mensagem atual é apenas o nome de um mês (resposta a "qual mês?" ou interesse espontâneo), trata como informação parcial
