@@ -346,6 +346,51 @@ async function scenario(name, fn) {
     assert.strictEqual(detectObjectionOrOfftrack('sei lá')?.type, 'resposta_vaga_offtrack');
   });
 
+  // 26. "final do ano / reveillon de 29 a 01" resolve automaticamente 29/12 -> 01/01 sem perguntar se são pessoas
+  await scenario('26. "final do ano para o reveilion de 29 a 01" resolve 29/12 -> 01/01 automaticamente', async () => {
+    const { getState } = require('../src/utils/context');
+    const phone = '5522999998826';
+    clearHistory(phone);
+    clearHandoff(phone);
+    updateState(phone, { regionAsked: true });
+    appendMessage(phone, 'assistant', 'Agora me conta: para quais datas você está pensando?');
+    await processMessage(phone, 'quero final do ano para o reveilion de 29 a 01', 'Teste');
+    const st = getState(phone);
+    assert.ok(st.checkIn && st.checkIn.endsWith('-12-29'), `Esperava checkIn -12-29, veio: ${st.checkIn}`);
+    assert.ok(st.checkOut && st.checkOut.endsWith('-01-01'), `Esperava checkOut -01-01, veio: ${st.checkOut}`);
+    clearHistory(phone);
+    clearHandoff(phone);
+  });
+
+  // 27. Resposta numérica "2" para "quantas pessoas?" filtra logo se são 2 adultos ou se há criança
+  await scenario('27. Resposta "2" para "quantas pessoas?" esclarece "São 2 adultos ou há alguma criança?"', async () => {
+    const phone = '5522999998827';
+    clearHistory(phone);
+    clearHandoff(phone);
+    updateState(phone, { regionAsked: true, checkIn: '2026-12-29', checkOut: '2027-01-01' });
+    appendMessage(phone, 'assistant', 'Agora, quantas pessoas vão se hospedar? (adultos e crianças)');
+    const res = await processMessage(phone, '2', 'Teste');
+    assert.strictEqual(res.type, 'reply');
+    assert.ok(/2 adultos ou h[aá] alguma crian[cç]a/i.test(res.content), `Resposta inesperada: ${res.content}`);
+    clearHistory(phone);
+    clearHandoff(phone);
+  });
+
+  // 28. Pedido de fotos dos quartos envia links reais do catálogo WhatsApp (nunca example.com)
+  await scenario('28. "e vocês teriam foto dos quartos?" envia links oficiais wa.me/p proporcionais ao grupo', async () => {
+    const phone = '5522999998828';
+    clearHistory(phone);
+    clearHandoff(phone);
+    updateState(phone, { regionAsked: true, adults: 2, children: 0 });
+    const res = await processMessage(phone, 'e vocês teriam foto dos quartos?', 'Teste');
+    assert.strictEqual(res.type, 'reply');
+    assert.ok(/https:\/\/wa\.me\/p\//.test(res.content), 'Deveria conter links reais wa.me/p/');
+    assert.ok(!/example\.com/i.test(res.content), 'Nunca deve conter example.com');
+    assert.ok(!/Forte|Foguete|Siqueira/.test(res.content), 'Para 2 pessoas não deve mandar fotos de suítes de 6/10 pessoas');
+    clearHistory(phone);
+    clearHandoff(phone);
+  });
+
   console.log(`\n${'='.repeat(50)}`);
   console.log(`Evals: ${passed} passed, ${failed} failed (total ${passed + failed})`);
   console.log(`${'='.repeat(50)}\n`);

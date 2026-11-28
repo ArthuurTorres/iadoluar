@@ -1205,6 +1205,22 @@ async function processMessage(phoneNumber, incomingText, pushName) {
     return { type: 'reply', content: reply };
   }
 
+  // PEDIDO DE FOTOS / CATÁLOGO DOS QUARTOS: envia links reais do catálogo WhatsApp (nunca deixa LLM inventar URL)
+  const ROOM_PHOTOS_PATTERN = /(?:fotos?|imagens?|v[ií]deos?|ver\s+(?:os\s+|as\s+)?(?:quartos?|su[ií]tes?|acomoda[cç][oõ]es?)|cat[aá]logo|mostra[r]?\s+(?:os\s+|as\s+)?(?:quartos?|su[ií]tes?))/i;
+  if (ROOM_PHOTOS_PATTERN.test(cleanText)) {
+    const stPhoto = getState(phoneNumber);
+    const totalGuestsPhoto = (stPhoto && stPhoto.adults != null)
+      ? (Number(stPhoto.adults) + Number(stPhoto.children || 0))
+      : null;
+    const roomsToShow = recommendRooms(totalGuestsPhoto).slice(0, 4);
+    const listLines = roomsToShow.map(r => `• *${r.name}* (até ${r.capacity} pessoas): ${r.link}`).join('\n');
+    const photoReply = `Claro! Você pode ver as fotos e todos os detalhes das nossas suítes direto pelo nosso catálogo oficial aqui no WhatsApp:\n\n🏡 *Suítes recomendadas:*\n${listLines}\n\nQual dessas combina mais com o que você procura?`;
+    logInfo('[orchestrator] Room photos/catalog requested — sending official WhatsApp catalog links', { phoneNumber, totalGuests: totalGuestsPhoto, rooms: roomsToShow.map(r => r.name) });
+    appendMessage(phoneNumber, 'assistant', photoReply);
+    await humanDelay();
+    return { type: 'reply', content: photoReply };
+  }
+
   // PROTEÇÃO CONTRA HANDOFF DUPLICADO: se o contato continua em atendimento humano,
   // não dispara novamente. Usa shouldSilence (e não isHandoffTriggered) porque o
   // "Devolver para a IA" do painel mantém o registro de handoff no histórico: ali
@@ -1266,6 +1282,25 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   const historyTextLower = historyForRegion.map(m => m.content).join(' ').toLowerCase();
   const saidOnlyAdults = /apenas\s+adultos|somente\s+adultos|s[oó]\s+(?:tem\s+)?adultos?|todos\s+adultos|somos\s+(?:apenas\s+)?adultos|n[aã]o\s+tem\s+crian[cç]as?|sem\s+crian[cç]as?|n[aã]o\s+tenho\s+crian[cç]as?|0\s+crian[cç]as?|zero\s+crian[cç]as?|apenas\s+eu\s+e\s+(?:meu|minha)\s+(?:marido|esposa|companheiro|namorado)|eu\s+e\s+(?:meu|minha)\s+(?:marido|esposa|companheiro|namorado)/.test(historyTextLower);
 
+  // Resposta numérica pura para "quantas pessoas vão se hospedar?" (ex: "2" ou "4 pessoas" sem dizer adultos/crianças):
+  // evita assumir "2 adultos" e depois perguntar se há crianças extras; filtra logo se todos são adultos ou se há crianças no grupo!
+  const lastAssistantBeforeGuests = [...historyForRegion].reverse().find(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]');
+  const bareGuestNumMatch = cleanText.trim().match(/^(\d{1,2})(?:\s*pessoas?)?$/i);
+  if (
+    bareGuestNumMatch &&
+    lastAssistantBeforeGuests &&
+    /quantas\s+pessoas|adultos\s+e\s+crian[cç]as/i.test(lastAssistantBeforeGuests.content) &&
+    !/adulto|crian[cç]a/i.test(cleanText)
+  ) {
+    const nPeople = parseInt(bareGuestNumMatch[1], 10);
+    if (nPeople >= 2 && nPeople <= 15) {
+      const clarifyGuests = `Anotado, ${nPeople} pessoas! São ${nPeople} adultos ou há alguma criança entre vocês?`;
+      logInfo('[orchestrator] Bare guest count received — clarifying adults vs children', { phoneNumber, nPeople });
+      appendMessage(phoneNumber, 'assistant', clarifyGuests);
+      return { type: 'reply', content: clarifyGuests };
+    }
+  }
+
   // PRIORIDADE: Se houver datas explícitas na mensagem OU no histórico, consulta disponibilidade ANTES de handoff
   // Recupera estado estruturado; se não existir, hidrata do histórico automaticamente
   const conversationState = getState(phoneNumber);
@@ -1279,11 +1314,14 @@ async function processMessage(phoneNumber, incomingText, pushName) {
     const dOut = parseInt(shortRangeInput[2], 10);
     if (dIn >= 1 && dIn <= 31 && dOut >= 1 && dOut <= 31) {
       const conversationText = historyForRegion.map(m => m.content).join(' ');
-      const monthMatch = normalizeForMatch(conversationText).match(/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/);
+      const normConvAndMsg = normalizeForMatch(`${conversationText} ${cleanText}`);
+      const monthMatch = normConvAndMsg.match(/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/);
+      // Pistas sazonais/feriados que já definem o mês automaticamente (ex: "final do ano", "réveillon", "natal" -> dezembro)
+      const decemberCue = /\b(?:reveillon|revelion|revelhao|final\s+do\s+ano|fim\s+de\s+ano|virada(?:\s+de\s+ano)?|ano\s+novo|natal)\b/.test(normConvAndMsg);
       const stateMonth = (conversationState && conversationState.checkIn && /^\d{4}-(\d{2})-\d{2}$/.test(conversationState.checkIn))
         ? conversationState.checkIn.slice(5, 7)
         : null;
-      const resolvedMonth = monthMatch ? MONTH_MAP[monthMatch[1]] : stateMonth;
+      const resolvedMonth = monthMatch ? MONTH_MAP[monthMatch[1]] : (decemberCue ? '12' : stateMonth);
       if (resolvedMonth) {
         const candidateRange = buildRangeFromDaysAndMonth(shortRangeInput[1], shortRangeInput[2], resolvedMonth);
         const validatedShort = validateDates(candidateRange.checkIn, candidateRange.checkOut);
@@ -1291,11 +1329,11 @@ async function processMessage(phoneNumber, incomingText, pushName) {
           ? { checkIn: validatedShort.checkIn, checkOut: validatedShort.checkOut }
           : candidateRange;
         try { updateState(phoneNumber, { checkIn: hasDates.checkIn, checkOut: hasDates.checkOut }); } catch (_) {}
-        logInfo('[orchestrator] Short date range resolved using conversation/state month', { phoneNumber, checkIn: hasDates.checkIn, checkOut: hasDates.checkOut });
+        logInfo('[orchestrator] Short date range resolved using conversation/season/state month', { phoneNumber, checkIn: hasDates.checkIn, checkOut: hasDates.checkOut });
       } else {
-        // Esclarece de forma natural e específica sem cair em loop genérico:
-        // se não há menção a "dia" e ainda não sabemos quantas pessoas são, esclarece se é data (e qual mês) ou pessoas.
-        const explicitlyDate = /\b(?:dia|dias|check[-\s]?in|entrada|sa[ií]da|data|datas)\b/i.test(cleanText);
+        const lastAssistantForShort = [...historyForRegion].reverse().find(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]');
+        const askedForDatesBefore = !!(lastAssistantForShort && /quais\s+datas|data\s+de\s+entrada|check[-\s]?in|quais\s+dias/i.test(lastAssistantForShort.content));
+        const explicitlyDate = askedForDatesBefore || dIn > 12 || dOut > 12 || /\b(?:dia|dias|de\s+\d|do\s+\d|check[-\s]?in|entrada|sa[ií]da|data|datas)\b/i.test(cleanText);
         const hasGuestsAlready = !!(conversationState && conversationState.adults != null && conversationState.adults > 0);
         const reply = (explicitlyDate || hasGuestsAlready)
           ? `Anotado, de ${dIn} a ${dOut}! De qual mês você está pensando?`
