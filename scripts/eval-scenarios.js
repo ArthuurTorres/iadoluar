@@ -11,7 +11,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const { computeJourneyStage, buildStageDirective, recommendRooms } = require('../src/orchestrator/journey');
+const { computeJourneyStage, buildStageDirective, recommendRooms, detectObjectionOrOfftrack } = require('../src/orchestrator/journey');
 const { processMessage } = require('../src/orchestrator');
 const { recordBotSent, isBotSentMessage } = require('../src/adapters/evolution');
 const {
@@ -291,6 +291,56 @@ async function scenario(name, fn) {
     assert.ok(st.checkOut && st.checkOut.endsWith('-12-10'), `Esperava checkOut -12-10, veio: ${st.checkOut}`);
     clearHistory(phone);
     clearHandoff(phone);
+  });
+
+  // 20-25. Contorno de objeções e fuga de assunto mantendo rigorosamente a Jornada da IA
+  await scenario('20. Objeção de preço/desconto aciona contorno de valor e mantém etapa da jornada', () => {
+    const res = buildStageDirective({
+      state: { regionAsked: true, checkIn: '2026-12-10', checkOut: '2026-12-13', adults: 2, lastQuote: { total: 1500 }, quotePresented: true },
+      history: [{ role: 'assistant', content: 'Total: R$ 1.500,00' }],
+      pushName: 'Arthur',
+      phoneNumber: '5522999998820',
+      todayIso: '2026-11-28',
+      lastUserMessage: 'Achei meio caro, tem desconto no pix?',
+    });
+    assert.strictEqual(res.objection && res.objection.type, 'preco_desconto');
+    assert.strictEqual(res.journey.stage, 'cotacao');
+    assert.ok(/CONTORNO ATIVO/.test(res.content));
+    assert.ok(/JORNADA OBRIGATÓRIA/.test(res.content));
+  });
+
+  await scenario('21. Objeção "sem café da manhã" orienta resposta + retomada da etapa atual', () => {
+    const ob = detectObjectionOrOfftrack('Poxa, não tem café da manhã incluso?');
+    assert.strictEqual(ob && ob.type, 'cafe_da_manha');
+  });
+
+  await scenario('22. Objeção de estacionamento/garagem orienta tranquilização + retomada', () => {
+    const ob = detectObjectionOrOfftrack('Vocês não têm garagem? É seguro deixar o carro?');
+    assert.strictEqual(ob && ob.type, 'estacionamento');
+  });
+
+  await scenario('23. Indecisão ("vou ver com minha esposa") aciona contorno sem pressão mantendo coleta', () => {
+    const res = buildStageDirective({
+      state: { regionAsked: true, adults: 2 },
+      history: [{ role: 'assistant', content: 'Para quais datas você está pensando?' }],
+      pushName: 'Arthur',
+      phoneNumber: '5522999998823',
+      todayIso: '2026-11-28',
+      lastUserMessage: 'Vou ver com minha esposa ainda, só estou pesquisando',
+    });
+    assert.strictEqual(res.objection && res.objection.type, 'indecisao_fuga');
+    assert.strictEqual(res.journey.stage, 'coleta');
+  });
+
+  await scenario('24. Política fora do FAQ (pet/cancelamento) não inventa regra e mantém jornada', () => {
+    const ob = detectObjectionOrOfftrack('Vocês aceitam cachorro pequeno?');
+    assert.strictEqual(ob && ob.type, 'politica_especial');
+  });
+
+  await scenario('25. Resposta vaga/fuga ("kkk", "???") ativa retomada natural para a etapa pendente', () => {
+    assert.strictEqual(detectObjectionOrOfftrack('kkkk')?.type, 'resposta_vaga_offtrack');
+    assert.strictEqual(detectObjectionOrOfftrack('???')?.type, 'resposta_vaga_offtrack');
+    assert.strictEqual(detectObjectionOrOfftrack('sei lá')?.type, 'resposta_vaga_offtrack');
   });
 
   console.log(`\n${'='.repeat(50)}`);

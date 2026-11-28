@@ -469,6 +469,7 @@
                   <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
                 </select>
               </div>
+              <button class="btn btn-sale btn-sm" id="btn-close-sale" style="width:100%;margin-bottom:8px"><svg class="ico ico-sm"><use href="#i-check"/></svg> Venda Fechada (Confirmar Reserva)</button>
               <button class="btn btn-dark btn-sm" id="btn-copy-resume" style="width:100%"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar resumo da reserva</button>
             </div>
           </div>
@@ -759,6 +760,7 @@
                 <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
               </select>
             </div>
+            <button class="btn btn-sale btn-sm" id="lm-close-sale" style="width:100%;margin-bottom:8px"><svg class="ico ico-sm"><use href="#i-check"/></svg> Venda Fechada (Confirmar Reserva)</button>
             <button class="btn btn-dark btn-sm" id="lm-copy" style="width:100%"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar resumo</button>
           </div>
         </div>
@@ -1866,19 +1868,25 @@ function renderKanbanBoard(){
         var noteHtml=it.notes?'<div class="k-note">📝 '+esc(it.notes)+'</div>':'';
         var tm=it.last_message_at?new Date(it.last_message_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
 
+        var winBtnHtml=(col.id!=='confirmada'&&col.id!=='perdida')?'<button class="k-open-btn k-win-btn" title="Marcar venda fechada e confirmar reserva">✓ Venda</button>':'';
         card.innerHTML='<div class="k-card-top"><span class="k-phone">'+prettyPhone(it.phone_number)+'</span>'+modeHtml+'</div>'+
           suiteHtml+chipsHtml+
           '<div class="k-msg">'+esc(it.last_message||'')+'</div>'+
           noteHtml+
-          '<div class="k-foot"><span>'+tm+'</span><div style="display:flex;align-items:center;gap:10px"><button class="k-open-btn k-del-btn" style="color:var(--danger)" title="Apagar lead e memória">Apagar</button><button class="k-open-btn">Abrir chat →</button></div></div>';
+          '<div class="k-foot"><span>'+tm+'</span><div style="display:flex;align-items:center;gap:10px">'+winBtnHtml+'<button class="k-open-btn k-del-btn" style="color:var(--danger)" title="Apagar lead e memória">Apagar</button><button class="k-open-btn k-chat-btn">Abrir chat →</button></div></div>';
 
         var rst=card.querySelector('.k-auto-reset');
         if(rst) rst.addEventListener('click', function(e){ e.stopPropagation(); moveKanbanCard(it.phone_number, null); });
+        var winBtn=card.querySelector('.k-win-btn');
+        if(winBtn) winBtn.addEventListener('click', function(e){
+          e.stopPropagation();
+          markSaleClosed(it.phone_number);
+        });
         card.querySelector('.k-del-btn').addEventListener('click', function(e){
           e.stopPropagation();
           deleteLead(it.phone_number);
         });
-        card.querySelector('.k-open-btn:not(.k-del-btn)').addEventListener('click', function(e){
+        card.querySelector('.k-chat-btn').addEventListener('click', function(e){
           e.stopPropagation();
           openLeadModal(it.phone_number, it.humanTakeover);
         });
@@ -1937,6 +1945,32 @@ if($('btn-expand-kanban')) $('btn-expand-kanban').addEventListener('click', func
   this.textContent=exp?'⤡ Mostrar menu':'⛶ Tela cheia';
 });
 if($('kanban-search')) $('kanban-search').addEventListener('input', function(){ kanbanData.search=this.value; renderKanbanBoard(); });
+function markSaleClosed(phone){
+  if(!phone) return;
+  if(!confirm('Confirmar Venda Fechada para '+prettyPhone(phone)+'? O lead irá para "Reserva Confirmada" nos KPIs e a IA será pausada.')) return;
+  api('/admin/conversations/'+encodeURIComponent(phone)+'/stage', {method:'POST', body:{stage:'confirmada'}}).then(function(r){
+    if(r&&r.ok){
+      showToast('Venda fechada! Reserva confirmada 🎉', 'ok');
+      if(currentConversation===phone){
+        currentHumanTakeover=true;
+        if($('folio-stage-select')) $('folio-stage-select').value='confirmada';
+        $('handoff-bar').style.display='flex';
+        $('conv-status').textContent='Reserva confirmada';
+        $('conv-status').className='pill pill-ok';
+        syncModeBtns(true);
+      }
+      if(modalLeadPhone===phone && $('lm-stage-select')){
+        $('lm-stage-select').value='confirmada';
+      }
+      loadKanban();
+      loadConversations();
+      loadAiMetrics();
+    }else{ showToast('Falha ao confirmar venda', 'error'); }
+  }).catch(function(){ showToast('Erro ao confirmar venda', 'error'); });
+}
+if($('btn-close-sale')) $('btn-close-sale').addEventListener('click', function(){ markSaleClosed(currentConversation); });
+if($('lm-close-sale')) $('lm-close-sale').addEventListener('click', function(){ markSaleClosed(modalLeadPhone); });
+
 if($('folio-stage-select')) $('folio-stage-select').addEventListener('change', function(){
   if(!currentConversation) return;
   moveKanbanCard(currentConversation, this.value || null);

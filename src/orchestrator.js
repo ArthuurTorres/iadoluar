@@ -2004,7 +2004,7 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   const history = getHistory(phoneNumber);
   const llmCurrentState = getState(phoneNumber);
   const todayIso = toISO(new Date());
-  const { journey, content: stageContext } = buildStageDirective({
+  const { journey, objection, content: stageContext } = buildStageDirective({
     state: llmCurrentState,
     history,
     pushName,
@@ -2012,6 +2012,7 @@ async function processMessage(phoneNumber, incomingText, pushName) {
     todayIso,
     saidOnlyAdults,
     formatBRL,
+    lastUserMessage: cleanText,
   });
 
   const messages = [
@@ -2023,7 +2024,7 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   ];
 
   const toolState = { sendLocationPin: false, quoteGenerated: false, availabilityChecked: false, available: false, handoffTriggered: false };
-  logInfo('[orchestrator] Calling LLM API', { phoneNumber, messageCount: messages.length, journeyStage: journey.stage });
+  logInfo('[orchestrator] Calling LLM API', { phoneNumber, messageCount: messages.length, journeyStage: journey.stage, objection: objection ? objection.type : null });
   const llmReply = await callLLMWithTools(messages, { phoneNumber, pushName, toolState });
   logInfo('[orchestrator] LLM API returned', { phoneNumber, responseLength: llmReply?.length ?? 0, isFallback: !llmReply, toolState });
   const reply = llmReply || FALLBACK_MESSAGE;

@@ -131,9 +131,63 @@ function computeJourneyStage(state = {}, history = []) {
 }
 
 /**
- * Monta o bloco de contexto em tempo real + diretiva da etapa para injetar na LLM.
+ * Detecta objeções comerciais comuns, dúvidas fora do roteiro ou respostas vagas/fuga
+ * para orientar a LLM a contornar com empatia e puxar suavemente de volta à etapa atual da jornada.
  */
-function buildStageDirective({ state, history, pushName, phoneNumber, todayIso, saidOnlyAdults, formatBRL }) {
+function detectObjectionOrOfftrack(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const norm = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+  if (/(?:t[aá]\s+caro|muito\s+caro|achei\s+caro|salgado|puxado|acima\s+do\s+or[cç]amento|tem\s+desconto|faz\s+(?:um\s+)?desconto|mais\s+barato|melhor\s+pre[cç]o|menor\s+valor|no\s+(?:booking|airbnb)|concorr[eê]ncia|desconto\s+no\s+pix)/.test(norm)) {
+    return {
+      type: 'preco_desconto',
+      guidance: 'OBJEÇÃO [PREÇO / DESCONTO]: Acolha com empatia sem ficar defensivo. Valorize o custo-benefício real (500m da Praia do Forte, ao lado do polo gastronômico, faz tudo a pé sem gastar com Uber/estacionamento). Não negocie nem invente desconto — informe que condições especiais são confirmadas pelo especialista — e retome suavemente a etapa atual da jornada (ou ofereça encaminhar ao especialista se já houver cotação).',
+    };
+  }
+
+  if (/(?:sem\s+cafe|nao\s+tem\s+cafe|nao\s+inclui\s+cafe|cafe\s+da\s+manha|desjejum)/.test(norm)) {
+    return {
+      type: 'cafe_da_manha',
+      guidance: 'OBJEÇÃO [CAFÉ DA MANHÃ]: Confirme com transparência que a hospedagem não inclui café da manhã, mas transforme em vantagem real: estamos ao lado do maior polo gastronômico do Bairro da Passagem, com padarias, cafés e restaurantes a poucos passos. Em seguida, retome suavemente a etapa atual com 1 pergunta.',
+    };
+  }
+
+  if (/(?:garagem|estacionamento|estacionar|onde\s+deixo\s+o\s+carro|vaga\s+pro\s+carro|seguro\s+deixar\s+o\s+carro)/.test(norm)) {
+    return {
+      type: 'estacionamento',
+      guidance: 'OBJEÇÃO [ESTACIONAMENTO]: Tranquilize com clareza: não temos garagem privativa, mas ficamos em frente a uma praça com diversas vagas onde todos os hóspedes estacionam, em um bairro histórico super tranquilo — e dá para fazer tudo a pé sem tirar o carro. Em seguida, retome suavemente a etapa atual com 1 pergunta.',
+    };
+  }
+
+  if (/(?:vou\s+(?:ver|falar|conversar|pensar|decidir|olhar)|depois\s+(?:eu\s+)?(?:vejo|te\s+chamo|falo|retorno)|so\s+(?:estou\s+|to\s+)?(?:pesquisando|olhando|vendo|cotando)|ainda\s+nao\s+decidi|sem\s+compromisso)/.test(norm)) {
+    return {
+      type: 'indecisao_fuga',
+      guidance: 'OBJEÇÃO [INDECISÃO / VOU PENSAR]: Zero pressão! Acolha com leveza ("Sem problema nenhum, fiquem super à vontade!"). Se ainda não recebeu cotação, ofereça ver a disponibilidade e o valor exato sem compromisso justamente para facilitar a decisão em família. Se já recebeu cotação, reforce que a disponibilidade varia conforme a temporada e deixe a porta aberta para quando quiserem confirmar.',
+    };
+  }
+
+  if (/(?:aceita\s+pet|cachorro|gato|animal\s+de\s+estima|cancelamento|reembolso|parcela|cartao|berco|early\s+check|late\s+check|horario\s+de\s+chegada)/.test(norm)) {
+    return {
+      type: 'politica_especial',
+      guidance: 'DÚVIDA [POLÍTICA ESPECIAL]: Não invente regras que não estão no FAQ. Informe com simpatia que nosso especialista confirma essa condição certinho para você e, na mesma mensagem, retome a etapa atual da jornada com 1 pergunta.',
+    };
+  }
+
+  if (/^(?:k{2,}|h(?:a|e){2,}|rs{2,}|\?+|!+|\.+|hm+|sei\s+la|tanto\s+faz|qualquer\s+coisa|nao\s+sei|oi\?*|ola\?*)$/i.test(norm)) {
+    return {
+      type: 'resposta_vaga_offtrack',
+      guidance: 'RESPOSTA VAGA / FORA DO ROTEIRO: Responda com leveza e naturalidade (sem soar robótico nem repetir literalmente a frase anterior) e conduza gentilmente de volta para o próximo passo exato da jornada com 1 pergunta clara e fácil de responder.',
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Monta o bloco de contexto em tempo real + diretiva da etapa + contorno de objeção para injetar na LLM.
+ */
+function buildStageDirective({ state, history, pushName, phoneNumber, todayIso, saidOnlyAdults, formatBRL, lastUserMessage }) {
   const s = state || {};
   const journey = computeJourneyStage(s, history);
   const parts = [];
@@ -151,18 +205,26 @@ function buildStageDirective({ state, history, pushName, phoneNumber, todayIso, 
     parts.push(`Última cotação: ${formatted} (apresentada: ${s.quotePresented ? 'sim' : 'não'})`);
   }
 
+  const latestUserText = lastUserMessage || ([...(history || [])].reverse().find(m => m.role === 'user')?.content || '');
+  const objection = detectObjectionOrOfftrack(latestUserText);
+
   const lines = [
     `[Contexto em tempo real | Hoje: ${todayIso} | Cliente: ${pushName || 'desconhecido'} | Tel: ${phoneNumber}]`,
     parts.join(' | '),
     journey.directive,
+    'JORNADA OBRIGATÓRIA (ordem rigorosa): 1) Região e localização apresentadas -> 2) Datas e grupo coletados -> 3) Disponibilidade checada na HospedInn -> 4) Cotação calculada e apresentada -> 5) Encaminhado para equipe humana. Nunca pule etapas; sempre responda à objeção/dúvida do cliente e puxe de volta para a etapa atual com 1 única pergunta.',
     'FERRAMENTAS: use `check_availability` para vagas reais, `calculate_quote` para valores exatos (NUNCA invente preço), `send_location_pin` para endereço/pin oficial e `handoff_to_human` ao fechar ou quando o cliente pedir atendente.',
   ];
+
+  if (objection) {
+    lines.push(`[CONTORNO ATIVO] ${objection.guidance}`);
+  }
 
   if (saidOnlyAdults) {
     lines.push('[REGRA OBRIGATÓRIA] O cliente já afirmou que são APENAS ADULTOS. É PROIBIDO perguntar sobre crianças ou idades.');
   }
 
-  return { journey, content: lines.join('\n') };
+  return { journey, objection, content: lines.join('\n') };
 }
 
 module.exports = {
@@ -170,5 +232,6 @@ module.exports = {
   getMaxRecommendedCapacity,
   recommendRooms,
   computeJourneyStage,
+  detectObjectionOrOfftrack,
   buildStageDirective,
 };

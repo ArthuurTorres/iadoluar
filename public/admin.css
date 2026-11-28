@@ -1864,6 +1864,21 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 .k-col[data-stage="sem_contato"] .k-col-head { border-top-color: #7c6f64; background: #f7f4f0; }
 .k-col[data-stage="sem_contato"] { background: #f2eee9; border-color: rgba(124, 111, 100, 0.24); }
 .k-chip.followup { background: #fff4e5; color: #9a5b13; border: 1px solid rgba(154, 91, 19, 0.2); }
+.btn-sale {
+  background: linear-gradient(135deg, #1ea861 0%, #158049 100%);
+  color: #ffffff;
+  border: 1px solid rgba(167, 243, 208, 0.45);
+  box-shadow: 0 4px 14px rgba(21, 128, 73, 0.28);
+  font-weight: 700;
+}
+.btn-sale:hover {
+  background: linear-gradient(135deg, #22bc6d 0%, #179153 100%);
+  box-shadow: 0 6px 18px rgba(21, 128, 73, 0.36);
+  transform: translateY(-1px);
+}
+.btn-sale:active { transform: translateY(0); }
+.k-win-btn { color: #158049 !important; font-weight: 700 !important; }
+.k-win-btn:hover { text-decoration: underline; }
 
 .nav-badge.danger { background: var(--danger); color: #fff; }
 
