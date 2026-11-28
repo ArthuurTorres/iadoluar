@@ -312,7 +312,18 @@ function extractDates(text) {
     const dayOut = ptRange[2].padStart(2, '0');
     const month = MONTH_MAP[ptRange[3]];
     const year = ptRange[4] || String(currentYear);
-    if (month) return { checkIn: `${year}-${month}-${dayIn}`, checkOut: `${year}-${month}-${dayOut}` };
+    if (month) {
+      // Virada de ano: se mês de saída < mês de entrada e não há ano explícito, assume próximo ano
+      // Ex: "de 29 a 05 de janeiro" → checkIn=2026-01-29, checkOut=2027-01-05 (se currentYear=2026)
+      // Mas o caso mais comum é "de 29 de dezembro a 05 de janeiro" — dois meses diferentes.
+      // Este pattern só captura UM mês, então a virada entre meses diferentes entra no Pattern 1b ou 3.
+      // Aqui tratamos apenas o caso raro de "de 29 a 05 de janeiro" (mesmo mês, dia de saída < dia de entrada).
+      let outYear = year;
+      if (parseInt(dayOut, 10) < parseInt(dayIn, 10) && !ptRange[4]) {
+        outYear = String(parseInt(year, 10) + 1);
+      }
+      return { checkIn: `${year}-${month}-${dayIn}`, checkOut: `${outYear}-${month}-${dayOut}` };
+    }
   }
 
   // Pattern 1b: datas rotuladas por palavra — "entrada 05 de janeiro saída 10 de janeiro",
@@ -343,7 +354,12 @@ function extractDates(text) {
     const yearIn = slashRange[3] || String(currentYear);
     const dayOut = slashRange[4].padStart(2, '0');
     const monthOut = slashRange[5].padStart(2, '0');
-    const yearOut = slashRange[6] || yearIn;
+    let yearOut = slashRange[6] || yearIn;
+    // Virada de ano implícita: se mês de saída < mês de entrada e não há ano explícito na saída, assume próximo ano
+    // Ex: "29/12 a 05/01" → checkIn=2026-12-29, checkOut=2027-01-05
+    if (parseInt(monthOut, 10) < parseInt(monthIn, 10) && !slashRange[6]) {
+      yearOut = String(parseInt(yearIn, 10) + 1);
+    }
     return { checkIn: `${yearIn}-${monthIn}-${dayIn}`, checkOut: `${yearOut}-${monthOut}-${dayOut}` };
   }
 
@@ -679,7 +695,37 @@ function formatAvailabilityReply(result, checkIn, checkOut, totalGuests, selecte
     return reply;
   }
   if (result.available === false) {
-    return `Poxa, nesse período (${fmtDate(checkIn)} a ${fmtDate(checkOut)}) estamos com lotação máxima 😔\n\nMas não desanime! Posso verificar outras datas próximas para você. Qual seria sua segunda opção? 🗓️`;
+    // Sugere datas alternativas automaticamente: ±1 dia e ±1 semana
+    const alternatives = [];
+    const ci = new Date(checkIn + 'T12:00:00');
+    const co = new Date(checkOut + 'T12:00:00');
+    const durationMs = co.getTime() - ci.getTime();
+    const offsets = [1, -1, 7, -7];
+    for (const off of offsets) {
+      const altCi = new Date(ci);
+      altCi.setDate(altCi.getDate() + off);
+      const altCo = new Date(altCi.getTime() + durationMs);
+      const altCiStr = toISO(altCi);
+      const altCoStr = toISO(altCo);
+      try {
+        const altResult = checkAvailability(altCiStr, altCoStr, adults, childrenAges);
+        if (altResult && altResult.available) {
+          alternatives.push({ checkIn: altCiStr, checkOut: altCoStr });
+          if (alternatives.length >= 2) break;
+        }
+      } catch (_) { /* ignora falha na busca de alternativa */ }
+    }
+    let reply = `Poxa, nesse período (${fmtDate(checkIn)} a ${fmtDate(checkOut)}) estamos com lotação máxima 😔`;
+    if (alternatives.length > 0) {
+      reply += '\n\nMas tenho boas notícias! Encontrei disponibilidade nestas datas próximas:';
+      for (const alt of alternatives) {
+        reply += `\n🗓️ ${fmtDate(alt.checkIn)} a ${fmtDate(alt.checkOut)}`;
+      }
+      reply += '\n\nAlguma dessas opções funciona para você? 😊';
+    } else {
+      reply += '\n\nMas não desanime! Posso verificar outras datas para você. Qual seria sua segunda opção? 🗓️';
+    }
+    return reply;
   }
   return 'Ops, tive um probleminha para consultar a disponibilidade agora 😅 Mas não se preocupe! Um colega nosso pode verificar rapidinho. Pode me dizer suas datas preferidas?';
 }

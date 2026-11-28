@@ -1,7 +1,7 @@
 {
   "id": "latest",
   "workspacePath": "C:\\Users\\Arthur\\iadoluar",
-  "savedAt": 1792679957503,
+  "savedAt": 1795055841232,
   "panes": [
     {
       "id": "pane-844",
@@ -160,7 +160,8 @@
         "──────────────────────────────────────────────────────────────────────────────────────",
         "  Fable 5.1 · max",
         "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
-      ]
+      ],
+      "missingSince": 1795055166376
     },
     {
       "id": "pane-862",
@@ -306,7 +307,8 @@
         "──────────────────────────────────────────────────────────────────────────────────────",
         "  Opus 5.5 · max",
         "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
-      ]
+      ],
+      "missingSince": 1795055166376
     }
   ]
 }
