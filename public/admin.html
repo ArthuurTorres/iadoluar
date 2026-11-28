@@ -1275,16 +1275,20 @@
 <div id="lead-modal-overlay" class="overlay" role="dialog" aria-modal="true" aria-label="Detalhes do lead">
   <div class="lead-modal">
     <div class="lm-head">
-      <div class="conv-av" id="lm-avatar" style="background:var(--rail-bg);color:var(--rail-ink)">?</div>
-      <div>
+      <div class="conv-av has-wa-av" id="lm-avatar">?</div>
+      <div class="lm-head-ident">
         <div class="chat-h-name" id="lm-name">—</div>
         <div class="chat-h-sub" id="lm-phone">—</div>
       </div>
       <span id="lm-status" class="pill pill-ok">IA atendendo</span>
       <div class="lm-head-actions">
-        <button class="btn btn-ghost btn-sm" id="lm-open-full">Abrir em Atendimentos →</button>
-        <button class="btn btn-danger btn-sm" id="lm-delete"><svg class="ico ico-sm"><use href="#i-trash"/></svg> Apagar</button>
-        <button class="lm-close" id="lm-close" title="Fechar (ESC)" aria-label="Fechar">✕</button>
+        <div class="mode-switch lm-mode-switch" role="group" aria-label="Modo de atendimento">
+          <button type="button" class="lm-mode-btn active" data-lm-mode="ia" id="lm-mode-ia">IA</button>
+          <button type="button" class="lm-mode-btn" data-lm-mode="humano" id="lm-mode-hum">Humano</button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="lm-open-full" title="Abrir conversa completa no Inbox">Atendimentos →</button>
+        <button type="button" class="btn btn-ghost btn-sm lm-del-icon" id="lm-delete" title="Apagar lead e memória" aria-label="Apagar lead"><svg class="ico ico-sm"><use href="#i-trash"/></svg></button>
+        <button type="button" class="lm-close" id="lm-close" title="Fechar (ESC)" aria-label="Fechar">✕</button>
       </div>
     </div>
     <div class="lm-body">
@@ -1292,54 +1296,73 @@
         <div id="lm-msgs" class="lm-msgs"><div class="empty-note">Carregando conversa...</div></div>
         <div class="lm-composer">
           <input type="text" id="lm-reply" class="input" placeholder="Responder diretamente pelo WhatsApp...">
-          <button class="btn btn-brand btn-icon" id="lm-send" title="Enviar"><svg class="ico ico-sm"><use href="#i-send"/></svg></button>
+          <button type="button" class="btn btn-brand btn-icon" id="lm-send" title="Enviar"><svg class="ico ico-sm"><use href="#i-send"/></svg></button>
         </div>
       </div>
       <aside class="lm-aside">
-        <div class="folio-card">
-          <div class="folio-top">
-            <div class="folio-kicker">Cartão de Reserva</div>
-            <div class="folio-suite" id="lm-room-hero">Sem suíte definida</div>
-            <div class="folio-price" id="lm-quote-box" style="display:none">
-              <span class="folio-price-val" id="lm-quote-val">—</span>
-              <span class="folio-price-sub" id="lm-quote-sub"></span>
+        <div class="folio-card folio-card-light">
+          <div class="folio-light-head">
+            <div class="folio-top-row" style="margin-bottom:10px">
+              <span class="folio-light-kicker">Resumo da Reserva</span>
+              <span class="folio-stage-pill folio-stage-clean" id="lm-funnel-pill" data-stage="novo">Novo Lead</span>
+            </div>
+            <div class="folio-hero-clean">
+              <img id="lm-suite-thumb" class="folio-suite-thumb" alt="" style="display:none">
+              <div class="folio-hero-main">
+                <div class="folio-suite folio-suite-light" id="lm-room-hero">Sem suíte definida</div>
+                <div class="folio-price-inline" id="lm-quote-box" style="display:none">
+                  <span class="folio-price-val" id="lm-quote-val">—</span>
+                  <span class="folio-price-sub" id="lm-quote-sub"></span>
+                </div>
+              </div>
+            </div>
+            <div class="folio-chips-row">
+              <span class="folio-meta-chip"><svg class="ico ico-sm" style="width:12px;height:12px"><use href="#i-calendar"/></svg> <span id="lm-dates">—</span></span>
+              <span class="folio-meta-chip"><svg class="ico ico-sm" style="width:12px;height:12px"><use href="#i-user"/></svg> <span id="lm-guests">—</span></span>
             </div>
           </div>
-          <div class="folio-body">
-            <ul class="kv-list" style="margin-top:0">
-              <li class="kv-row"><span class="kv-k">Datas</span><span class="kv-v" id="lm-dates">—</span></li>
-              <li class="kv-row"><span class="kv-k">Hóspedes</span><span class="kv-v" id="lm-guests">—</span></li>
-              <li class="kv-row"><span class="kv-k">Suíte</span><span class="kv-v" id="lm-room">—</span></li>
-              <li class="kv-row"><span class="kv-k">Estágio</span><span class="kv-v" id="lm-stage-txt">—</span></li>
-            </ul>
-          </div>
-          <div class="folio-actions">
+
+          <span id="lm-room" style="display:none">—</span>
+          <span id="lm-stage-txt" style="display:none">—</span>
+
+          <div class="folio-actions folio-actions-light">
             <div class="field" style="margin-bottom:10px">
-              <label for="lm-stage-select">Etapa no Funil (pausa/reativa IA)</label>
-              <select id="lm-stage-select" class="select" style="height:34px;font-size:12.5px">
-                <option value="">Automático · IA ativa</option>
-                <option value="novo">Novo Lead · IA ativa</option>
-                <option value="qualificacao">Em Qualificação · IA ativa</option>
-                <option value="cotacao">Cotação Enviada · IA ativa</option>
-                <option value="fechamento">Fechamento (Equipe) · Pausa IA</option>
-                <option value="revisao_ia">Revisão IA (Alerta) · Pausa IA</option>
-                <option value="sem_contato">Sem Contato (Follow-up) · IA ativa</option>
-                <option value="confirmada">Reserva Confirmada · Pausa IA</option>
-                <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
+              <label for="lm-stage-select" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3);margin-bottom:5px;display:block">Etapa no Funil</label>
+              <select id="lm-stage-select" class="select lm-stage-select">
+                <option value="">↺ Automático · IA ativa</option>
+                <option value="novo">● Novo Lead · IA ativa</option>
+                <option value="qualificacao">● Em Qualificação · IA ativa</option>
+                <option value="cotacao">● Cotação Enviada · IA ativa</option>
+                <option value="sem_contato">● Sem Contato · Follow-up</option>
+                <option value="fechamento">● Fechamento (Equipe) · Pausa IA</option>
+                <option value="confirmada">● Reserva Confirmada · Fechada</option>
+                <option value="revisao_ia">● Revisão IA (Alerta) · Pausa IA</option>
+                <option value="perdida">● Perdida / Sem Vaga · Encerrada</option>
               </select>
             </div>
-            <div class="field" style="margin-bottom:10px">
-              <label>Tags do Lead</label>
-              <div id="lm-tags-box" class="lead-tags-wrap"></div>
+            <div class="folio-act-row">
+              <button type="button" class="btn btn-sale btn-sm" id="lm-close-sale" style="flex:1"><svg class="ico ico-sm"><use href="#i-check"/></svg> Confirmar Venda</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="lm-copy" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar</button>
             </div>
-            <button class="btn btn-sale btn-sm" id="lm-close-sale" style="width:100%;margin-bottom:8px"><svg class="ico ico-sm"><use href="#i-check"/></svg> Venda Fechada (Confirmar Reserva)</button>
-            <button class="btn btn-dark btn-sm" id="lm-copy" style="width:100%"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar resumo</button>
           </div>
         </div>
-        <div class="card" style="padding:14px 16px">
-          <div class="card-title-row"><h2>Anotações da equipe</h2></div>
-          <textarea id="lm-notes" class="folio-notes" placeholder="Ex.: Sinal 50% pago via Pix..." style="margin-top:8px"></textarea>
-          <button class="btn btn-ghost btn-sm" id="lm-save-notes" style="width:100%;margin-top:8px"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar anotação</button>
+
+        <!-- Tags do Lead -->
+        <div class="folio-tags-card" style="margin-bottom:0">
+          <div class="folio-notes-head">
+            <span>Tags do Lead</span>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="window.AdminTags && window.AdminTags.openManagerModal()" style="height:24px;padding:0 8px;font-size:11px">⚙ Gerenciar</button>
+          </div>
+          <div id="lm-tags-box" class="lead-tags-wrap"></div>
+        </div>
+
+        <!-- Anotações da Equipe -->
+        <div class="folio-notes-card">
+          <div class="folio-notes-head">
+            <span>Anotações</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="lm-save-notes" style="height:26px;padding:0 9px;font-size:11.5px"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar</button>
+          </div>
+          <textarea id="lm-notes" class="folio-notes" rows="3" placeholder="Ex.: Sinal 50% pago via Pix, pediu berço extra..."></textarea>
         </div>
       </aside>
     </div>
@@ -3411,17 +3434,48 @@ function renderModalFolio(state, humanTakeover){
   $('lm-stage-txt').textContent=stage;
   $('lm-stage-select').value=(state&&state.kanbanStage)?state.kanbanStage:'';
   $('lm-notes').value=(state&&state.notes)?state.notes:'';
+  var fSt = computeLeadFunnelStage(state, humanTakeover);
+  var lmPill = $('lm-funnel-pill');
+  if(lmPill){
+    var colInfo = (KANBAN_COLS.find(function(c){ return c.id === fSt.id; }) || { label: 'Novo Lead' });
+    lmPill.textContent = colInfo.label;
+    lmPill.dataset.stage = fSt.id;
+  }
+  var thumb = $('lm-suite-thumb');
+  if(thumb){
+    var rawRoom = room !== '—' ? room.replace(/^Suíte\s+/i, '').trim() : '';
+    var slug = rawRoom.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'');
+    if(slug){
+      thumb.src = '/catalog-image/' + encodeURIComponent(slug + '.jpg');
+      thumb.style.display = '';
+      thumb.onerror = function(){ thumb.style.display = 'none'; };
+    } else {
+      thumb.style.display = 'none';
+    }
+  }
+}
+
+function syncLmModeBtns(isHuman){
+  document.querySelectorAll('.lm-mode-btn').forEach(function(b){
+    b.classList.toggle('active', b.dataset.lmMode === (isHuman ? 'humano' : 'ia'));
+  });
+  $('lm-status').textContent = isHuman ? '👤 Atendimento humano' : 'IA atendendo';
+  $('lm-status').className = 'pill ' + (isHuman ? 'pill-warn' : 'pill-ok');
 }
 
 function openLeadModal(phone, humanTakeover){
   modalLeadPhone = phone;
   modalLeadHuman = !!humanTakeover;
-  $('lm-avatar').textContent = initials(phone);
-  $('lm-name').textContent = prettyPhone(phone);
-  $('lm-phone').textContent = phone;
-  $('lm-status').textContent = modalLeadHuman ? '👤 Atendimento humano' : 'IA atendendo';
-  $('lm-status').className = 'pill ' + (modalLeadHuman ? 'pill-warn' : 'pill-ok');
+  var kbMatch = (kanbanData && kanbanData.items || []).find(function(x){ return x.phone_number === phone; })
+    || (convState && convState.items || []).find(function(x){ return x.phone_number === phone; });
+  var pushName = (kbMatch && kbMatch.push_name) || '';
+  $('lm-avatar').classList.add('has-wa-av');
+  $('lm-avatar').innerHTML = waAvatarInner(phone);
+  $('lm-name').textContent = pushName || prettyPhone(phone);
+  $('lm-phone').textContent = pushName ? prettyPhone(phone) : phone;
+  syncLmModeBtns(modalLeadHuman);
   $('lm-reply').value = '';
+  $('lm-reply').placeholder = 'Responder para ' + (pushName || prettyPhone(phone)) + '...';
   $('lm-msgs').innerHTML = '<div class="empty-note">Carregando conversa...</div>';
   $('lead-modal-overlay').classList.add('active');
 
@@ -3436,7 +3490,7 @@ function openLeadModal(phone, humanTakeover){
       var day = (when && !isNaN(when.getTime())) ? dayLabel(m.timestamp) : null;
       if(day && day !== lastDay){ lastDay = day; var sep = document.createElement('div'); sep.className = 'msg-day'; sep.textContent = day; box.appendChild(sep); }
       var div = document.createElement('div'); div.className = 'msg ' + (m.role === 'user' ? 'user' : 'assistant');
-      var sp = document.createElement('span'); sp.textContent = m.content; div.appendChild(sp);
+      appendChatContent(div, m.content);
       var tm = document.createElement('div'); tm.className = 'msg-time';
       tm.textContent = (when && !isNaN(when.getTime())) ? when.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : '';
       div.appendChild(tm); box.appendChild(div);
@@ -3451,6 +3505,44 @@ function closeLeadModal(){
 }
 $('lm-close').addEventListener('click', closeLeadModal);
 $('lead-modal-overlay').addEventListener('click', function(e){ if(e.target === this) closeLeadModal(); });
+document.addEventListener('keydown', function(e){
+  if(e.key === 'Escape' && $('lead-modal-overlay') && $('lead-modal-overlay').classList.contains('active')) closeLeadModal();
+});
+document.querySelectorAll('.lm-mode-btn').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    if(!modalLeadPhone) return;
+    var p = modalLeadPhone;
+    if(this.dataset.lmMode === 'humano'){
+      if(modalLeadHuman) return;
+      api('/admin/handoffs', {method:'POST', body:{phoneNumber:p, action:'handoff'}}).then(function(d){
+        if(d && d.ok){
+          modalLeadHuman = true;
+          syncLmModeBtns(true);
+          showToast('Você assumiu este atendimento', 'ok');
+          loadKanban(); loadConversations();
+        }
+      });
+    } else if(modalLeadHuman){
+      confirmModal({
+        title: 'Devolver conversa para a IA?',
+        html: 'A IA voltará a responder automaticamente as próximas mensagens de <strong>' + esc($('lm-name').textContent) + '</strong>.',
+        confirmText: 'Sim, ativar IA',
+        tone: 'ok',
+        icon: '#i-bot'
+      }).then(function(ok){
+        if(!ok) return;
+        api('/admin/handoffs', {method:'POST', body:{phoneNumber:p, action:'resume'}}).then(function(d){
+          if(d && d.ok){
+            modalLeadHuman = false;
+            syncLmModeBtns(false);
+            showToast('Conversa devolvida para a IA', 'ok');
+            loadKanban(); loadConversations();
+          }
+        });
+      });
+    }
+  });
+});
 $('lm-open-full').addEventListener('click', function(){
   if(!modalLeadPhone) return;
   var p = modalLeadPhone, h = modalLeadHuman;
@@ -3470,8 +3562,13 @@ $('lm-stage-select').addEventListener('change', function(){
   api('/admin/conversations/' + encodeURIComponent(modalLeadPhone) + '/stage', {method:'POST', body:{stage:st}}).then(function(r){
     if(r && r.ok){
       modalLeadHuman = !!r.aiPaused;
-      $('lm-status').textContent = modalLeadHuman ? '👤 Atendimento humano' : 'IA atendendo';
-      $('lm-status').className = 'pill ' + (modalLeadHuman ? 'pill-warn' : 'pill-ok');
+      syncLmModeBtns(modalLeadHuman);
+      var lmPill = $('lm-funnel-pill');
+      if(lmPill && st){
+        var colInfo = (KANBAN_COLS.find(function(c){ return c.id === st; }) || { label: st });
+        lmPill.textContent = colInfo.label;
+        lmPill.dataset.stage = st;
+      }
       showToast(r.aiPaused ? 'Etapa atualizada · IA pausada' : 'Etapa atualizada · IA ativa', 'ok');
       loadKanban(); loadConversations();
     }
