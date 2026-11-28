@@ -1071,6 +1071,90 @@ app.post('/admin/conversations/:phone/notes', (req, res) => {
   }
 });
 
+// Admin: atualizar/editar dados da reserva e valor da cotação (gerada por IA ou Humano)
+app.post('/admin/conversations/:phone/reservation', (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) {
+    return res.status(400).json({ error: 'phone inválido' });
+  }
+  try {
+    const body = req.body || {};
+    const cur = getState(phone) || {};
+    const checkIn = body.checkIn !== undefined ? (String(body.checkIn || '').trim() || null) : cur.checkIn;
+    const checkOut = body.checkOut !== undefined ? (String(body.checkOut || '').trim() || null) : cur.checkOut;
+    const adults = body.adults !== undefined && body.adults !== '' && body.adults !== null
+      ? Math.max(0, parseInt(body.adults, 10) || 0)
+      : cur.adults;
+    let childrenAges = cur.childrenAges || [];
+    if (Array.isArray(body.childrenAges)) {
+      childrenAges = body.childrenAges.map((n) => parseInt(n, 10)).filter((n) => Number.isFinite(n) && n >= 0 && n <= 17);
+    } else if (typeof body.childrenAges === 'string') {
+      childrenAges = body.childrenAges.split(/[,\s;]+/).map((n) => parseInt(n, 10)).filter((n) => Number.isFinite(n) && n >= 0 && n <= 17);
+    }
+    const children = body.children !== undefined && body.children !== '' && body.children !== null
+      ? Math.max(childrenAges.length, parseInt(body.children, 10) || 0)
+      : childrenAges.length;
+    const rawRoom = body.room !== undefined ? String(body.room || '').replace(/^Suíte\s+/i, '').trim() : (cur.selectedRoom || '');
+    const selectedRoom = rawRoom || null;
+
+    let nights = body.nights != null && Number.isFinite(Number(body.nights)) ? Number(body.nights) : null;
+    if (!nights && checkIn && checkOut) {
+      const d1 = new Date(`${checkIn}T12:00:00`);
+      const d2 = new Date(`${checkOut}T12:00:00`);
+      if (!isNaN(d1) && !isNaN(d2) && d2 > d1) {
+        nights = Math.round((d2 - d1) / 86400000);
+      }
+    }
+
+    const patch = {
+      checkIn,
+      checkOut,
+      adults,
+      children,
+      childrenAges,
+      selectedRoom,
+    };
+
+    const rawTotal = body.total;
+    if (rawTotal !== undefined && rawTotal !== '' && rawTotal !== null) {
+      const numTotal = Number(rawTotal);
+      if (!Number.isFinite(numTotal) || numTotal < 0) {
+        return res.status(400).json({ error: 'Valor total inválido.' });
+      }
+      const prevQuote = cur.lastQuote && (cur.lastQuote.result || cur.lastQuote);
+      const source = body.source || (cur.lastQuote && cur.lastQuote.source) || 'humano';
+      patch.lastQuote = {
+        source,
+        createdAt: new Date().toISOString(),
+        params: {
+          checkIn,
+          checkOut,
+          adults,
+          childrenAges,
+          room: selectedRoom,
+        },
+        result: {
+          ok: true,
+          total: Math.round(numTotal * 100) / 100,
+          nights: nights || (prevQuote && prevQuote.nights) || 1,
+          room: selectedRoom,
+        },
+      };
+    }
+
+    updateState(phone, patch);
+    if (body.markPresented) {
+      markQuotePresented(phone);
+    }
+    const updatedState = getState(phone);
+    broadcastAdminEvent('conversation_update', { phone, source: 'reservation_edit' });
+    res.json({ ok: true, phone, state: updatedState });
+  } catch (err) {
+    logError('[admin] Falha ao atualizar reserva', err.message);
+    res.status(500).json({ error: 'Falha ao salvar dados da reserva.' });
+  }
+});
+
 // ── Admin: Sistema de Tags (CRUD + Associação em Conversas/Leads) ──
 app.get('/admin/tags', (_req, res) => {
   try {

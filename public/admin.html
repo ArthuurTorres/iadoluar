@@ -584,7 +584,10 @@
               <div class="folio-light-head">
                 <div class="folio-top-row" style="margin-bottom:10px">
                   <span class="folio-light-kicker">Resumo da Reserva</span>
-                  <span class="folio-stage-pill folio-stage-clean" id="res-funnel-pill" data-stage="novo">Novo Lead</span>
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <button type="button" class="btn btn-ghost btn-sm" id="btn-edit-res-folio" title="Editar suíte, datas, hóspedes ou valor da reserva" style="height:22px;padding:0 7px;font-size:11px"><svg class="ico ico-sm" style="width:11px;height:11px"><use href="#i-pen"/></svg> Editar</button>
+                    <span class="folio-stage-pill folio-stage-clean" id="res-funnel-pill" data-stage="novo">Novo Lead</span>
+                  </div>
                 </div>
                 <div class="folio-hero-clean">
                   <img id="res-suite-thumb" class="folio-suite-thumb" alt="" style="display:none">
@@ -1305,7 +1308,10 @@
           <div class="folio-light-head">
             <div class="folio-top-row" style="margin-bottom:10px">
               <span class="folio-light-kicker">Resumo da Reserva</span>
-              <span class="folio-stage-pill folio-stage-clean" id="lm-funnel-pill" data-stage="novo">Novo Lead</span>
+              <div style="display:flex;align-items:center;gap:6px">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-edit-res-modal" title="Editar suíte, datas, hóspedes ou valor da reserva" style="height:22px;padding:0 7px;font-size:11px"><svg class="ico ico-sm" style="width:11px;height:11px"><use href="#i-pen"/></svg> Editar</button>
+                <span class="folio-stage-pill folio-stage-clean" id="lm-funnel-pill" data-stage="novo">Novo Lead</span>
+              </div>
             </div>
             <div class="folio-hero-clean">
               <img id="lm-suite-thumb" class="folio-suite-thumb" alt="" style="display:none">
@@ -1438,6 +1444,69 @@
       <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-ai-credits">Cancelar</button>
       <button type="button" class="btn btn-brand btn-sm" id="btn-save-ai-credits"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar saldo</button>
     </div>
+  </div>
+</div>
+
+<!-- MODAL EDITAR RESERVA & VALORES (IA OU HUMANO) -->
+<div id="edit-res-modal" class="overlay" role="dialog" aria-modal="true" aria-label="Editar Reserva e Valores">
+  <div class="modal" style="max-width:460px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px">
+      <div>
+        <h2 style="font-size:18px;margin:0">Editar Reserva &amp; Valores</h2>
+        <p style="font-size:12px;color:var(--ink-3);margin:2px 0 0">Ajuste suíte, datas ou valor negociado — o Resumo, Kanban e Pix 50% atualizam na hora.</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="er-close">✕</button>
+    </div>
+    <form id="er-form" style="display:flex;flex-direction:column;gap:11px">
+      <div class="field">
+        <label for="er-room">Suíte</label>
+        <input type="text" id="er-room" class="input" list="er-room-list" placeholder="Ex.: Conchas, Forte, Peró, Dunas...">
+        <datalist id="er-room-list">
+          <option value="Conchas"></option>
+          <option value="Forte"></option>
+          <option value="Peró"></option>
+          <option value="Dunas"></option>
+          <option value="Brava"></option>
+          <option value="Foguete"></option>
+          <option value="Siqueira"></option>
+          <option value="Japonês"></option>
+        </datalist>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field">
+          <label for="er-in">Check-in</label>
+          <input type="date" id="er-in" class="input">
+        </div>
+        <div class="field">
+          <label for="er-out">Check-out</label>
+          <input type="date" id="er-out" class="input">
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:110px 1fr;gap:10px">
+        <div class="field">
+          <label for="er-adults">Adultos</label>
+          <input type="number" id="er-adults" class="input" min="1" max="12" value="2">
+        </div>
+        <div class="field">
+          <label for="er-children">Crianças (idades)</label>
+          <input type="text" id="er-children" class="input" placeholder="Ex.: 4, 9 (ou deixe vazio)">
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end">
+        <div class="field">
+          <label for="er-total">Valor Total da Reserva (R$)</label>
+          <input type="number" id="er-total" class="input mono" step="0.01" min="0" placeholder="Ex.: 1200.00">
+        </div>
+        <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;height:38px;display:flex;align-items:center;justify-content:space-between">
+          <span style="font-size:11px;color:var(--ink-3);font-weight:600">Pix 50%</span>
+          <strong id="er-pix-preview" class="mono" style="font-size:13px;color:var(--ok,#15803d)">—</strong>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+        <button type="button" class="btn btn-ghost btn-sm" id="er-cancel">Cancelar</button>
+        <button type="submit" class="btn btn-brand btn-sm" id="er-save">Salvar alterações</button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -3907,6 +3976,7 @@ window.__adminBridge = {
   loadKanban: loadKanban,
   renderConvList: renderConvList,
   renderKanbanBoard: renderKanbanBoard,
+  renderFolio: function(st){ renderFolio(st, currentHumanTakeover); },
   getCurrentConversation: function(){ return currentConversation; },
   getCurrentConversationState: function(){ return currentConversationState; },
   insertIntoReply: function(txt){
@@ -4046,6 +4116,91 @@ function openEditableWaModal(opts){
   });
   setTimeout(function(){ ta.focus(); }, 40);
 }
+
+var editResTargetPhone = '';
+function openEditReservationModal(phone, stateObj){
+  if(!phone){ showToast('Selecione um atendimento primeiro', 'error'); return; }
+  editResTargetPhone = phone;
+  var st = stateObj || {};
+  var q = st.lastQuote && (st.lastQuote.result || st.lastQuote);
+  var qParams = st.lastQuote && st.lastQuote.params ? st.lastQuote.params : {};
+  var room = st.selectedRoom || (q && q.room) || qParams.room || '';
+  $('er-room').value = String(room).replace(/^Suíte\s+/i, '').trim();
+  $('er-in').value = st.checkIn || qParams.checkIn || '';
+  $('er-out').value = st.checkOut || qParams.checkOut || '';
+  $('er-adults').value = st.adults != null ? st.adults : (qParams.adults != null ? qParams.adults : 2);
+  var ages = Array.isArray(st.childrenAges) ? st.childrenAges : (Array.isArray(qParams.childrenAges) ? qParams.childrenAges : []);
+  $('er-children').value = ages.length ? ages.join(', ') : '';
+  var total = q && q.total != null ? Number(q.total) : '';
+  $('er-total').value = total !== '' ? Number(total).toFixed(2) : '';
+  updateEditResPixPreview();
+  $('edit-res-modal').classList.add('active');
+}
+function updateEditResPixPreview(){
+  var v = parseFloat($('er-total').value);
+  var pct = Number((window.__pricingConfig && window.__pricingConfig.policies && window.__pricingConfig.policies.depositPercent) || 50);
+  $('er-pix-preview').textContent = (!isNaN(v) && v > 0) ? fmtBRL(v * pct / 100) : '—';
+}
+(function bindEditResModal(){
+  var ov = $('edit-res-modal');
+  if(!ov) return;
+  function close(){ ov.classList.remove('active'); }
+  $('er-close').addEventListener('click', close);
+  $('er-cancel').addEventListener('click', close);
+  ov.addEventListener('click', function(e){ if(e.target === ov) close(); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && ov.classList.contains('active')) close(); });
+  $('er-total').addEventListener('input', updateEditResPixPreview);
+  if($('btn-edit-res-folio')) $('btn-edit-res-folio').addEventListener('click', function(){
+    openEditReservationModal(currentConversation, currentConversationState);
+  });
+  if($('btn-edit-res-modal')) $('btn-edit-res-modal').addEventListener('click', function(){
+    if(!modalLeadPhone) return;
+    api('/admin/conversations/' + encodeURIComponent(modalLeadPhone)).then(function(d){
+      openEditReservationModal(modalLeadPhone, (d && d.state) || {});
+    });
+  });
+  $('er-form').addEventListener('submit', function(e){
+    e.preventDefault();
+    if(!editResTargetPhone) return;
+    var btn = $('er-save');
+    btn.disabled = true;
+    btn.textContent = 'Salvando...';
+    var totalVal = $('er-total').value.trim();
+    var payload = {
+      room: $('er-room').value.trim(),
+      checkIn: $('er-in').value.trim() || null,
+      checkOut: $('er-out').value.trim() || null,
+      adults: parseInt($('er-adults').value, 10) || 2,
+      childrenAges: $('er-children').value.trim(),
+      total: totalVal !== '' ? parseFloat(totalVal) : null,
+      source: 'humano'
+    };
+    api('/admin/conversations/' + encodeURIComponent(editResTargetPhone) + '/reservation', {
+      method: 'POST',
+      body: payload
+    }).then(function(r){
+      if(r && r.ok){
+        if(currentConversation === editResTargetPhone && r.state){
+          renderFolio(r.state, currentHumanTakeover);
+        }
+        if(modalLeadPhone === editResTargetPhone && r.state){
+          renderModalFolio(r.state, modalLeadHuman);
+        }
+        close();
+        showToast('Reserva atualizada! Resumo, Kanban e Pix 50% sincronizados.', 'ok');
+        loadConversations();
+        loadKanban();
+      } else {
+        showToast((r && r.error) || 'Falha ao atualizar reserva', 'error');
+      }
+    }).catch(function(){
+      showToast('Erro ao salvar reserva', 'error');
+    }).finally(function(){
+      btn.disabled = false;
+      btn.textContent = 'Salvar alterações';
+    });
+  });
+})();
 
 var pixModalState = { phone: '', brCode: '', amount: null, pct: 50, total: null, room: '', dates: '', holder: '', bank: '', key: '', keyType: '' };
 
@@ -4439,7 +4594,7 @@ setInterval(function(){
 })();
 </script>
 <script src="/calendar.js"></script>
-<script src="/resources.js"></script>
+<script src="/resources.js?v=20261128f"></script>
 <script src="/pricing.js"></script>
 <script src="/tags.js?v=20261128b"></script>
 </body>

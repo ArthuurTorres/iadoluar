@@ -380,6 +380,34 @@
     var activeSuite = all.find(function (x) { return x.name === inlineQuoteState.selectedName; }) || all[0];
     var msgText = buildInlineQuoteMessage(rec, activeSuite);
 
+    // Sincroniza imediatamente a cotação gerada/selecionada com o Resumo da Reserva e Kanban (igual à IA!)
+    var curPhone = bridge().getCurrentConversation ? bridge().getCurrentConversation() : '';
+    if (curPhone && activeSuite) {
+      var quoteTotal = activeSuite.quote && activeSuite.quote.ok ? activeSuite.quote.total : null;
+      var syncKey = [curPhone, rec.checkIn, rec.checkOut, rec.adults, (rec.childrenAges || []).join(','), activeSuite.name, quoteTotal].join('|');
+      if (inlineQuoteState.lastSyncedKey !== syncKey) {
+        inlineQuoteState.lastSyncedKey = syncKey;
+        bridge().api('/admin/conversations/' + encodeURIComponent(curPhone) + '/reservation', {
+          method: 'POST',
+          body: {
+            checkIn: rec.checkIn,
+            checkOut: rec.checkOut,
+            adults: rec.adults,
+            childrenAges: rec.childrenAges || [],
+            room: activeSuite.name,
+            total: quoteTotal,
+            nights: rec.nights,
+            source: 'humano',
+          },
+        }).then(function (r) {
+          if (r && r.ok && r.state) {
+            if (bridge().renderFolio) bridge().renderFolio(r.state);
+            if (bridge().loadKanban) bridge().loadKanban();
+          }
+        }).catch(function () {});
+      }
+    }
+
     var suitesHtml = all.map(function (s) {
       var isBest = rec.bestSuite && s.name === rec.bestSuite.name;
       var isSel = s.name === activeSuite.name;
