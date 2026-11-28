@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/admin.css?v=20261128e">
+<link rel="stylesheet" href="/admin.css?v=20261128g">
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js" defer></script>
 </head>
 <body>
@@ -1449,62 +1449,104 @@
 
 <!-- MODAL EDITAR RESERVA & VALORES (IA OU HUMANO) -->
 <div id="edit-res-modal" class="overlay" role="dialog" aria-modal="true" aria-label="Editar Reserva e Valores">
-  <div class="modal" style="max-width:460px">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px">
-      <div>
-        <h2 style="font-size:18px;margin:0">Editar Reserva &amp; Valores</h2>
-        <p style="font-size:12px;color:var(--ink-3);margin:2px 0 0">Ajuste suíte, datas ou valor negociado — o Resumo, Kanban e Pix 50% atualizam na hora.</p>
+  <div class="modal er-modal">
+    <div class="er-head">
+      <div class="er-head-l">
+        <span class="er-head-ico"><svg class="ico ico-sm"><use href="#i-pen"/></svg></span>
+        <div>
+          <h2 style="font-size:17px;margin:0">Editar Reserva &amp; Valores</h2>
+          <p class="er-sub" id="er-guest-sub">Resumo, Kanban e Pix 50% sincronizam automaticamente.</p>
+        </div>
       </div>
       <button type="button" class="btn btn-ghost btn-sm" id="er-close">✕</button>
     </div>
-    <form id="er-form" style="display:flex;flex-direction:column;gap:11px">
-      <div class="field">
-        <label for="er-room">Suíte</label>
-        <input type="text" id="er-room" class="input" list="er-room-list" placeholder="Ex.: Conchas, Forte, Peró, Dunas...">
-        <datalist id="er-room-list">
-          <option value="Conchas"></option>
-          <option value="Forte"></option>
-          <option value="Peró"></option>
-          <option value="Dunas"></option>
-          <option value="Brava"></option>
-          <option value="Foguete"></option>
-          <option value="Siqueira"></option>
-          <option value="Japonês"></option>
-        </datalist>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-        <div class="field">
-          <label for="er-in">Check-in</label>
-          <input type="date" id="er-in" class="input">
+
+    <form id="er-form" class="er-form">
+      <!-- 1. Suíte (pills clicáveis) -->
+      <div class="er-section">
+        <div class="er-sec-head">
+          <span class="er-sec-lbl">Suíte</span>
+          <input type="text" id="er-room" class="er-room-custom" placeholder="Ou digite outra..." autocomplete="off">
         </div>
-        <div class="field">
-          <label for="er-out">Check-out</label>
-          <input type="date" id="er-out" class="input">
+        <div class="er-suite-grid" id="er-suite-grid">
+          <button type="button" class="er-suite-pill" data-suite="Conchas">Conchas</button>
+          <button type="button" class="er-suite-pill" data-suite="Forte">Forte</button>
+          <button type="button" class="er-suite-pill" data-suite="Peró">Peró</button>
+          <button type="button" class="er-suite-pill" data-suite="Dunas">Dunas</button>
+          <button type="button" class="er-suite-pill" data-suite="Brava">Brava</button>
+          <button type="button" class="er-suite-pill" data-suite="Foguete">Foguete</button>
+          <button type="button" class="er-suite-pill" data-suite="Siqueira">Siqueira</button>
+          <button type="button" class="er-suite-pill" data-suite="Japonês">Japonês</button>
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:110px 1fr;gap:10px">
-        <div class="field">
-          <label for="er-adults">Adultos</label>
-          <input type="number" id="er-adults" class="input" min="1" max="12" value="2">
+
+      <!-- 2. Datas & Hóspedes -->
+      <div class="er-section">
+        <div class="er-sec-head">
+          <span class="er-sec-lbl">Período &amp; Hóspedes</span>
+          <span class="er-nights-badge" id="er-nights-badge">—</span>
         </div>
-        <div class="field">
-          <label for="er-children">Crianças (idades)</label>
-          <input type="text" id="er-children" class="input" placeholder="Ex.: 4, 9 (ou deixe vazio)">
+        <div class="er-grid-2">
+          <div class="field">
+            <label for="er-in">Check-in</label>
+            <input type="date" id="er-in" class="input">
+          </div>
+          <div class="field">
+            <label for="er-out">Check-out</label>
+            <input type="date" id="er-out" class="input">
+          </div>
+        </div>
+        <div class="er-grid-guests">
+          <div class="field">
+            <label for="er-adults">Adultos</label>
+            <input type="number" id="er-adults" class="input" min="1" max="12" value="2">
+          </div>
+          <div class="field">
+            <label for="er-children">Crianças (idades separadas por vírgula)</label>
+            <input type="text" id="er-children" class="input" placeholder="Ex.: 4, 9 (ou deixe vazio)">
+          </div>
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end">
-        <div class="field">
-          <label for="er-total">Valor Total da Reserva (R$)</label>
-          <input type="number" id="er-total" class="input mono" step="0.01" min="0" placeholder="Ex.: 1200.00">
+
+      <!-- 3. Bloco Financeiro + Descontos rápidos + Breakdown Pix 50% -->
+      <div class="er-money-card">
+        <div class="er-money-top">
+          <div class="field" style="flex:1;margin:0">
+            <label for="er-total">Valor Total Negociado (R$)</label>
+            <input type="number" id="er-total" class="input mono er-total-input" step="0.01" min="0" placeholder="0,00">
+          </div>
+          <div class="er-disc-group">
+            <span class="er-disc-lbl">Desconto rápido</span>
+            <div class="er-disc-btns">
+              <button type="button" class="er-disc-btn" data-disc="5">-5%</button>
+              <button type="button" class="er-disc-btn" data-disc="10">-10%</button>
+              <button type="button" class="er-disc-btn" data-disc="15">-15%</button>
+              <button type="button" class="er-disc-btn reset" id="er-disc-reset" title="Voltar ao valor original">↺</button>
+            </div>
+          </div>
         </div>
-        <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;height:38px;display:flex;align-items:center;justify-content:space-between">
-          <span style="font-size:11px;color:var(--ink-3);font-weight:600">Pix 50%</span>
-          <strong id="er-pix-preview" class="mono" style="font-size:13px;color:var(--ok,#15803d)">—</strong>
+        <div class="er-breakdown">
+          <div class="er-bk-item">
+            <span class="er-bk-k">Total</span>
+            <strong class="er-bk-v mono" id="er-bk-total">—</strong>
+          </div>
+          <div class="er-bk-item is-pix">
+            <span class="er-bk-k" id="er-pix-lbl">Sinal Pix (50%)</span>
+            <strong class="er-bk-v mono" id="er-pix-preview">—</strong>
+          </div>
+          <div class="er-bk-item">
+            <span class="er-bk-k">Saldo Check-in</span>
+            <strong class="er-bk-v mono" id="er-bk-rest">—</strong>
+          </div>
         </div>
       </div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+
+      <div class="er-foot">
         <button type="button" class="btn btn-ghost btn-sm" id="er-cancel">Cancelar</button>
-        <button type="submit" class="btn btn-brand btn-sm" id="er-save">Salvar alterações</button>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn btn-sale btn-sm" id="er-save-pix" title="Salvar e abrir o QR Code Pix com o novo valor">Salvar &amp; Pix 50%</button>
+          <button type="submit" class="btn btn-brand btn-sm" id="er-save">Salvar alterações</button>
+        </div>
       </div>
     </form>
   </div>
@@ -4118,29 +4160,125 @@ function openEditableWaModal(opts){
 }
 
 var editResTargetPhone = '';
+var editResOriginalTotal = null;
+
+function syncEditSuitePills(roomName){
+  var clean = String(roomName || '').replace(/^Suíte\s+/i, '').trim().toLowerCase();
+  document.querySelectorAll('#er-suite-grid .er-suite-pill').forEach(function(b){
+    b.classList.toggle('active', String(b.dataset.suite || '').toLowerCase() === clean);
+  });
+}
+
+function updateEditResNights(){
+  var ci = $('er-in').value, co = $('er-out').value;
+  var badge = $('er-nights-badge');
+  if(!badge) return;
+  if(ci && co){
+    var d1 = new Date(ci + 'T12:00:00'), d2 = new Date(co + 'T12:00:00');
+    if(!isNaN(d1) && !isNaN(d2) && d2 > d1){
+      var n = Math.round((d2 - d1) / 86400000);
+      badge.textContent = n + (n === 1 ? ' noite' : ' noites');
+      badge.className = 'er-nights-badge has-val';
+      return;
+    }
+  }
+  badge.textContent = 'Selecione as datas';
+  badge.className = 'er-nights-badge';
+}
+
+function updateEditResPixPreview(){
+  var v = parseFloat($('er-total').value);
+  var pct = Number((window.__pricingConfig && window.__pricingConfig.policies && window.__pricingConfig.policies.depositPercent) || 50);
+  if($('er-pix-lbl')) $('er-pix-lbl').textContent = 'Sinal Pix (' + pct + '%)';
+  if(!isNaN(v) && v > 0){
+    var dep = Math.round(v * pct) / 100;
+    var rest = Math.max(0, v - dep);
+    $('er-bk-total').textContent = fmtBRL(v);
+    $('er-pix-preview').textContent = fmtBRL(dep);
+    $('er-bk-rest').textContent = fmtBRL(rest);
+  } else {
+    $('er-bk-total').textContent = '—';
+    $('er-pix-preview').textContent = '—';
+    $('er-bk-rest').textContent = '—';
+  }
+}
+
 function openEditReservationModal(phone, stateObj){
   if(!phone){ showToast('Selecione um atendimento primeiro', 'error'); return; }
   editResTargetPhone = phone;
   var st = stateObj || {};
   var q = st.lastQuote && (st.lastQuote.result || st.lastQuote);
   var qParams = st.lastQuote && st.lastQuote.params ? st.lastQuote.params : {};
-  var room = st.selectedRoom || (q && q.room) || qParams.room || '';
-  $('er-room').value = String(room).replace(/^Suíte\s+/i, '').trim();
+  var room = String(st.selectedRoom || (q && q.room) || qParams.room || '').replace(/^Suíte\s+/i, '').trim();
+  var item = (convState.items || []).find(function(c){ return c.phone_number === phone; })
+    || (kanbanData && kanbanData.items || []).find(function(c){ return c.phone_number === phone; });
+  var who = (item && item.push_name) ? (item.push_name + ' · ' + prettyPhone(phone)) : prettyPhone(phone);
+  if($('er-guest-sub')) $('er-guest-sub').textContent = who;
+
+  $('er-room').value = room;
+  syncEditSuitePills(room);
   $('er-in').value = st.checkIn || qParams.checkIn || '';
   $('er-out').value = st.checkOut || qParams.checkOut || '';
   $('er-adults').value = st.adults != null ? st.adults : (qParams.adults != null ? qParams.adults : 2);
   var ages = Array.isArray(st.childrenAges) ? st.childrenAges : (Array.isArray(qParams.childrenAges) ? qParams.childrenAges : []);
   $('er-children').value = ages.length ? ages.join(', ') : '';
-  var total = q && q.total != null ? Number(q.total) : '';
-  $('er-total').value = total !== '' ? Number(total).toFixed(2) : '';
+  var total = q && q.total != null ? Number(q.total) : null;
+  editResOriginalTotal = total;
+  $('er-total').value = total != null ? Number(total).toFixed(2) : '';
+  updateEditResNights();
   updateEditResPixPreview();
   $('edit-res-modal').classList.add('active');
 }
-function updateEditResPixPreview(){
-  var v = parseFloat($('er-total').value);
-  var pct = Number((window.__pricingConfig && window.__pricingConfig.policies && window.__pricingConfig.policies.depositPercent) || 50);
-  $('er-pix-preview').textContent = (!isNaN(v) && v > 0) ? fmtBRL(v * pct / 100) : '—';
+
+function submitEditReservation(openPixAfter){
+  if(!editResTargetPhone) return;
+  var targetPhone = editResTargetPhone;
+  var btnSave = $('er-save'), btnPix = $('er-save-pix');
+  btnSave.disabled = true; btnPix.disabled = true;
+  btnSave.textContent = 'Salvando...';
+  var totalVal = $('er-total').value.trim();
+  var payload = {
+    room: $('er-room').value.trim(),
+    checkIn: $('er-in').value.trim() || null,
+    checkOut: $('er-out').value.trim() || null,
+    adults: parseInt($('er-adults').value, 10) || 2,
+    childrenAges: $('er-children').value.trim(),
+    total: totalVal !== '' ? parseFloat(totalVal) : null,
+    source: 'humano'
+  };
+  api('/admin/conversations/' + encodeURIComponent(targetPhone) + '/reservation', {
+    method: 'POST',
+    body: payload
+  }).then(function(r){
+    if(r && r.ok){
+      if(currentConversation === targetPhone && r.state){
+        renderFolio(r.state, currentHumanTakeover);
+      }
+      if(modalLeadPhone === targetPhone && r.state){
+        renderModalFolio(r.state, modalLeadHuman);
+      }
+      $('edit-res-modal').classList.remove('active');
+      showToast('Reserva atualizada! Resumo, Kanban e Pix 50% sincronizados.', 'ok');
+      loadConversations();
+      loadKanban();
+      if(openPixAfter){
+        if(currentConversation !== targetPhone){
+          currentConversation = targetPhone;
+          currentConversationState = r.state || {};
+        }
+        if($('btn-send-pix')) $('btn-send-pix').click();
+      }
+    } else {
+      showToast((r && r.error) || 'Falha ao atualizar reserva', 'error');
+    }
+  }).catch(function(){
+    showToast('Erro ao salvar reserva', 'error');
+  }).finally(function(){
+    btnSave.disabled = false; btnPix.disabled = false;
+    btnSave.textContent = 'Salvar alterações';
+  });
 }
+
 (function bindEditResModal(){
   var ov = $('edit-res-modal');
   if(!ov) return;
@@ -4149,7 +4287,35 @@ function updateEditResPixPreview(){
   $('er-cancel').addEventListener('click', close);
   ov.addEventListener('click', function(e){ if(e.target === ov) close(); });
   document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && ov.classList.contains('active')) close(); });
+
+  document.querySelectorAll('#er-suite-grid .er-suite-pill').forEach(function(b){
+    b.addEventListener('click', function(){
+      $('er-room').value = b.dataset.suite;
+      syncEditSuitePills(b.dataset.suite);
+    });
+  });
+  $('er-room').addEventListener('input', function(){ syncEditSuitePills(this.value); });
+  $('er-in').addEventListener('change', updateEditResNights);
+  $('er-out').addEventListener('change', updateEditResNights);
   $('er-total').addEventListener('input', updateEditResPixPreview);
+
+  document.querySelectorAll('.er-disc-btn[data-disc]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var pct = Number(b.dataset.disc || 0);
+      var base = editResOriginalTotal != null && editResOriginalTotal > 0 ? editResOriginalTotal : parseFloat($('er-total').value);
+      if(isNaN(base) || base <= 0){ showToast('Informe um valor total primeiro', 'error'); return; }
+      var discounted = Math.round(base * (100 - pct)) / 100;
+      $('er-total').value = discounted.toFixed(2);
+      updateEditResPixPreview();
+    });
+  });
+  if($('er-disc-reset')) $('er-disc-reset').addEventListener('click', function(){
+    if(editResOriginalTotal != null){
+      $('er-total').value = Number(editResOriginalTotal).toFixed(2);
+      updateEditResPixPreview();
+    }
+  });
+
   if($('btn-edit-res-folio')) $('btn-edit-res-folio').addEventListener('click', function(){
     openEditReservationModal(currentConversation, currentConversationState);
   });
@@ -4161,44 +4327,10 @@ function updateEditResPixPreview(){
   });
   $('er-form').addEventListener('submit', function(e){
     e.preventDefault();
-    if(!editResTargetPhone) return;
-    var btn = $('er-save');
-    btn.disabled = true;
-    btn.textContent = 'Salvando...';
-    var totalVal = $('er-total').value.trim();
-    var payload = {
-      room: $('er-room').value.trim(),
-      checkIn: $('er-in').value.trim() || null,
-      checkOut: $('er-out').value.trim() || null,
-      adults: parseInt($('er-adults').value, 10) || 2,
-      childrenAges: $('er-children').value.trim(),
-      total: totalVal !== '' ? parseFloat(totalVal) : null,
-      source: 'humano'
-    };
-    api('/admin/conversations/' + encodeURIComponent(editResTargetPhone) + '/reservation', {
-      method: 'POST',
-      body: payload
-    }).then(function(r){
-      if(r && r.ok){
-        if(currentConversation === editResTargetPhone && r.state){
-          renderFolio(r.state, currentHumanTakeover);
-        }
-        if(modalLeadPhone === editResTargetPhone && r.state){
-          renderModalFolio(r.state, modalLeadHuman);
-        }
-        close();
-        showToast('Reserva atualizada! Resumo, Kanban e Pix 50% sincronizados.', 'ok');
-        loadConversations();
-        loadKanban();
-      } else {
-        showToast((r && r.error) || 'Falha ao atualizar reserva', 'error');
-      }
-    }).catch(function(){
-      showToast('Erro ao salvar reserva', 'error');
-    }).finally(function(){
-      btn.disabled = false;
-      btn.textContent = 'Salvar alterações';
-    });
+    submitEditReservation(false);
+  });
+  if($('er-save-pix')) $('er-save-pix').addEventListener('click', function(){
+    submitEditReservation(true);
   });
 })();
 
