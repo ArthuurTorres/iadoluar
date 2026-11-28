@@ -738,6 +738,15 @@ function updateState(phoneNumber, partial) {
     merged.handoffConfirmed = false;
   }
 
+  // Se o chamador forneceu explicitamente uma nova cotação (ex.: aba Cotar ou Editar Reserva),
+  // aplica após a invalidação de cotação antiga para garantir persistência do novo valor.
+  if (partial.lastQuote !== undefined) {
+    merged.lastQuote = partial.lastQuote;
+    if (partial.lastQuote) {
+      merged.quoteGenerated = true;
+    }
+  }
+
   merged.updatedAt = new Date().toISOString();
 
   const params = stateToParams(merged);
