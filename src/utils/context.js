@@ -174,6 +174,50 @@ function getDb() {
       }
       db.prepare('INSERT INTO schema_version (version) VALUES (10)').run();
     }
+    // Migration v11: sistema robusto de tags (tags + conversation_tags)
+    db.pragma('foreign_keys = ON');
+    const hasVersion11 = db.prepare('SELECT version FROM schema_version WHERE version = 11').get();
+    if (!hasVersion11) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS tags (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          color TEXT NOT NULL DEFAULT '#6366f1',
+          category TEXT NOT NULL DEFAULT 'geral',
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS conversation_tags (
+          phone_number TEXT NOT NULL,
+          tag_id INTEGER NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (phone_number, tag_id),
+          FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+        )
+      `);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_conv_tags_phone ON conversation_tags(phone_number)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_conv_tags_tag ON conversation_tags(tag_id)');
+
+      const existingCount = db.prepare('SELECT COUNT(*) AS cnt FROM tags').get();
+      if (!existingCount || existingCount.cnt === 0) {
+        const seed = db.prepare('INSERT OR IGNORE INTO tags (name, color, category) VALUES (?, ?, ?)');
+        const defaults = [
+          ['VIP', '#d97706', 'perfil'],
+          ['Comprovante Pix', '#15803d', 'status'],
+          ['Urgente', '#dc2626', 'status'],
+          ['Instagram', '#db2777', 'origem'],
+          ['Indicação', '#7c3aed', 'origem'],
+          ['Retorno', '#0284c7', 'perfil'],
+          ['Feriado / Pacote', '#0f766e', 'perfil'],
+          ['Achou caro', '#64748b', 'perda'],
+        ];
+        for (const [name, color, category] of defaults) {
+          seed.run(name, color, category);
+        }
+      }
+      db.prepare('INSERT INTO schema_version (version) VALUES (11)').run();
+    }
   }
   return db;
 }
@@ -262,6 +306,7 @@ function clearHistory(phoneNumber) {
   const txn = getDb().transaction(() => {
     stmtClearMessages().run(phoneNumber);
     stmtClearState().run(phoneNumber);
+    getDb().prepare('DELETE FROM conversation_tags WHERE phone_number = ?').run(phoneNumber);
   });
   txn();
 }
@@ -898,15 +943,165 @@ function clearAllConversations() {
   const txn = getDb().transaction(() => {
     getDb().prepare('DELETE FROM conversations').run();
     getDb().prepare('DELETE FROM conversation_state').run();
+    getDb().prepare('DELETE FROM conversation_tags').run();
   });
   txn();
+}
+
+const TAG_CATEGORIES = ['geral', 'origem', 'perfil', 'status', 'perda'];
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function sanitizeTagColor(color) {
+  const c = String(color || '').trim();
+  return HEX_COLOR_RE.test(c) ? c.toLowerCase() : '#6366f1';
+}
+
+function sanitizeTagCategory(category) {
+  const cat = String(category || 'geral').trim().toLowerCase();
+  return TAG_CATEGORIES.includes(cat) ? cat : 'geral';
+}
+
+function listTags() {
+  return getDb().prepare(`
+    SELECT t.id, t.name, t.color, t.category, t.created_at,
+           COUNT(ct.phone_number) AS usage_count
+    FROM tags t
+    LEFT JOIN conversation_tags ct ON ct.tag_id = t.id
+    GROUP BY t.id
+    ORDER BY t.category ASC, t.name COLLATE NOCASE ASC
+  `).all().map((r) => ({
+    id: r.id,
+    name: r.name,
+    color: r.color,
+    category: r.category,
+    createdAt: r.created_at,
+    usageCount: Number(r.usage_count || 0),
+  }));
+}
+
+function createTag({ name, color, category } = {}) {
+  const cleanName = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  if (!cleanName) throw new Error('Nome da tag é obrigatório.');
+  const cleanColor = sanitizeTagColor(color);
+  const cleanCategory = sanitizeTagCategory(category);
+  const existing = getDb().prepare('SELECT id, name, color, category FROM tags WHERE name = ? COLLATE NOCASE').get(cleanName);
+  if (existing) {
+    const err = new Error(`Já existe uma tag chamada "${existing.name}".`);
+    err.code = 'TAG_DUPLICATE';
+    err.existing = existing;
+    throw err;
+  }
+  const info = getDb().prepare('INSERT INTO tags (name, color, category) VALUES (?, ?, ?)').run(cleanName, cleanColor, cleanCategory);
+  return {
+    id: Number(info.lastInsertRowid),
+    name: cleanName,
+    color: cleanColor,
+    category: cleanCategory,
+    usageCount: 0,
+  };
+}
+
+function updateTag(id, { name, color, category } = {}) {
+  const tagId = Number(id);
+  if (!Number.isInteger(tagId) || tagId <= 0) throw new Error('ID de tag inválido.');
+  const cur = getDb().prepare('SELECT id, name, color, category FROM tags WHERE id = ?').get(tagId);
+  if (!cur) throw new Error('Tag não encontrada.');
+  const nextName = name !== undefined ? String(name || '').trim().replace(/\s+/g, ' ').slice(0, 40) : cur.name;
+  if (!nextName) throw new Error('Nome da tag é obrigatório.');
+  const nextColor = color !== undefined ? sanitizeTagColor(color) : cur.color;
+  const nextCategory = category !== undefined ? sanitizeTagCategory(category) : cur.category;
+  const dup = getDb().prepare('SELECT id, name FROM tags WHERE name = ? COLLATE NOCASE AND id != ?').get(nextName, tagId);
+  if (dup) {
+    const err = new Error(`Já existe uma tag chamada "${dup.name}".`);
+    err.code = 'TAG_DUPLICATE';
+    throw err;
+  }
+  getDb().prepare('UPDATE tags SET name = ?, color = ?, category = ? WHERE id = ?').run(nextName, nextColor, nextCategory, tagId);
+  const cnt = getDb().prepare('SELECT COUNT(*) AS cnt FROM conversation_tags WHERE tag_id = ?').get(tagId);
+  return {
+    id: tagId,
+    name: nextName,
+    color: nextColor,
+    category: nextCategory,
+    usageCount: Number((cnt && cnt.cnt) || 0),
+  };
+}
+
+function deleteTag(id) {
+  const tagId = Number(id);
+  if (!Number.isInteger(tagId) || tagId <= 0) throw new Error('ID de tag inválido.');
+  const txn = getDb().transaction(() => {
+    getDb().prepare('DELETE FROM conversation_tags WHERE tag_id = ?').run(tagId);
+    return getDb().prepare('DELETE FROM tags WHERE id = ?').run(tagId);
+  });
+  const res = txn();
+  return res.changes > 0;
+}
+
+function getTagsMapForPhones() {
+  const rows = getDb().prepare(`
+    SELECT ct.phone_number, t.id, t.name, t.color, t.category
+    FROM conversation_tags ct
+    INNER JOIN tags t ON t.id = ct.tag_id
+    ORDER BY t.name COLLATE NOCASE ASC
+  `).all();
+  const map = new Map();
+  for (const r of rows) {
+    let arr = map.get(r.phone_number);
+    if (!arr) {
+      arr = [];
+      map.set(r.phone_number, arr);
+    }
+    arr.push({ id: r.id, name: r.name, color: r.color, category: r.category });
+  }
+  return map;
+}
+
+function getConversationTags(phoneNumber) {
+  return getDb().prepare(`
+    SELECT t.id, t.name, t.color, t.category
+    FROM conversation_tags ct
+    INNER JOIN tags t ON t.id = ct.tag_id
+    WHERE ct.phone_number = ?
+    ORDER BY t.name COLLATE NOCASE ASC
+  `).all(phoneNumber);
+}
+
+function addConversationTag(phoneNumber, tagId) {
+  const tid = Number(tagId);
+  if (!Number.isInteger(tid) || tid <= 0) throw new Error('tagId inválido.');
+  const exists = getDb().prepare('SELECT id FROM tags WHERE id = ?').get(tid);
+  if (!exists) throw new Error('Tag não encontrada.');
+  getDb().prepare('INSERT OR IGNORE INTO conversation_tags (phone_number, tag_id) VALUES (?, ?)').run(phoneNumber, tid);
+  return getConversationTags(phoneNumber);
+}
+
+function removeConversationTag(phoneNumber, tagId) {
+  const tid = Number(tagId);
+  if (!Number.isInteger(tid) || tid <= 0) throw new Error('tagId inválido.');
+  getDb().prepare('DELETE FROM conversation_tags WHERE phone_number = ? AND tag_id = ?').run(phoneNumber, tid);
+  return getConversationTags(phoneNumber);
+}
+
+function setConversationTags(phoneNumber, tagIds) {
+  const cleanIds = [...new Set((Array.isArray(tagIds) ? tagIds : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
+  const txn = getDb().transaction(() => {
+    getDb().prepare('DELETE FROM conversation_tags WHERE phone_number = ?').run(phoneNumber);
+    const ins = getDb().prepare('INSERT OR IGNORE INTO conversation_tags (phone_number, tag_id) VALUES (?, ?)');
+    const chk = getDb().prepare('SELECT id FROM tags WHERE id = ?');
+    for (const tid of cleanIds) {
+      if (chk.get(tid)) ins.run(phoneNumber, tid);
+    }
+  });
+  txn();
+  return getConversationTags(phoneNumber);
 }
 
 /**
  * Lists all conversations grouped by phone number with last message preview.
  */
 function listConversations() {
-  return getDb().prepare(`
+  const rows = getDb().prepare(`
     SELECT
       c1.phone_number,
       COUNT(*) as message_count,
@@ -923,6 +1118,8 @@ function listConversations() {
     GROUP BY c1.phone_number
     ORDER BY last_message_at DESC
   `).all();
+  const tagsMap = getTagsMapForPhones();
+  return rows.map((r) => ({ ...r, tags: tagsMap.get(r.phone_number) || [] }));
 }
 
 /**
@@ -1104,6 +1301,7 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
       quotePresented: st ? !!st.quotePresented : false,
       available: availObj && availObj.available !== undefined ? availObj.available : null,
       notes: st ? (st.notes || '') : '',
+      tags: Array.isArray(r.tags) ? r.tags : [],
     };
   });
 
@@ -1517,4 +1715,13 @@ module.exports = {
   markFollowupSent,
   listPendingQuoteFollowups,
   getMonthlyReport,
+  TAG_CATEGORIES,
+  listTags,
+  createTag,
+  updateTag,
+  deleteTag,
+  getConversationTags,
+  addConversationTag,
+  removeConversationTag,
+  setConversationTags,
 };

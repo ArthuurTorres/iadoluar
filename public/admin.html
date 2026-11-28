@@ -492,6 +492,7 @@
               <button class="inbox-tab" data-conv-filter="humano">Equipe (<span id="tab-cnt-hum">0</span>)</button>
               <button class="inbox-tab" data-conv-filter="ia">IA (<span id="tab-cnt-ia">0</span>)</button>
             </div>
+            <div id="inbox-tag-filter-bar" class="inbox-tag-filter-bar"></div>
           </div>
           <div id="conv-list" class="inbox-items"><div class="empty-note">Carregando...</div></div>
         </aside>
@@ -667,6 +668,15 @@
               <div id="res-milestones" class="folio-acc-body">Selecione um hóspede.</div>
             </details>
 
+            <!-- Tags do Lead -->
+            <div class="folio-tags-card">
+              <div class="folio-notes-head">
+                <span>Tags do Lead</span>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="window.AdminTags && window.AdminTags.openManagerModal()" style="height:24px;padding:0 8px;font-size:11px">⚙ Gerenciar</button>
+              </div>
+              <div id="folio-tags-box" class="lead-tags-wrap"><span style="font-size:12px;color:var(--ink-3)">Selecione um hóspede</span></div>
+            </div>
+
             <!-- Anotações compactas -->
             <div class="folio-notes-card">
               <div class="folio-notes-head">
@@ -719,8 +729,12 @@
             <span class="pill pill-ok" id="kb-pill-conf">Confirmadas R$ 0,00</span>
             <div class="search-box" style="flex:0 0 210px;height:32px">
               <svg class="ico ico-sm"><use href="#i-search"/></svg>
-              <input type="text" id="kanban-search" placeholder="Filtrar telefone, suíte...">
+              <input type="text" id="kanban-search" placeholder="Filtrar telefone, suíte, tag...">
             </div>
+            <select id="kanban-tag-filter" class="select" style="height:32px;width:auto;min-width:140px;font-size:12px;padding:0 26px 0 10px" title="Filtrar Kanban por tag">
+              <option value="">Todas as tags</option>
+            </select>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="window.AdminTags && window.AdminTags.openManagerModal()" title="Gerenciar tags">🏷️ Tags</button>
             <button class="btn btn-ghost btn-sm" id="btn-expand-kanban" title="Expandir Kanban para a tela inteira">⛶ Tela cheia</button>
             <button class="btn btn-ghost btn-sm" id="btn-refresh-kanban"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
           </div>
@@ -1314,6 +1328,10 @@
                 <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
               </select>
             </div>
+            <div class="field" style="margin-bottom:10px">
+              <label>Tags do Lead</label>
+              <div id="lm-tags-box" class="lead-tags-wrap"></div>
+            </div>
             <button class="btn btn-sale btn-sm" id="lm-close-sale" style="width:100%;margin-bottom:8px"><svg class="ico ico-sm"><use href="#i-check"/></svg> Venda Fechada (Confirmar Reserva)</button>
             <button class="btn btn-dark btn-sm" id="lm-copy" style="width:100%"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar resumo</button>
           </div>
@@ -1396,6 +1414,39 @@
       <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-ai-credits">Cancelar</button>
       <button type="button" class="btn btn-brand btn-sm" id="btn-save-ai-credits"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar saldo</button>
     </div>
+  </div>
+</div>
+
+<!-- MODAL GERENCIAR TAGS -->
+<div id="tag-manager-modal" class="overlay" role="dialog" aria-modal="true" aria-label="Gerenciar Tags">
+  <div class="modal" style="max-width:540px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+      <div>
+        <h2 style="font-size:18px;margin:0">🏷️ Gerenciar Tags</h2>
+        <p style="font-size:12.5px;color:var(--ink-3);margin:2px 0 0">Crie, edite cores e organize tags por categoria para filtrar atendimentos e o Kanban.</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="tag-mgr-close">✕</button>
+    </div>
+    <form id="tag-mgr-form" class="tag-mgr-form">
+      <div class="tag-mgr-form-row">
+        <input type="text" id="tag-mgr-name" class="input" placeholder="Nome da tag (ex.: VIP, Instagram, Comprovante...)" maxlength="40" required style="flex:1">
+        <select id="tag-mgr-cat" class="select" style="width:155px">
+          <option value="geral">Geral</option>
+          <option value="origem">Origem</option>
+          <option value="perfil">Perfil</option>
+          <option value="status">Status</option>
+          <option value="perda">Motivo de perda</option>
+        </select>
+      </div>
+      <div class="tag-mgr-color-row">
+        <div id="tag-mgr-swatches" class="tag-swatches"></div>
+        <div style="display:flex;gap:6px;margin-left:auto">
+          <button type="button" class="btn btn-ghost btn-sm" id="tag-mgr-cancel-edit" style="display:none">Cancelar</button>
+          <button type="submit" class="btn btn-brand btn-sm" id="tag-mgr-submit">Criar tag</button>
+        </div>
+      </div>
+    </form>
+    <div id="tag-mgr-list" class="tag-mgr-list"></div>
   </div>
 </div>
 
@@ -1583,6 +1634,7 @@ $('btn-login').addEventListener('click', function(){
       renderGreeting();
       updateStatus(d);
       if(typeof connectAdminSse==='function') connectAdminSse();
+      if(window.AdminTags && window.AdminTags.load) window.AdminTags.load();
       showScreen('conversations');
     }else{
       var errMsg = (d && d.error && d.error !== 'unauthorized') ? d.error : 'Token inválido';
@@ -1713,6 +1765,7 @@ function fetchAll(){
   loadAiMetrics();
   if(typeof loadMonthlyReport==='function') loadMonthlyReport();
   if(typeof loadPendingFollowups==='function') loadPendingFollowups();
+  if(window.AdminTags && window.AdminTags.load) window.AdminTags.load();
 }
 
 var currentFollowupEnabled = true;
@@ -2145,10 +2198,13 @@ function renderHomeQueue(){
 function renderConvList(){
   var list=$('conv-list'); if(!list) return;
   var q=convState.search.trim().toLowerCase();
+  var activeTagId = (window.AdminTags && window.AdminTags.getInboxFilterId) ? window.AdminTags.getInboxFilterId() : null;
   var items=convState.items.filter(function(c){
     if(convState.filter==='humano'&&!c.humanTakeover) return false;
     if(convState.filter==='ia'&&c.humanTakeover) return false;
-    if(q && String(c.phone_number||'').indexOf(q)===-1 && String(c.push_name||'').toLowerCase().indexOf(q)===-1 && String(c.last_message||'').toLowerCase().indexOf(q)===-1) return false;
+    if(activeTagId && !(Array.isArray(c.tags) && c.tags.some(function(t){ return Number(t.id) === activeTagId; }))) return false;
+    var tagNames = Array.isArray(c.tags) ? c.tags.map(function(t){ return t.name; }).join(' ').toLowerCase() : '';
+    if(q && String(c.phone_number||'').indexOf(q)===-1 && String(c.push_name||'').toLowerCase().indexOf(q)===-1 && String(c.last_message||'').toLowerCase().indexOf(q)===-1 && tagNames.indexOf(q)===-1) return false;
     return true;
   });
   list.innerHTML='';
@@ -2162,12 +2218,13 @@ function renderConvList(){
       ? '<span class="conv-phone-txt">'+esc(c.push_name)+'</span>'
       : '<span class="conv-phone-txt">'+prettyPhone(c.phone_number)+'</span>';
     var subPhoneHtml=c.push_name ? '<div class="conv-sub-phone">'+prettyPhone(c.phone_number)+'</div>' : '';
+    var leadTagsHtml = (window.AdminTags && window.AdminTags.renderPillsHtml) ? window.AdminTags.renderPillsHtml(c.tags, 3) : '';
     div.innerHTML='<div class="conv-av has-wa-av">'+waAvatarInner(c.phone_number)+'</div>'+
       '<div class="conv-body">'+
       '<div class="conv-top">'+titleHtml+'<span class="conv-time-txt">'+(unread?'<span class="conv-unread-dot" title="Nova mensagem"></span>':'')+tm+'</span></div>'+
       subPhoneHtml+
       '<div class="conv-prev">'+esc(formatPreviewText(c.last_message||''))+'</div>'+
-      '<div class="conv-tags"><span class="pill '+(c.humanTakeover?'pill-warn':'pill-ok')+'">'+(c.humanTakeover?'👤 Atendimento humano':'IA atendendo')+'</span></div>'+
+      '<div class="conv-tags"><span class="pill '+(c.humanTakeover?'pill-warn':'pill-ok')+'">'+(c.humanTakeover?'👤 Atendimento humano':'IA atendendo')+'</span>'+leadTagsHtml+'</div>'+
       '</div>';
     div.addEventListener('click', function(){
       document.querySelectorAll('.conv-row').forEach(function(x){ x.classList.remove('active'); });
@@ -2433,6 +2490,7 @@ function showConversation(phone, humanTakeover){
 
   api('/admin/conversations/'+encodeURIComponent(phone)).then(function(d){
     renderFolio(d&&d.state, currentHumanTakeover);
+    if(window.AdminTags && window.AdminTags.renderLeadTags) window.AdminTags.renderLeadTags($('folio-tags-box'), phone, (d && d.tags) || []);
     var msgs=(d&&d.messages)||[], box=$('conv-messages'); box.innerHTML='';
     lastKnownMsgCount = msgs.length;
     if(!msgs.length){ box.innerHTML='<div class="empty-note">Sem mensagens.</div>'; return; }
@@ -2911,9 +2969,12 @@ function renderKanbanBoard(){
   var board=$('kanban-board'); if(!board) return;
   var prevScroll=board.scrollLeft;
   var q=kanbanData.search.trim().toLowerCase();
+  var kbTagId = (window.AdminTags && window.AdminTags.getKanbanFilterId) ? window.AdminTags.getKanbanFilterId() : null;
   var items=kanbanData.items.filter(function(it){
+    if(kbTagId && !(Array.isArray(it.tags) && it.tags.some(function(t){ return Number(t.id) === kbTagId; }))) return false;
     if(!q) return true;
-    return [it.phone_number, it.room, it.last_message, it.notes].join(' ').toLowerCase().indexOf(q)!==-1;
+    var tagStr = Array.isArray(it.tags) ? it.tags.map(function(t){ return t.name; }).join(' ') : '';
+    return [it.phone_number, it.push_name, it.room, it.last_message, it.notes, tagStr].join(' ').toLowerCase().indexOf(q)!==-1;
   });
 
   board.innerHTML='';
@@ -2960,11 +3021,14 @@ function renderKanbanBoard(){
         var fuChip=(it.followupAttempts>0)?('<span class="k-chip followup">Follow-up '+it.followupAttempts+'x</span>'):'';
         var chipsHtml=(chips.length||fuChip)?'<div class="k-chips">'+chips.map(function(c){return '<span class="k-chip">'+esc(c)+'</span>'}).join('')+fuChip+'</div>':'';
         var noteHtml=it.notes?'<div class="k-note">📝 '+esc(it.notes)+'</div>':'';
+        var kbTagsHtml=(window.AdminTags && window.AdminTags.renderPillsHtml && it.tags && it.tags.length)
+          ? '<div class="k-tags-row">'+window.AdminTags.renderPillsHtml(it.tags, 4)+'</div>'
+          : '';
         var tm=it.last_message_at?new Date(it.last_message_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
 
         var winBtnHtml=(col.id!=='confirmada'&&col.id!=='perdida')?'<button class="k-open-btn k-win-btn" title="Marcar venda fechada e confirmar reserva">✓ Venda</button>':'';
-        card.innerHTML='<div class="k-card-top"><span class="k-phone">'+prettyPhone(it.phone_number)+'</span>'+modeHtml+'</div>'+
-          suiteHtml+chipsHtml+
+        card.innerHTML='<div class="k-card-top"><span class="k-phone">'+(it.push_name?esc(it.push_name):prettyPhone(it.phone_number))+'</span>'+modeHtml+'</div>'+
+          suiteHtml+chipsHtml+kbTagsHtml+
           '<div class="k-msg">'+esc(it.last_message||'')+'</div>'+
           noteHtml+
           '<div class="k-foot"><span>'+tm+'</span><div style="display:flex;align-items:center;gap:10px">'+winBtnHtml+'<button class="k-open-btn k-del-btn" style="color:var(--danger)" title="Apagar lead e memória">Apagar</button><button class="k-open-btn k-chat-btn">Abrir chat →</button></div></div>';
@@ -3363,6 +3427,7 @@ function openLeadModal(phone, humanTakeover){
 
   api('/admin/conversations/' + encodeURIComponent(phone)).then(function(d){
     renderModalFolio(d && d.state, modalLeadHuman);
+    if(window.AdminTags && window.AdminTags.renderLeadTags) window.AdminTags.renderLeadTags($('lm-tags-box'), phone, (d && d.tags) || []);
     var msgs = (d && d.messages) || [], box = $('lm-msgs'); box.innerHTML = '';
     if(!msgs.length){ box.innerHTML = '<div class="empty-note">Sem mensagens.</div>'; return; }
     var lastDay = null;
@@ -3631,6 +3696,10 @@ window.__adminBridge = {
   api: api,
   showToast: showToast,
   showScreen: showScreen,
+  loadConversations: loadConversations,
+  loadKanban: loadKanban,
+  renderConvList: renderConvList,
+  renderKanbanBoard: renderKanbanBoard,
   getCurrentConversation: function(){ return currentConversation; },
   getCurrentConversationState: function(){ return currentConversationState; },
   insertIntoReply: function(txt){
@@ -3952,6 +4021,9 @@ function connectAdminSse(){
     adminEventSource.addEventListener('handoff_update', function(){
       loadConversations();
     });
+    adminEventSource.addEventListener('tags_update', function(){
+      if(window.AdminTags && window.AdminTags.load) window.AdminTags.load();
+    });
     adminEventSource.addEventListener('status_update', function(ev){
       try {
         var p = JSON.parse(ev.data || '{}');
@@ -3991,6 +4063,7 @@ if(getToken()){
   showScreen(savedScreen);
   if(typeof loadMonthlyReport==='function') loadMonthlyReport();
   if(typeof loadPendingFollowups==='function') loadPendingFollowups();
+  if(window.AdminTags && window.AdminTags.load) window.AdminTags.load();
 }
 setInterval(function(){
   if($('screen-panel').classList.contains('active') && getToken()){
@@ -4024,5 +4097,6 @@ setInterval(function(){
 <script src="/calendar.js"></script>
 <script src="/resources.js"></script>
 <script src="/pricing.js"></script>
+<script src="/tags.js"></script>
 </body>
 </html>

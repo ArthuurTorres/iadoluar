@@ -38,6 +38,15 @@ const {
   listPendingQuoteFollowups,
   getMonthlyReport,
   markFollowupSent,
+  TAG_CATEGORIES,
+  listTags,
+  createTag,
+  updateTag,
+  deleteTag,
+  getConversationTags,
+  addConversationTag,
+  removeConversationTag,
+  setConversationTags,
 } = require('./utils/context');
 const { runBackupNow, listBackups, startBackupScheduler } = require('./utils/backup');
 const { runFollowupCycle, startFollowupScheduler } = require('./utils/followup');
@@ -995,7 +1004,8 @@ app.get('/admin/conversations/:phone', (req, res) => {
     try {
       state = getState(phone);
     } catch (_) { /* estado opcional */ }
-    res.json({ phone, messages, state });
+    const tags = getConversationTags(phone);
+    res.json({ phone, messages, state, tags });
   } catch (err) {
     logError('[admin] Failed to get conversation', err.message);
     res.status(500).json({ error: 'Falha ao carregar conversa.', detail: err.message });
@@ -1057,6 +1067,89 @@ app.post('/admin/conversations/:phone/notes', (req, res) => {
   } catch (err) {
     logError('[admin] Falha ao salvar notas', err.message);
     res.status(500).json({ error: 'Falha ao salvar anotações.' });
+  }
+});
+
+// ── Admin: Sistema de Tags (CRUD + Associação em Conversas/Leads) ──
+app.get('/admin/tags', (_req, res) => {
+  try {
+    res.json({ ok: true, tags: listTags(), categories: TAG_CATEGORIES });
+  } catch (err) {
+    logError('[admin] Falha ao listar tags', err.message);
+    res.status(500).json({ error: 'Falha ao listar tags.' });
+  }
+});
+
+app.post('/admin/tags', (req, res) => {
+  try {
+    const { name, color, category } = req.body || {};
+    const tag = createTag({ name, color, category });
+    broadcastAdminEvent('tags_update', { action: 'create', tag });
+    res.status(201).json({ ok: true, tag, tags: listTags() });
+  } catch (err) {
+    const status = err.code === 'TAG_DUPLICATE' ? 409 : 400;
+    res.status(status).json({ error: err.message || 'Falha ao criar tag.' });
+  }
+});
+
+app.put('/admin/tags/:id', (req, res) => {
+  try {
+    const { name, color, category } = req.body || {};
+    const tag = updateTag(req.params.id, { name, color, category });
+    broadcastAdminEvent('tags_update', { action: 'update', tag });
+    res.json({ ok: true, tag, tags: listTags() });
+  } catch (err) {
+    const status = err.code === 'TAG_DUPLICATE' ? 409 : 400;
+    res.status(status).json({ error: err.message || 'Falha ao atualizar tag.' });
+  }
+});
+
+app.delete('/admin/tags/:id', (req, res) => {
+  try {
+    const deleted = deleteTag(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Tag não encontrada.' });
+    broadcastAdminEvent('tags_update', { action: 'delete', id: Number(req.params.id) });
+    res.json({ ok: true, tags: listTags() });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Falha ao excluir tag.' });
+  }
+});
+
+app.post('/admin/conversations/:phone/tags', (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) {
+    return res.status(400).json({ error: 'phone inválido' });
+  }
+  try {
+    const { tagId, tagIds } = req.body || {};
+    let tags;
+    if (Array.isArray(tagIds)) {
+      tags = setConversationTags(phone, tagIds);
+    } else if (tagId != null) {
+      tags = addConversationTag(phone, tagId);
+    } else {
+      return res.status(400).json({ error: 'Envie tagId ou tagIds.' });
+    }
+    broadcastAdminEvent('conversation_update', { phone, source: 'tags' });
+    broadcastAdminEvent('tags_update', { action: 'assign', phone });
+    res.json({ ok: true, phone, tags });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Falha ao atualizar tags do lead.' });
+  }
+});
+
+app.delete('/admin/conversations/:phone/tags/:tagId', (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) {
+    return res.status(400).json({ error: 'phone inválido' });
+  }
+  try {
+    const tags = removeConversationTag(phone, req.params.tagId);
+    broadcastAdminEvent('conversation_update', { phone, source: 'tags' });
+    broadcastAdminEvent('tags_update', { action: 'unassign', phone });
+    res.json({ ok: true, phone, tags });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Falha ao remover tag do lead.' });
   }
 });
 
