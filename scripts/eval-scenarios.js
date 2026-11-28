@@ -332,9 +332,12 @@ async function scenario(name, fn) {
     assert.strictEqual(res.journey.stage, 'coleta');
   });
 
-  await scenario('24. Política fora do FAQ (pet/cancelamento) não inventa regra e mantém jornada', () => {
-    const ob = detectObjectionOrOfftrack('Vocês aceitam cachorro pequeno?');
-    assert.strictEqual(ob && ob.type, 'politica_especial');
+  await scenario('24. Dúvida sobre pet orienta até 10 kg + R$ 90,00; outras políticas (cancelamento/berço) vão para politica_especial', () => {
+    const petOb = detectObjectionOrOfftrack('Vocês aceitam cachorro pequeno?');
+    assert.strictEqual(petOb && petOb.type, 'pet');
+    assert.ok(/10\s*kg/i.test(petOb.guidance) && /90,00/.test(petOb.guidance));
+    const polOb = detectObjectionOrOfftrack('Qual a política de cancelamento?');
+    assert.strictEqual(polOb && polOb.type, 'politica_especial');
   });
 
   await scenario('25. Resposta vaga/fuga ("kkk", "???") ativa retomada natural para a etapa pendente', () => {

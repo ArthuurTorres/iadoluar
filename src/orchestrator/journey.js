@@ -167,7 +167,14 @@ function detectObjectionOrOfftrack(text) {
     };
   }
 
-  if (/(?:aceita\s+pet|cachorro|gato|animal\s+de\s+estima|cancelamento|reembolso|parcela|cartao|berco|early\s+check|late\s+check|horario\s+de\s+chegada)/.test(norm)) {
+  if (/(?:aceita\s+pet|\bpets?\b|cachorro|c[aã]o|gato|animal\s+de\s+estima|animais)/.test(norm)) {
+    return {
+      type: 'pet',
+      guidance: 'DÚVIDA [PETS]: Responda com simpatia que aceitamos pets de até 10 kg com taxa adicional de R$ 90,00. Em seguida, retome suavemente a etapa atual da jornada com 1 única pergunta (nunca introduza esse assunto espontaneamente).',
+    };
+  }
+
+  if (/(?:cancelamento|reembolso|parcela|cartao|berco|early\s+check|late\s+check|horario\s+de\s+chegada)/.test(norm)) {
     return {
       type: 'politica_especial',
       guidance: 'DÚVIDA [POLÍTICA ESPECIAL]: Não invente regras que não estão no FAQ. Informe com simpatia que nosso especialista confirma essa condição certinho para você e, na mesma mensagem, retome a etapa atual da jornada com 1 pergunta.',
