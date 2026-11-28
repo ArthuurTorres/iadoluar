@@ -12,3 +12,6 @@ logs/
 src/utils/context-test-tmp.js
 
 data/backups/
+
+data/chat-media/
+data/catalog-images/

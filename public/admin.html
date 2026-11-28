@@ -450,8 +450,9 @@
             <div class="composer-input-wrap">
               <div class="composer-tools">
                 <input type="file" id="chat-file-input" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" style="display:none">
+                <input type="file" id="chat-audio-input" accept="audio/*" style="display:none">
                 <button type="button" class="btn-tool" id="btn-attach-media" title="Anexar foto ou documento (PDF, imagem...)">📎</button>
-                <button type="button" class="btn-tool" id="btn-record-audio" title="Gravar e enviar áudio de voz">🎤</button>
+                <button type="button" class="btn-tool" id="btn-record-audio" title="Gravar áudio (HTTPS) ou enviar arquivo de áudio">🎤</button>
                 <button type="button" class="btn-tool" id="btn-open-catalog" title="Abrir Catálogo de Suítes do WhatsApp">🏡</button>
               </div>
               <input type="text" id="conv-reply" class="input" placeholder="Escreva uma resposta ou legenda...">
@@ -1477,6 +1478,48 @@ $('btn-copy-resume').addEventListener('click', function(){
 function syncModeBtns(isHuman){
   document.querySelectorAll('.mode-btn').forEach(function(b){ b.classList.toggle('active', b.dataset.mode===(isHuman?'humano':'ia')); });
 }
+function appendChatContent(parent, rawText){
+  var text=String(rawText||'');
+  var imgM=text.match(/^\[IMG:(\/(?:chat-media|catalog-image)\/[^\]]+)\]\n?([\s\S]*)$/);
+  if(imgM){
+    var img=document.createElement('img');
+    img.className='chat-img-preview';
+    img.src=imgM[1];
+    img.alt='Imagem enviada';
+    img.addEventListener('click', function(){ window.open(imgM[1], '_blank', 'noopener'); });
+    parent.appendChild(img);
+    if(imgM[2] && imgM[2].trim()){
+      var cap=document.createElement('span'); cap.textContent=imgM[2].trim(); parent.appendChild(cap);
+    }
+    return;
+  }
+  var audM=text.match(/^\[AUDIO:(\/chat-media\/[^\]]+)\]\n?([\s\S]*)$/);
+  if(audM){
+    var aud=document.createElement('audio');
+    aud.className='chat-audio-player';
+    aud.controls=true;
+    aud.src=audM[1];
+    parent.appendChild(aud);
+    if(audM[2] && audM[2].trim()){
+      var sub=document.createElement('span'); sub.textContent=audM[2].trim(); parent.appendChild(sub);
+    }
+    return;
+  }
+  var docM=text.match(/^\[DOC:(\/chat-media\/[^|\]]+)\|([^\]]+)\]\n?([\s\S]*)$/);
+  if(docM){
+    var a=document.createElement('a');
+    a.className='chat-doc-link';
+    a.href=docM[1]; a.target='_blank'; a.rel='noopener';
+    a.textContent='📄 '+docM[2];
+    parent.appendChild(a);
+    if(docM[3] && docM[3].trim()){
+      var dcap=document.createElement('span'); dcap.textContent=docM[3].trim(); parent.appendChild(dcap);
+    }
+    return;
+  }
+  var sp=document.createElement('span'); sp.textContent=text; parent.appendChild(sp);
+}
+
 function showConversation(phone, humanTakeover){
   currentConversation=phone; currentHumanTakeover=!!humanTakeover;
   try { localStorage.setItem('admin_last_conv', phone); } catch(e){}
@@ -1506,7 +1549,7 @@ function showConversation(phone, humanTakeover){
       var day=(when&&!isNaN(when.getTime()))?dayLabel(m.timestamp):null;
       if(day&&day!==lastDay){ lastDay=day; var sep=document.createElement('div'); sep.className='msg-day'; sep.textContent=day; box.appendChild(sep); }
       var div=document.createElement('div'); div.className='msg '+(m.role==='user'?'user':'assistant');
-      var sp=document.createElement('span'); sp.textContent=m.content; div.appendChild(sp);
+      appendChatContent(div, m.content);
       var tm=document.createElement('div'); tm.className='msg-time';
       tm.textContent=(when&&!isNaN(when.getTime()))?when.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
       div.appendChild(tm); box.appendChild(div);
@@ -2153,7 +2196,9 @@ function stopRecTimer(){
 function startAudioRecording(){
   if(!currentConversation){ showToast('Selecione uma conversa primeiro','error'); return; }
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-    showToast('Microfone não suportado ou requer HTTPS','error'); return;
+    showToast('Microfone ao vivo exige HTTPS — escolha um arquivo de áudio (.ogg, .mp3, .m4a) para enviar!', 'ok');
+    if($('chat-audio-input')) $('chat-audio-input').click();
+    return;
   }
   navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream){
     recChunks=[]; recCancelFlag=false;
@@ -2207,9 +2252,31 @@ if($('btn-stop-send-rec')) $('btn-stop-send-rec').addEventListener('click', func
   if(mediaRecorder && mediaRecorder.state==='recording') mediaRecorder.stop();
 });
 
+if($('chat-audio-input')) $('chat-audio-input').addEventListener('change', function(){
+  var f=this.files && this.files[0];
+  if(!f || !currentConversation) return;
+  if(f.size > 10 * 1024 * 1024){ showToast('Áudio maior que 10 MB','error'); this.value=''; return; }
+  var reader=new FileReader();
+  reader.onload=function(){
+    showToast('Enviando áudio...','ok');
+    api('/admin/conversations/'+encodeURIComponent(currentConversation)+'/audio', {
+      method:'POST',
+      body:{ base64: reader.result, mimetype: f.type || 'audio/ogg' }
+    }).then(function(r){
+      if(r&&r.ok){
+        showToast('Áudio enviado no WhatsApp!','ok');
+        showConversation(currentConversation, true);
+        loadConversations();
+      }else{ showToast((r&&r.error)||'Falha ao enviar áudio','error'); }
+    }).catch(function(e){ showToast('Erro ao enviar áudio: '+e.message,'error'); });
+  };
+  reader.readAsDataURL(f);
+  this.value='';
+});
+
 function openCatalogModal(){
   var modal=$('catalog-modal'); if(!modal) return;
-  modal.classList.add('open');
+  modal.classList.add('active');
   $('catalog-modal-sub').textContent=currentConversation
     ? ('Clique em "Enviar no chat" para mandar direto para '+prettyPhone(currentConversation)+' ou suba a foto de cada suíte.')
     : 'Visualize os links oficiais do WhatsApp e suba a foto de cada suíte. Abra uma conversa para enviar direto ao hóspede.';
@@ -2249,7 +2316,7 @@ function loadCatalogModal(){
         api('/admin/conversations/'+encodeURIComponent(currentConversation)+'/catalog', {method:'POST', body:{roomId:it.id}}).then(function(r){
           if(r&&r.ok){
             showToast('Suíte '+it.name+' enviada no WhatsApp!','ok');
-            $('catalog-modal').classList.remove('open');
+            $('catalog-modal').classList.remove('active');
             showConversation(currentConversation, currentHumanTakeover);
           }else{ showToast((r&&r.error)||'Falha ao enviar suíte','error'); }
         }).catch(function(e){ showToast('Erro: '+e.message,'error'); })
@@ -2278,8 +2345,8 @@ if($('catalog-photo-input')) $('catalog-photo-input').addEventListener('change',
 });
 if($('btn-open-catalog')) $('btn-open-catalog').addEventListener('click', openCatalogModal);
 if($('nav-open-catalog')) $('nav-open-catalog').addEventListener('click', openCatalogModal);
-if($('btn-close-catalog')) $('btn-close-catalog').addEventListener('click', function(){ $('catalog-modal').classList.remove('open'); });
-if($('catalog-modal')) $('catalog-modal').addEventListener('click', function(e){ if(e.target===this) this.classList.remove('open'); });
+if($('btn-close-catalog')) $('btn-close-catalog').addEventListener('click', function(){ $('catalog-modal').classList.remove('active'); });
+if($('catalog-modal')) $('catalog-modal').addEventListener('click', function(e){ if(e.target===this) this.classList.remove('active'); });
 
 // MODAL DE DETALHES DO LEAD NO KANBAN
 var modalLeadPhone = null;
@@ -2592,7 +2659,7 @@ function silentRefreshChat(){
       var day=(when&&!isNaN(when.getTime()))?dayLabel(m.timestamp):null;
       if(day&&day!==lastDay){ lastDay=day; var sep=document.createElement('div'); sep.className='msg-day'; sep.textContent=day; box.appendChild(sep); }
       var div=document.createElement('div'); div.className='msg '+(m.role==='user'?'user':'assistant');
-      var sp=document.createElement('span'); sp.textContent=m.content; div.appendChild(sp);
+      appendChatContent(div, m.content);
       var tm=document.createElement('div'); tm.className='msg-time';
       tm.textContent=(when&&!isNaN(when.getTime()))?when.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
       div.appendChild(tm); box.appendChild(div);

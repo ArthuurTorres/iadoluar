@@ -2083,6 +2083,37 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 .cat-desc { font-size: 12px; color: var(--ink-2); line-height: 1.4; }
 .cat-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--line); }
 
+.chat-img-preview {
+  display: block;
+  max-width: 240px;
+  max-height: 240px;
+  border-radius: 10px;
+  object-fit: cover;
+  margin-bottom: 6px;
+  cursor: pointer;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+.chat-audio-player {
+  display: block;
+  width: 230px;
+  height: 36px;
+  margin-bottom: 4px;
+}
+.chat-doc-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
+  font-weight: 600;
+  font-size: 12.5px;
+  text-decoration: none;
+  margin-bottom: 4px;
+}
+.chat-doc-link:hover { text-decoration: underline; }
+
 .nav-badge.danger { background: var(--danger); color: #fff; }
 
 .inc-list { display: flex; flex-direction: column; gap: 14px; }

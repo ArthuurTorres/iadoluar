@@ -1320,6 +1320,30 @@ app.put('/admin/catalog/:id', requireAdmin, (req, res) => {
   }
 });
 
+const CHAT_MEDIA_DIR = path.join(__dirname, '..', 'data', 'chat-media');
+
+function saveChatMediaFile(base64, mimetype, origName) {
+  const cleanB64 = String(base64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+  if (!cleanB64) return null;
+  const mime = String(mimetype || '').toLowerCase();
+  let ext = path.extname(String(origName || '')).replace(/[^a-z0-9.]/gi, '').toLowerCase();
+  if (!ext || ext.length > 6) {
+    if (mime.includes('png')) ext = '.png';
+    else if (mime.includes('webp')) ext = '.webp';
+    else if (mime.includes('jpeg') || mime.includes('jpg')) ext = '.jpg';
+    else if (mime.includes('pdf')) ext = '.pdf';
+    else if (mime.includes('ogg')) ext = '.ogg';
+    else if (mime.includes('mpeg') || mime.includes('mp3')) ext = '.mp3';
+    else if (mime.includes('mp4') || mime.includes('m4a')) ext = '.m4a';
+    else if (mime.includes('webm')) ext = '.webm';
+    else ext = '.bin';
+  }
+  const safeName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`;
+  fs.mkdirSync(CHAT_MEDIA_DIR, { recursive: true });
+  fs.writeFileSync(path.join(CHAT_MEDIA_DIR, safeName), Buffer.from(cleanB64, 'base64'));
+  return safeName;
+}
+
 // POST /admin/conversations/:phone/media — envia imagem ou documento anexado pelo painel
 app.post('/admin/conversations/:phone/media', requireAdmin, async (req, res) => {
   const phone = String(req.params.phone || '').replace(/\D/g, '');
@@ -1329,33 +1353,39 @@ app.post('/admin/conversations/:phone/media', requireAdmin, async (req, res) => 
   try {
     const result = await sendMediaBase64(phone, { base64, mimetype, fileName, caption });
     if (!result.success) return res.status(502).json({ error: result.error || 'Falha ao enviar mídia via WhatsApp' });
+    const savedFile = saveChatMediaFile(base64, mimetype, fileName);
     const isImg = String(mimetype || '').startsWith('image/');
-    const label = isImg ? `[Imagem enviada: ${fileName || 'imagem'}]` : `[Documento enviado: ${fileName || 'arquivo'}]`;
-    const histContent = caption ? `${label} ${caption}` : label;
+    let marker;
+    if (savedFile && isImg) marker = `[IMG:/chat-media/${savedFile}]`;
+    else if (savedFile) marker = `[DOC:/chat-media/${savedFile}|${fileName || savedFile}]`;
+    else marker = isImg ? `[Imagem enviada: ${fileName || 'imagem'}]` : `[Documento enviado: ${fileName || 'arquivo'}]`;
+    const histContent = caption ? `${marker}\n${caption}` : marker;
     appendMessage(phone, 'assistant', histContent);
     triggerHandoff(phone, 'admin_media_reply');
-    logInfo('[admin] Mídia enviada pelo painel', { phone, fileName, mimetype });
-    res.json({ ok: true });
+    logInfo('[admin] Mídia enviada pelo painel', { phone, fileName, mimetype, savedFile });
+    res.json({ ok: true, mediaUrl: savedFile ? `/chat-media/${savedFile}` : null });
   } catch (err) {
     logError('[admin] Erro ao enviar mídia', err.message);
     res.status(500).json({ error: 'Erro ao enviar mídia' });
   }
 });
 
-// POST /admin/conversations/:phone/audio — envia áudio gravado (PTT) pelo painel
+// POST /admin/conversations/:phone/audio — envia áudio gravado (PTT) ou arquivo de áudio pelo painel
 app.post('/admin/conversations/:phone/audio', requireAdmin, async (req, res) => {
   const phone = String(req.params.phone || '').replace(/\D/g, '');
   if (!/^\d{10,15}$/.test(phone)) return res.status(400).json({ error: 'phone inválido' });
-  const { base64, durationSec } = req.body || {};
+  const { base64, mimetype, durationSec } = req.body || {};
   if (!base64) return res.status(400).json({ error: 'Áudio base64 é obrigatório' });
   try {
     const result = await sendWhatsAppAudio(phone, base64);
     if (!result.success) return res.status(502).json({ error: result.error || 'Falha ao enviar áudio via WhatsApp' });
+    const savedFile = saveChatMediaFile(base64, mimetype || 'audio/ogg', 'audio.ogg');
     const dur = durationSec ? ` (${Math.round(Number(durationSec))}s)` : '';
-    appendMessage(phone, 'assistant', `[🎤 Áudio enviado pela equipe${dur}]`);
+    const histContent = savedFile ? `[AUDIO:/chat-media/${savedFile}]${dur ? `\n🎤 Áudio enviado${dur}` : ''}` : `[🎤 Áudio enviado pela equipe${dur}]`;
+    appendMessage(phone, 'assistant', histContent);
     triggerHandoff(phone, 'admin_audio_reply');
-    logInfo('[admin] Áudio enviado pelo painel', { phone, durationSec });
-    res.json({ ok: true });
+    logInfo('[admin] Áudio enviado pelo painel', { phone, durationSec, savedFile });
+    res.json({ ok: true, mediaUrl: savedFile ? `/chat-media/${savedFile}` : null });
   } catch (err) {
     logError('[admin] Erro ao enviar áudio', err.message);
     res.status(500).json({ error: 'Erro ao enviar áudio' });
@@ -1382,7 +1412,8 @@ app.post('/admin/conversations/:phone/catalog', requireAdmin, async (req, res) =
       result = await sendText(phone, caption);
     }
     if (!result.success) return res.status(502).json({ error: result.error || 'Falha ao enviar suíte do catálogo' });
-    appendMessage(phone, 'assistant', caption);
+    const histContent = imgPath ? `[IMG:/catalog-image/${item.imageFile}]\n${caption}` : caption;
+    appendMessage(phone, 'assistant', histContent);
     logInfo('[admin] Suíte do catálogo enviada pelo painel', { phone, room: item.name, withPhoto: !!imgPath });
     res.json({ ok: true, withPhoto: !!imgPath });
   } catch (err) {
@@ -1391,11 +1422,19 @@ app.post('/admin/conversations/:phone/catalog', requireAdmin, async (req, res) =
   }
 });
 
-// Serve fotos salvas do catálogo de suítes
+// Serve fotos salvas do catálogo de suítes e mídias enviadas no chat
 app.get('/catalog-image/:file', (req, res) => {
   const imgPath = getCatalogImagePath(req.params.file);
   if (!imgPath) return res.status(404).end();
   res.sendFile(imgPath);
+});
+
+app.get('/chat-media/:file', (req, res) => {
+  const name = String(req.params.file || '');
+  if (!/^[a-z0-9._-]+$/i.test(name)) return res.status(400).end();
+  const full = path.join(CHAT_MEDIA_DIR, name);
+  if (!fs.existsSync(full)) return res.status(404).end();
+  res.sendFile(full);
 });
 
 // Admin panel (public page; endpoints still require token)
