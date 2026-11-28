@@ -1466,7 +1466,7 @@ function fallbackCatalogRooms() {
   }));
 }
 
-// GET /admin/calendar — sincroniza mapa de reservas do Hospedin + pré-reservas locais + remanejamentos
+// GET /admin/calendar — sincroniza mapa de reservas do Hospedin (modo consulta / somente leitura)
 app.get('/admin/calendar', requireAdmin, async (req, res) => {
   try {
     const def = defaultCalendarWindow();
@@ -1478,16 +1478,15 @@ app.get('/admin/calendar', requireAdmin, async (req, res) => {
     const includeCanceled = req.query.includeCanceled === '1' || req.query.includeCanceled === 'true';
 
     const pms = await getCalendarData({ startDate, endDate, includeCanceled, forceRefresh });
-    const holds = calendarStore.listHolds();
-    const plannedMoves = calendarStore.listPlannedMoves();
 
     const rooms = (pms.ok && pms.rooms.length > 0) ? pms.rooms : fallbackCatalogRooms();
     res.json({
       ok: true,
+      readOnly: true,
       hospedinConnected: Boolean(pms.ok),
-      warning: pms.ok ? null : (pms.error || 'Hospedin indisponível — exibindo suítes do catálogo e pré-reservas locais.'),
+      warning: pms.ok ? null : (pms.error || 'Hospedin indisponível — exibindo suítes do catálogo.'),
       scope: pms.scope || 'read',
-      canWriteHospedin: String(pms.scope || '').includes('write'),
+      canWriteHospedin: false,
       startDate,
       endDate,
       syncedAt: pms.syncedAt || new Date().toISOString(),
@@ -1495,8 +1494,6 @@ app.get('/admin/calendar', requireAdmin, async (req, res) => {
       rooms,
       bookings: pms.bookings || [],
       availabilities: pms.availabilities || {},
-      holds,
-      plannedMoves,
     });
   } catch (err) {
     logError('[admin] Falha ao carregar calendário Hospedin', err.message);
@@ -1524,69 +1521,12 @@ app.post('/admin/calendar/quote', requireAdmin, (req, res) => {
   }
 });
 
-// POST /admin/calendar/holds — cria pré-reserva ou bloqueio local
-app.post('/admin/calendar/holds', requireAdmin, (req, res) => {
-  try {
-    const hold = calendarStore.createHold(req.body || {});
-    logInfo('[admin] Pré-reserva/bloqueio criado no calendário', { id: hold.id, room: hold.roomTitle, checkIn: hold.checkIn, checkOut: hold.checkOut });
-    res.status(201).json({ ok: true, hold });
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
-
-// PUT /admin/calendar/holds/:id — move, redimensiona ou edita pré-reserva/bloqueio local
-app.put('/admin/calendar/holds/:id', requireAdmin, (req, res) => {
-  try {
-    const updated = calendarStore.updateHold(req.params.id, req.body || {});
-    if (!updated) return res.status(404).json({ error: 'Pré-reserva não encontrada' });
-    logInfo('[admin] Pré-reserva atualizada no calendário', { id: updated.id, room: updated.roomTitle, checkIn: updated.checkIn, checkOut: updated.checkOut });
-    res.json({ ok: true, hold: updated });
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
-
-// DELETE /admin/calendar/holds/:id — remove pré-reserva/bloqueio local
-app.delete('/admin/calendar/holds/:id', requireAdmin, (req, res) => {
-  try {
-    const deleted = calendarStore.deleteHold(req.params.id);
-    if (!deleted) return res.status(404).json({ error: 'Pré-reserva não encontrada' });
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// POST /admin/calendar/moves — registra remanejamento planejado de reserva do Hospedin
-app.post('/admin/calendar/moves', requireAdmin, (req, res) => {
-  try {
-    const result = calendarStore.upsertPlannedMove(req.body || {});
-    res.json({ ok: true, ...result, plannedMoves: calendarStore.listPlannedMoves() });
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
-
-// DELETE /admin/calendar/moves/:bookingId — desfaz ou marca como aplicado um remanejamento
-app.delete('/admin/calendar/moves/:bookingId', requireAdmin, (req, res) => {
-  try {
-    calendarStore.deletePlannedMove(req.params.bookingId);
-    res.json({ ok: true, plannedMoves: calendarStore.listPlannedMoves() });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// DELETE /admin/calendar/moves — limpa todos os remanejamentos planejados
-app.delete('/admin/calendar/moves', requireAdmin, (_req, res) => {
-  try {
-    const cleared = calendarStore.clearPlannedMoves();
-    res.json({ ok: true, cleared, plannedMoves: [] });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+// Rotas de registro/movimentação bloqueadas intencionalmente (mapa em modo consulta)
+const CALENDAR_LOCKED_MSG = 'Registro e movimentação pelo mapa de reservas estão bloqueados (modo consulta).';
+app.all('/admin/calendar/holds', requireAdmin, (_req, res) => res.status(403).json({ ok: false, error: CALENDAR_LOCKED_MSG }));
+app.all('/admin/calendar/holds/:id', requireAdmin, (_req, res) => res.status(403).json({ ok: false, error: CALENDAR_LOCKED_MSG }));
+app.all('/admin/calendar/moves', requireAdmin, (_req, res) => res.status(403).json({ ok: false, error: CALENDAR_LOCKED_MSG }));
+app.all('/admin/calendar/moves/:bookingId', requireAdmin, (_req, res) => res.status(403).json({ ok: false, error: CALENDAR_LOCKED_MSG }));
 
 // Admin panel (public page; endpoints still require token)
 app.get('/admin.css', (_req, res) => {
