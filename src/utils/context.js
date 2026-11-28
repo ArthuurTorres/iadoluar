@@ -1228,6 +1228,23 @@ function getAiMetrics() {
   };
 }
 
+function getAiSpentSince(sinceIso) {
+  const d = getDb();
+  const row = d.prepare(`
+    SELECT
+      COUNT(*) AS calls,
+      COALESCE(SUM(total_tokens), 0) AS totalTokens,
+      COALESCE(SUM(estimated_cost_usd), 0) AS costUsd
+    FROM ai_usage
+    WHERE created_at >= ?
+  `).get(String(sinceIso || '1970-01-01T00:00:00.000Z'));
+  return {
+    calls: Number(row?.calls || 0),
+    totalTokens: Number(row?.totalTokens || 0),
+    costUsd: Number(row?.costUsd || 0),
+  };
+}
+
 /**
  * Retorna ações estruturadas de follow-up para leads nas etapas iniciais
  * ('novo', 'qualificacao', 'cotacao') cuja última mensagem foi da IA:
@@ -1351,6 +1368,7 @@ module.exports = {
   estimateLlmCostUsd,
   recordAiUsage,
   getAiMetrics,
+  getAiSpentSince,
   getFollowupCandidates,
   markFollowupSent,
 };

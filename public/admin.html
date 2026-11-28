@@ -282,6 +282,25 @@
             <div class="kpi-mini-sub" id="metric-backup-count">0 backups salvos</div>
           </div>
         </div>
+
+        <!-- Saldo Restante de Créditos da IA -->
+        <div class="ai-credits-bar" id="ai-credits-bar">
+          <div class="ai-cr-left">
+            <div class="ai-cr-head">
+              <span class="ai-cr-title">Saldo Restante de Créditos da IA</span>
+              <span id="ai-cr-pill" class="pill pill-neutral" style="font-size:10.5px;height:20px">Não configurado</span>
+            </div>
+            <div class="ai-cr-vals">
+              <strong id="ai-cr-remaining">—</strong>
+              <span id="ai-cr-detail" class="ai-cr-detail">Informe o saldo atual da sua conta OpenAI para descontarmos automaticamente a cada atendimento.</span>
+            </div>
+            <div class="ai-cr-meter" id="ai-cr-meter" style="display:none"><div class="ai-cr-meter-fill" id="ai-cr-meter-fill" style="width:0%"></div></div>
+          </div>
+          <div class="ai-cr-actions">
+            <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" title="Ver saldo oficial no painel da OpenAI"><svg class="ico ico-sm"><use href="#i-external"/></svg> OpenAI Billing</a>
+            <button type="button" class="btn btn-brand btn-sm" id="btn-open-ai-credits">Ajustar saldo / Recarga</button>
+          </div>
+        </div>
       </section>
 
       <!-- Main Split -->
@@ -1260,6 +1279,40 @@
 <!-- FLOATING HOVER POPOVER FOR BOOKING BARS -->
 <div id="cal-tooltip" class="cal-tooltip" aria-hidden="true"></div>
 
+<!-- MODAL AJUSTAR SALDO / RECARGA DE CRÉDITOS DA IA -->
+<div id="ai-credits-modal" class="overlay" role="dialog" aria-modal="true" aria-label="Saldo de Créditos da IA">
+  <div class="modal" style="max-width:440px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <h2 style="font-size:18px">Saldo de Créditos da IA</h2>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-close-ai-credits">✕</button>
+    </div>
+    <p style="font-size:12.5px;color:var(--ink-3);margin-bottom:14px;line-height:1.45">
+      A OpenAI não libera o saldo pré-pago via chave comum de API. Informe aqui o saldo atual (ou uma nova recarga) e o painel <strong>desconta automaticamente</strong> o custo estimado de cada resposta da IA em tempo real.
+    </p>
+    <div class="field" style="margin-bottom:10px">
+      <label for="ac-mode">Ação</label>
+      <select id="ac-mode" class="select">
+        <option value="set">Definir saldo atual exato (sincronizar com OpenAI)</option>
+        <option value="add">Somar nova recarga ao saldo atual (+)</option>
+      </select>
+    </div>
+    <div class="cal-form-grid" style="margin-bottom:14px">
+      <div class="field">
+        <label for="ac-amount">Valor (US$)</label>
+        <input type="number" id="ac-amount" class="input" min="0" step="0.01" placeholder="Ex.: 10.00">
+      </div>
+      <div class="field">
+        <label for="ac-alert">Avisar abaixo de (US$)</label>
+        <input type="number" id="ac-alert" class="input" min="0" step="0.5" value="1.00">
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-ai-credits">Cancelar</button>
+      <button type="button" class="btn btn-brand btn-sm" id="btn-save-ai-credits"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar saldo</button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL ALERTA DE CONFIRMAÇÃO PARA DESATIVAR A IA -->
 <div id="ai-disable-confirm-modal" class="overlay" role="dialog" aria-modal="true" aria-label="Confirmar desativação da IA">
   <div class="modal" style="max-width:420px">
@@ -1583,6 +1636,7 @@ function loadAiMetrics(){
     if($('metric-incidents-total')) $('metric-incidents-total').textContent = Number(inc.total || 0) + ' registrados no total';
     if($('metric-backup-last')) $('metric-backup-last').textContent = bks.length ? bks[0].name.replace('conversations-','').replace('.db','') : 'Pendente';
     if($('metric-backup-count')) $('metric-backup-count').textContent = bks.length + ' backup(s) mantidos (máx 7)';
+    renderAiCreditsWidget(d.credits);
   }).catch(function(){});
   api('/admin/settings').then(function(s){
     if(!s) return;
@@ -1590,6 +1644,63 @@ function loadAiMetrics(){
     if($('btn-toggle-followup')) $('btn-toggle-followup').textContent = currentFollowupEnabled ? 'Follow-up: ATIVO (' + (s.followupIdleHours || 4) + 'h → ' + (s.followupSecondDelayHours || 24) + 'h → Sem Contato)' : 'Follow-up: PAUSADO';
   }).catch(function(){});
 }
+function renderAiCreditsWidget(cr){
+  if(!cr) return;
+  var rem=$('ai-cr-remaining'), det=$('ai-cr-detail'), pill=$('ai-cr-pill'), meter=$('ai-cr-meter'), fill=$('ai-cr-meter-fill'), bar=$('ai-credits-bar');
+  if(!cr.configured){
+    if(rem) rem.textContent='Não configurado';
+    if(pill){ pill.className='pill pill-neutral'; pill.textContent='Configure seu saldo'; }
+    if(meter) meter.style.display='none';
+    if(bar) bar.classList.remove('is-low');
+    return;
+  }
+  if(rem) rem.textContent='US$ '+Number(cr.remainingUsd||0).toFixed(2);
+  var pct=Number(cr.remainingPct||0);
+  var daysTxt = (cr.estimatedDaysLeft != null)
+    ? (cr.estimatedDaysLeft > 365 ? ' · > 1 ano no ritmo atual' : ' · ~'+cr.estimatedDaysLeft+' dia(s) no ritmo atual')
+    : '';
+  if(det) det.textContent='Restam '+pct+'% de US$ '+Number(cr.initialBalanceUsd||0).toFixed(2)+' · gasto desde o ajuste: US$ '+Number(cr.spentSinceUsd||0).toFixed(4)+daysTxt;
+  if(pill){
+    pill.className='pill '+(cr.lowBalance?'pill-danger':(pct<=25?'pill-warn':'pill-ok'));
+    pill.textContent=cr.lowBalance?'Saldo baixo!':(pct+'% disponível');
+  }
+  if(meter) meter.style.display='block';
+  if(fill){
+    fill.style.width=pct+'%';
+    fill.className='ai-cr-meter-fill'+(cr.lowBalance?' low':(pct<=25?' mid':''));
+  }
+  if(bar) bar.classList.toggle('is-low', !!cr.lowBalance);
+  if($('ac-alert')) $('ac-alert').value=String(cr.alertThresholdUsd ?? 1);
+}
+
+if($('btn-open-ai-credits')) $('btn-open-ai-credits').addEventListener('click', function(){
+  $('ai-credits-modal').classList.add('active');
+  setTimeout(function(){ if($('ac-amount')) $('ac-amount').focus(); }, 60);
+});
+['btn-close-ai-credits','btn-cancel-ai-credits'].forEach(function(id){
+  if($(id)) $(id).addEventListener('click', function(){ $('ai-credits-modal').classList.remove('active'); });
+});
+if($('ai-credits-modal')) $('ai-credits-modal').addEventListener('click', function(ev){
+  if(ev.target===$('ai-credits-modal')) $('ai-credits-modal').classList.remove('active');
+});
+if($('btn-save-ai-credits')) $('btn-save-ai-credits').addEventListener('click', function(){
+  var mode=$('ac-mode').value, amount=$('ac-amount').value, alertVal=$('ac-alert').value;
+  if(amount==='' || isNaN(Number(amount)) || Number(amount)<0){
+    showToast('Informe um valor em US$ válido','error'); return;
+  }
+  var btn=this; btn.disabled=true;
+  api('/admin/ai-credits',{method:'PUT',body:{mode:mode,amountUsd:Number(amount),alertThresholdUsd:Number(alertVal||1)}}).then(function(d){
+    if(d && d.ok){
+      renderAiCreditsWidget(d.credits);
+      $('ac-amount').value='';
+      $('ai-credits-modal').classList.remove('active');
+      showToast('Saldo de créditos da IA atualizado!','ok');
+    } else {
+      showToast((d&&d.error)||'Erro ao salvar saldo','error');
+    }
+  }).finally(function(){ btn.disabled=false; });
+});
+
 if($('btn-toggle-followup')) $('btn-toggle-followup').addEventListener('click', function(){
   var next = !currentFollowupEnabled;
   api('/admin/settings', { method:'POST', body:{ followupEnabled: next } }).then(function(r){

@@ -33,6 +33,7 @@ const {
   listAiIncidents,
   resolveAiIncident,
   getAiMetrics,
+  getAiSpentSince,
 } = require('./utils/context');
 const { runBackupNow, listBackups, startBackupScheduler } = require('./utils/backup');
 const { runFollowupCycle, startFollowupScheduler } = require('./utils/followup');
@@ -1276,10 +1277,109 @@ app.post('/admin/llm/restore', (req, res) => {
   }
 });
 
+// ── Controle de Saldo / Créditos da IA (desconto automático pelo uso real) ──
+const AI_CREDITS_FILE = path.join(__dirname, '..', 'data', 'ai-credits.json');
+
+function readAiCreditsFile() {
+  try {
+    if (!fs.existsSync(AI_CREDITS_FILE)) return null;
+    const parsed = JSON.parse(fs.readFileSync(AI_CREDITS_FILE, 'utf-8'));
+    if (!parsed || typeof parsed !== 'object') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function getAiCreditsSummary(aiMetrics) {
+  const raw = readAiCreditsFile();
+  const m7 = aiMetrics?.last7d || { costUsd: 0 };
+  const m30 = aiMetrics?.last30d || { costUsd: 0 };
+  const avgDailyUsd = m7.costUsd > 0 ? (m7.costUsd / 7) : (m30.costUsd / 30);
+
+  if (!raw || typeof raw.initialBalanceUsd !== 'number') {
+    return {
+      configured: false,
+      initialBalanceUsd: null,
+      spentSinceUsd: 0,
+      remainingUsd: null,
+      remainingPct: null,
+      avgDailyUsd,
+      estimatedDaysLeft: null,
+      alertThresholdUsd: 1,
+      lowBalance: false,
+      setAt: null,
+    };
+  }
+
+  const setAt = raw.setAt || new Date().toISOString();
+  const spent = getAiSpentSince(setAt);
+  const initialBalanceUsd = Math.max(0, Number(raw.initialBalanceUsd || 0));
+  const spentSinceUsd = Math.max(0, Number(spent.costUsd || 0));
+  const remainingUsd = Math.max(0, initialBalanceUsd - spentSinceUsd);
+  const remainingPct = initialBalanceUsd > 0 ? Math.max(0, Math.min(100, Math.round((remainingUsd / initialBalanceUsd) * 100))) : 0;
+  const alertThresholdUsd = Math.max(0, Number(raw.alertThresholdUsd ?? 1));
+  const estimatedDaysLeft = avgDailyUsd > 0.00001 ? Math.floor(remainingUsd / avgDailyUsd) : null;
+
+  return {
+    configured: true,
+    initialBalanceUsd,
+    spentSinceUsd,
+    callsSince: spent.calls,
+    remainingUsd,
+    remainingPct,
+    avgDailyUsd,
+    estimatedDaysLeft,
+    alertThresholdUsd,
+    lowBalance: remainingUsd <= alertThresholdUsd,
+    setAt,
+  };
+}
+
+app.get('/admin/ai-credits', requireAdmin, (_req, res) => {
+  try {
+    const ai = getAiMetrics();
+    res.json({ ok: true, credits: getAiCreditsSummary(ai) });
+  } catch (err) {
+    res.status(500).json({ error: 'Falha ao ler saldo da IA' });
+  }
+});
+
+app.put('/admin/ai-credits', requireAdmin, (req, res) => {
+  try {
+    const { mode = 'set', amountUsd, alertThresholdUsd } = req.body || {};
+    const val = Number(String(amountUsd ?? '').replace(',', '.'));
+    if (!Number.isFinite(val) || val < 0) {
+      return res.status(400).json({ error: 'Informe um valor em US$ válido (>= 0).' });
+    }
+    const ai = getAiMetrics();
+    const cur = getAiCreditsSummary(ai);
+    const nextBalance = mode === 'add'
+      ? Math.max(0, (cur.configured ? cur.remainingUsd : 0) + val)
+      : val;
+    const nextAlert = alertThresholdUsd != null && Number.isFinite(Number(alertThresholdUsd))
+      ? Math.max(0, Number(alertThresholdUsd))
+      : (cur.alertThresholdUsd ?? 1);
+
+    const payload = {
+      initialBalanceUsd: Math.round(nextBalance * 10000) / 10000,
+      alertThresholdUsd: Math.round(nextAlert * 100) / 100,
+      setAt: new Date().toISOString(),
+    };
+    fs.mkdirSync(path.dirname(AI_CREDITS_FILE), { recursive: true });
+    fs.writeFileSync(AI_CREDITS_FILE, JSON.stringify(payload, null, 2), 'utf-8');
+    logInfo('[admin] Saldo de créditos IA atualizado', { mode, nextBalance: payload.initialBalanceUsd });
+    res.json({ ok: true, credits: getAiCreditsSummary(ai) });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Falha ao salvar saldo' });
+  }
+});
+
 // GET /admin/metrics — métricas de funil, tokens/custo IA, latência e backups
 app.get('/admin/metrics', requireAdmin, (req, res) => {
   try {
     const ai = getAiMetrics();
+    const credits = getAiCreditsSummary(ai);
     const { kpis } = getKanbanAndKpis(new Set(listHandoffs().map(h => String(h.phone).replace(/\D/g, ''))));
     const counts = (kpis && kpis.stageCounts) || {};
     const total = Number(kpis?.totalLeads || 0);
@@ -1291,6 +1391,7 @@ app.get('/admin/metrics', requireAdmin, (req, res) => {
     res.json({
       ok: true,
       ai,
+      credits,
       funnel: {
         totalLeads: total,
         stageCounts: counts,
