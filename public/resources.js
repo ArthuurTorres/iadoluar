@@ -318,9 +318,44 @@
     });
   }
 
+  var inlineQuoteState = {
+    rec: null,
+    selectedName: null,
+    includeLink: true,
+    includeGreeting: true,
+  };
+
+  function buildInlineQuoteMessage(rec, s) {
+    if (!rec || !s) return '';
+    var parts = [];
+    if (inlineQuoteState.includeGreeting) {
+      parts.push('Olá! Tudo bem? 😊');
+      parts.push('Temos disponibilidade para as datas solicitadas! A melhor opção para o seu grupo é a *Suíte ' + s.name + '*:');
+      parts.push('');
+    }
+    if (s.baseQuoteText) {
+      parts.push(s.baseQuoteText);
+    } else {
+      parts.push('📅 Check-in: ' + rec.checkInBR + ' (a partir das 14h)');
+      parts.push('📅 Check-out: ' + rec.checkOutBR + ' (até as 12h)');
+      parts.push('✨ Suíte: ' + s.name + ' (até ' + s.capacity + ' pessoas)');
+    }
+    if (inlineQuoteState.includeLink && s.link) {
+      parts.push('');
+      parts.push('📸 Ver fotos e detalhes da Suíte ' + s.name + ':');
+      parts.push(s.link);
+    }
+    if (inlineQuoteState.includeGreeting) {
+      parts.push('');
+      parts.push('Ficou alguma dúvida ou podemos garantir essa reserva para você? 🏡✨');
+    }
+    return parts.join('\n');
+  }
+
   function renderInlineQuoteResults(rec) {
     var box = $('fq-results');
     if (!box) return;
+    inlineQuoteState.rec = rec;
     var all = (rec.recommended || []).concat(rec.oversized || []);
     if (!rec.available || !all.length) {
       box.innerHTML =
@@ -328,54 +363,92 @@
       return;
     }
 
-    box.innerHTML = '';
-    all.forEach(function (s, idx) {
+    if (!inlineQuoteState.selectedName || !all.some(function (x) { return x.name === inlineQuoteState.selectedName; })) {
+      inlineQuoteState.selectedName = (rec.bestSuite && rec.bestSuite.name) || all[0].name;
+    }
+
+    var activeSuite = all.find(function (x) { return x.name === inlineQuoteState.selectedName; }) || all[0];
+    var msgText = buildInlineQuoteMessage(rec, activeSuite);
+
+    var suitesHtml = all.map(function (s) {
       var isBest = rec.bestSuite && s.name === rec.bestSuite.name;
+      var isSel = s.name === activeSuite.name;
       var priceTxt = (s.quote && s.quote.ok)
         ? Number(s.quote.total).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
         : 'Sob consulta';
       var thumb = s.imageUrl
         ? '<img src="' + escHtml(s.imageUrl) + '" alt="" class="cal-room-thumb sm">'
         : '';
+      return '<button type="button" class="fq-suite-pick' + (isBest ? ' is-best' : '') + (isSel ? ' is-selected' : '') + '" data-fq-suite="' + escHtml(s.name) + '">' +
+        thumb +
+        '<div style="flex:1;min-width:0;text-align:left">' +
+          '<div class="fq-si-name">Suíte ' + escHtml(s.name) + (isBest ? ' <span class="cal-qs-best-badge" style="font-size:9px;padding:1px 5px">★ Melhor</span>' : '') + '</div>' +
+          '<div class="fq-si-meta">até ' + s.capacity + 'p · ' + priceTxt + '</div>' +
+        '</div>' +
+        '<span class="fq-radio' + (isSel ? ' on' : '') + '"></span>' +
+      '</button>';
+    }).join('');
 
-      var fullMsg = [
-        'Temos disponibilidade! A melhor opção para vocês é a *Suíte ' + s.name + '*:',
-        '',
-        s.baseQuoteText || '',
-        s.link ? ('\n📸 Fotos da suíte:\n' + s.link) : '',
-      ].filter(Boolean).join('\n');
-
-      var card = document.createElement('div');
-      card.className = 'fq-suite-item' + (isBest ? ' is-best' : '');
-      card.innerHTML =
-        '<div class="fq-si-top">' +
-          thumb +
-          '<div style="flex:1;min-width:0">' +
-            '<div class="fq-si-name">Suíte ' + escHtml(s.name) + (isBest ? ' <span class="cal-qs-best-badge" style="font-size:9px;padding:1px 5px">★ Melhor</span>' : '') + '</div>' +
-            '<div class="fq-si-meta">até ' + s.capacity + 'p · ' + priceTxt + '</div>' +
+    box.innerHTML =
+      '<div class="fq-section-lbl">1. Escolha a suíte (' + all.length + ' disponíveis)</div>' +
+      '<div class="fq-pick-list">' + suitesHtml + '</div>' +
+      '<div class="fq-preview-card">' +
+        '<div class="fq-prev-head">' +
+          '<span class="fq-section-lbl" style="margin:0">2. Prévia no WhatsApp (editável)</span>' +
+          '<div class="fq-prev-toggles">' +
+            '<label class="cal-qs-chk"><input type="checkbox" id="fq-chk-link"' + (inlineQuoteState.includeLink ? ' checked' : '') + '> Fotos</label>' +
+            '<label class="cal-qs-chk"><input type="checkbox" id="fq-chk-greet"' + (inlineQuoteState.includeGreeting ? ' checked' : '') + '> Saudação</label>' +
           '</div>' +
         '</div>' +
+        '<div class="fq-wa-wrap">' +
+          '<textarea id="fq-wa-textarea" class="fq-wa-textarea" rows="8" spellcheck="false">' + escHtml(msgText) + '</textarea>' +
+        '</div>' +
         '<div class="fq-si-acts">' +
-          '<button type="button" class="btn btn-ghost btn-sm" data-fq-ins="1">Inserir</button>' +
-          '<button type="button" class="btn btn-brand btn-sm" data-fq-send="1">Enviar cotação</button>' +
-        '</div>';
+          '<button type="button" class="btn btn-ghost btn-sm" id="fq-btn-copy"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar</button>' +
+          '<button type="button" class="btn btn-brand btn-sm" id="fq-btn-send"><svg class="ico ico-sm"><use href="#i-send"/></svg> Enviar no WhatsApp</button>' +
+        '</div>' +
+      '</div>';
 
-      card.querySelector('[data-fq-ins]').addEventListener('click', function () {
-        bridge().insertIntoReply(fullMsg);
-        bridge().showToast('Cotação inserida no campo!', 'ok');
+    box.querySelectorAll('[data-fq-suite]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        inlineQuoteState.selectedName = btn.dataset.fqSuite;
+        renderInlineQuoteResults(rec);
       });
-      card.querySelector('[data-fq-send]').addEventListener('click', function () {
+    });
+
+    if ($('fq-chk-link')) {
+      $('fq-chk-link').addEventListener('change', function () {
+        inlineQuoteState.includeLink = this.checked;
+        if ($('fq-wa-textarea')) $('fq-wa-textarea').value = buildInlineQuoteMessage(rec, activeSuite);
+      });
+    }
+    if ($('fq-chk-greet')) {
+      $('fq-chk-greet').addEventListener('change', function () {
+        inlineQuoteState.includeGreeting = this.checked;
+        if ($('fq-wa-textarea')) $('fq-wa-textarea').value = buildInlineQuoteMessage(rec, activeSuite);
+      });
+    }
+    if ($('fq-btn-copy')) {
+      $('fq-btn-copy').addEventListener('click', function () {
+        var txt = $('fq-wa-textarea') ? $('fq-wa-textarea').value : msgText;
+        navigator.clipboard.writeText(txt).then(function () {
+          bridge().showToast('Cotação copiada!', 'ok');
+        });
+      });
+    }
+    if ($('fq-btn-send')) {
+      $('fq-btn-send').addEventListener('click', function () {
+        var txt = ($('fq-wa-textarea') ? $('fq-wa-textarea').value : msgText).trim();
+        if (!txt) return;
         var b = this;
         b.disabled = true;
         b.textContent = 'Enviando...';
-        bridge().sendReplyText(fullMsg).finally(function () {
+        bridge().sendReplyText(txt).finally(function () {
           b.disabled = false;
-          b.textContent = 'Enviar cotação';
+          b.innerHTML = '<svg class="ico ico-sm"><use href="#i-send"/></svg> Enviar no WhatsApp';
         });
       });
-
-      box.appendChild(card);
-    });
+    }
   }
 
   function toggleChatPanel(forceOpen) {
