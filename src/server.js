@@ -498,7 +498,7 @@ const evolutionWebhookHandler = async (req, res) => {
       const mimetype = audioMsg.mimetype || 'audio/ogg';
       // Se base64 não veio diretamente, tenta obter via endpoint da Evolution API (descriptografa o áudio)
       if (!base64Data) {
-        const instanceName = body?.instance || data?.metadata?.instance || 'triveleads';
+        const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'casaraodoluar';
         const messageKey = data.key;
         if (messageKey) {
           logInfo('[stt] No inline base64, fetching from Evolution API', { phoneNumber, instanceName });
@@ -556,7 +556,7 @@ const evolutionWebhookHandler = async (req, res) => {
       try {
         let imgB64 = imgMsg.base64 || null;
         if (!imgB64 && data.key) {
-          const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'triveleads';
+          const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'casaraodoluar';
           const apiKey = process.env.EVOLUTION_API_KEY;
           const baseUrl = (process.env.EVOLUTION_API_URL && process.env.EVOLUTION_API_URL.trim()) || 'https://api.fluxixy.com';
           if (apiKey) {
@@ -620,7 +620,7 @@ const evolutionWebhookHandler = async (req, res) => {
       try {
         let docB64 = docMsg.base64 || null;
         if (!docB64 && data.key) {
-          const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'triveleads';
+          const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'casaraodoluar';
           const apiKey = process.env.EVOLUTION_API_KEY;
           const baseUrl = (process.env.EVOLUTION_API_URL && process.env.EVOLUTION_API_URL.trim()) || 'https://api.fluxixy.com';
           if (apiKey) {
