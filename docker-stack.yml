@@ -1,0 +1,36 @@
+version: "3.8"
+
+services:
+  ia-sdr:
+    image: ia-sdr-pousada-ia-sdr:latest
+    command: node --watch src/server.js
+    environment:
+      - NODE_ENV=development
+    ports:
+      - "4000:4000"
+    volumes:
+      - /root/ia-sdr-pousada/.env:/app/.env:ro
+      - /root/ia-sdr-pousada/data:/app/data
+      - /root/ia-sdr-pousada/src:/app/src
+      - /root/ia-sdr-pousada/public:/app/public
+    networks:
+      - FluxixyNet
+      - ia-sdr-evo-net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.casarao.rule=Host(`casarao.fluxixy.com`)"
+        - "traefik.http.routers.casarao.entrypoints=websecure"
+        - "traefik.http.routers.casarao.tls.certresolver=letsencryptresolver"
+        - "traefik.http.routers.casarao.service=casarao"
+        - "traefik.http.services.casarao.loadbalancer.server.port=4000"
+        - "traefik.http.services.casarao.loadbalancer.passHostHeader=true"
+
+networks:
+  FluxixyNet:
+    external: true
+  ia-sdr-evo-net:
+    external: true
