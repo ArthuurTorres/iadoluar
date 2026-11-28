@@ -1254,6 +1254,14 @@ app.get('/admin.css', (_req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'admin.css'));
 });
 
+app.get('/logo-casarao.png', (_req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'logo-casarao.png'));
+});
+
+app.get('/logo-casarao-white.png', (_req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'logo-casarao-white.png'));
+});
+
 app.get('/favicon.svg', (_req, res) => {
   res.type('image/svg+xml').sendFile(path.join(__dirname, '..', 'public', 'favicon.svg'));
 });

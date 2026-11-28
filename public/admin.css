@@ -1,59 +1,59 @@
 /* ==========================================================================
-   LUAR OS — Casarão do Luar · Concierge Operating System
-   Arquitetura criada do zero:
-   - Rail lateral escuro em Azul-Noite Costeiro (#13222b) com controle global da IA
-   - Palco principal em Alabastro (#f7f5f0) com cartões brancos nítidos e borda hairline
-   - Acento Terracota Dourada (#c2663e) + Verde Botânico (#1b7a53) + Âmbar (#b87314)
-   - Tipografia: Fraunces (editorial) + Plus Jakarta Sans (UI) + JetBrains Mono (dados)
+   LUAR OS — Casarão do Luar · Pousada & Bistrô
+   Identidade visual harmonizada com a marca oficial (#483d01):
+   - Rail lateral escuro em Oliva Profundo (#483d01) com logo oficial branca
+   - Palco principal em Linho Claro (#f7f5ee) com cartões marfim nítidos
+   - Acento Oliva Dourado (#7d6a0a) + Verde Botânico (#246b45) + Âmbar (#b67712)
+   - Tipografia: Cormorant Garamond (editorial) + Outfit (UI geométrica) + JetBrains Mono
    ========================================================================== */
 
 :root {
-  /* Sidebar escura (Noite de Luar) */
-  --rail-bg: #13222b;
-  --rail-surface: #1b2e3a;
-  --rail-surface-hi: #233a48;
-  --rail-border: rgba(245, 239, 230, 0.09);
-  --rail-ink: #f5efe6;
-  --rail-ink-2: rgba(245, 239, 230, 0.68);
-  --rail-ink-3: rgba(245, 239, 230, 0.44);
+  /* Sidebar escura (Oliva Oficial Casarão do Luar) */
+  --rail-bg: #483d01;
+  --rail-surface: #584b06;
+  --rail-surface-hi: #695a0b;
+  --rail-border: rgba(250, 247, 238, 0.12);
+  --rail-ink: #faf7ee;
+  --rail-ink-2: rgba(250, 247, 238, 0.76);
+  --rail-ink-3: rgba(250, 247, 238, 0.50);
 
-  /* Palco claro (Alabastro & Papel) */
-  --canvas: #f6f4ef;
-  --surface: #ffffff;
-  --surface-2: #f1eee7;
-  --surface-3: #e7e2d8;
+  /* Palco claro (Linho & Marfim) */
+  --canvas: #f7f5ee;
+  --surface: #fffefb;
+  --surface-2: #f1ede0;
+  --surface-3: #e6e0cd;
 
   /* Bordas */
-  --line: rgba(19, 34, 43, 0.085);
-  --line-hi: rgba(19, 34, 43, 0.16);
-  --line-focus: rgba(194, 102, 62, 0.55);
+  --line: rgba(72, 61, 1, 0.10);
+  --line-hi: rgba(72, 61, 1, 0.20);
+  --line-focus: rgba(125, 106, 10, 0.55);
 
   /* Tintas */
-  --ink: #13222b;
-  --ink-2: #4a555c;
-  --ink-3: #717c84;
-  --ink-4: #959fa6;
+  --ink: #24200a;
+  --ink-2: #524d36;
+  --ink-3: #7a7459;
+  --ink-4: #a09a80;
 
   /* Acentos */
-  --brand: #c2663e;
-  --brand-hi: #a8522d;
-  --brand-soft: rgba(194, 102, 62, 0.10);
-  --brand-line: rgba(194, 102, 62, 0.28);
+  --brand: #7d6a0a;
+  --brand-hi: #5f5005;
+  --brand-soft: rgba(125, 106, 10, 0.11);
+  --brand-line: rgba(125, 106, 10, 0.30);
 
-  --ok: #1b7a53;
-  --ok-soft: rgba(27, 122, 83, 0.11);
-  --ok-line: rgba(27, 122, 83, 0.28);
+  --ok: #246b45;
+  --ok-soft: rgba(36, 107, 69, 0.11);
+  --ok-line: rgba(36, 107, 69, 0.28);
 
-  --warn: #b87314;
-  --warn-soft: rgba(184, 115, 20, 0.11);
-  --warn-line: rgba(184, 115, 20, 0.28);
+  --warn: #b67712;
+  --warn-soft: rgba(182, 119, 18, 0.11);
+  --warn-line: rgba(182, 119, 18, 0.28);
 
-  --danger: #c03e38;
-  --danger-soft: rgba(192, 62, 56, 0.10);
-  --danger-line: rgba(192, 62, 56, 0.30);
+  --danger: #b84238;
+  --danger-soft: rgba(184, 66, 56, 0.10);
+  --danger-line: rgba(184, 66, 56, 0.30);
 
-  --info: #226085;
-  --info-soft: rgba(34, 96, 133, 0.10);
+  --info: #2b6472;
+  --info-soft: rgba(43, 100, 114, 0.10);
 
   /* Geometria */
   --rail-w: 256px;
@@ -64,13 +64,13 @@
   --r-pill: 999px;
 
   /* Sombras */
-  --sh-sm: 0 1px 2px rgba(19, 34, 43, 0.04), 0 2px 8px rgba(19, 34, 43, 0.03);
-  --sh-md: 0 8px 24px rgba(19, 34, 43, 0.08), 0 2px 6px rgba(19, 34, 43, 0.04);
-  --sh-lg: 0 20px 54px rgba(19, 34, 43, 0.20), 0 4px 12px rgba(19, 34, 43, 0.08);
+  --sh-sm: 0 1px 2px rgba(36, 32, 10, 0.05), 0 2px 8px rgba(36, 32, 10, 0.03);
+  --sh-md: 0 8px 24px rgba(36, 32, 10, 0.09), 0 2px 6px rgba(36, 32, 10, 0.04);
+  --sh-lg: 0 20px 54px rgba(36, 32, 10, 0.22), 0 4px 12px rgba(36, 32, 10, 0.08);
 
   /* Fontes */
-  --f-serif: "Fraunces", Georgia, serif;
-  --f-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --f-serif: "Cormorant Garamond", Georgia, serif;
+  --f-sans: "Outfit", system-ui, -apple-system, sans-serif;
   --f-mono: "JetBrains Mono", ui-monospace, monospace;
 
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -297,8 +297,8 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 }
 .login-hero {
   background:
-    radial-gradient(640px 460px at 85% 15%, rgba(194, 102, 62, 0.24), transparent 65%),
-    radial-gradient(500px 500px at 10% 90%, rgba(34, 96, 133, 0.25), transparent 65%),
+    radial-gradient(640px 460px at 85% 15%, rgba(168, 146, 36, 0.24), transparent 65%),
+    radial-gradient(500px 500px at 10% 90%, rgba(36, 32, 10, 0.35), transparent 65%),
     var(--rail-bg);
   color: var(--rail-ink);
   padding: 48px 56px;
@@ -307,6 +307,25 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
   justify-content: space-between;
   position: relative;
   overflow: hidden;
+}
+.login-logo {
+  display: block;
+  width: min(320px, 78%);
+  height: auto;
+  object-fit: contain;
+}
+.rail-logo {
+  display: block;
+  width: 100%;
+  max-width: 196px;
+  height: auto;
+  object-fit: contain;
+}
+.mobile-logo {
+  display: block;
+  height: 26px;
+  width: auto;
+  object-fit: contain;
 }
 .login-hero::after {
   content: "";
@@ -408,9 +427,10 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 
 .rail-brand {
   display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 2px 6px 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 8px 18px;
 }
 .rail-mark {
   width: 36px;
