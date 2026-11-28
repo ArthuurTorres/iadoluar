@@ -436,20 +436,28 @@
       var roomOccPct = Math.round((roomBusyDays / days.length) * 100);
       var suiteNum = String(room.code || '').padStart(2, '0');
 
+      var thumbHtml = room.imageUrl
+        ? '<img src="' + escHtml(room.imageUrl) + '" alt="" class="cal-room-thumb" loading="lazy">'
+        : '<span class="cal-room-num">' + escHtml(suiteNum) + '</span>';
+
       var roomCell = document.createElement('div');
       roomCell.className = 'cal-room-cell';
       roomCell.innerHTML =
-        '<div class="cal-room-top">' +
-          '<span class="cal-room-num">' + escHtml(suiteNum) + '</span>' +
-          '<span class="cal-room-title" title="' + escHtml(room.title) + '">' + escHtml(cleanName) + '</span>' +
-          (isBestHl ? '<span class="cal-room-tag best">★ Melhor</span>' : '') +
-        '</div>' +
-        '<div class="cal-room-meta">' +
-          '<span>até ' + (room.capacity || 2) + ' pax</span>' +
-          '<span class="cal-room-occ" title="Ocupação no período: ' + roomOccPct + '%">' +
-            '<span class="cal-room-occ-bar"><span style="width:' + roomOccPct + '%"></span></span>' +
-            roomOccPct + '%' +
-          '</span>' +
+        '<div class="cal-room-row-inner">' +
+          thumbHtml +
+          '<div class="cal-room-info">' +
+            '<div class="cal-room-top">' +
+              '<span class="cal-room-title" title="' + escHtml(room.title) + '">' + escHtml(cleanName) + '</span>' +
+              (isBestHl ? '<span class="cal-room-tag best">★ Melhor</span>' : '') +
+            '</div>' +
+            '<div class="cal-room-meta">' +
+              '<span>#' + escHtml(suiteNum) + ' · até ' + (room.capacity || 2) + ' pax</span>' +
+              '<span class="cal-room-occ" title="Ocupação no período: ' + roomOccPct + '%">' +
+                '<span class="cal-room-occ-bar"><span style="width:' + roomOccPct + '%"></span></span>' +
+                roomOccPct + '%' +
+              '</span>' +
+            '</div>' +
+          '</div>' +
         '</div>';
       row.appendChild(roomCell);
 
@@ -1098,15 +1106,23 @@
         ? '<span class="cal-room-tag best">★</span>'
         : (isAvail ? '<span class="cal-room-tag ok">Livre</span>' : '<span class="cal-room-tag muted">Ocup.</span>');
 
+      var sThumb = room.imageUrl
+        ? '<img src="' + escHtml(room.imageUrl) + '" alt="" class="cal-room-thumb sm" loading="lazy">'
+        : '<span class="cal-room-num">' + escHtml(suiteNum) + '</span>';
+
       var roomCell = document.createElement('div');
       roomCell.className = 'cal-room-cell';
       roomCell.innerHTML =
-        '<div class="cal-room-top">' +
-          '<span class="cal-room-num">' + escHtml(suiteNum) + '</span>' +
-          '<span class="cal-room-title">' + escHtml(cleanName) + '</span>' +
-          tag +
-        '</div>' +
-        '<div class="cal-room-meta"><span>até ' + (room.capacity || 2) + ' pax</span></div>';
+        '<div class="cal-room-row-inner">' +
+          sThumb +
+          '<div class="cal-room-info">' +
+            '<div class="cal-room-top">' +
+              '<span class="cal-room-title">' + escHtml(cleanName) + '</span>' +
+              tag +
+            '</div>' +
+            '<div class="cal-room-meta"><span>até ' + (room.capacity || 2) + ' pax</span></div>' +
+          '</div>' +
+        '</div>';
       row.appendChild(roomCell);
 
       days.forEach(function (day) {

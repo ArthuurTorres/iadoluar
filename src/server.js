@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { exec, execSync } = require('child_process');
 const express = require('express');
 const { processMessage } = require('./orchestrator');
-const { sendText, sendMediaBase64, sendWhatsAppAudio, sendTyping, sendLocation, isBotSentMessage } = require('./adapters/evolution');
+const { sendText, sendMediaBase64, sendWhatsAppAudio, sendTyping, sendLocation, isBotSentMessage, fetchProfilePictureUrl } = require('./adapters/evolution');
 const { getCalendarData, checkAvailability } = require('./adapters/hospedinn');
 const { getCatalog, updateCatalogItem, getCatalogImagePath } = require('./utils/catalog');
 const { recommendRooms } = require('./orchestrator/journey');
@@ -1433,6 +1433,70 @@ app.get('/catalog-image/:file', (req, res) => {
   res.sendFile(imgPath);
 });
 
+// Proxy + cache em disco (24h) da foto de perfil do WhatsApp via Evolution API
+const AVATARS_DIR = path.join(__dirname, '..', 'data', 'avatars');
+const AVATAR_TTL_MS = 24 * 60 * 60 * 1000;
+const AVATAR_MISS_TTL_MS = 60 * 60 * 1000;
+const avatarMissCache = new Map();
+const avatarInFlight = new Map();
+
+app.get('/avatar/:phone', async (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) return res.status(400).end();
+
+  const filePath = path.join(AVATARS_DIR, `${phone}.jpg`);
+  try {
+    if (fs.existsSync(filePath)) {
+      const stat = fs.statSync(filePath);
+      if (Date.now() - stat.mtimeMs < AVATAR_TTL_MS && stat.size > 100) {
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        return res.sendFile(filePath);
+      }
+    }
+  } catch {}
+
+  const missUntil = avatarMissCache.get(phone);
+  if (missUntil && Date.now() < missUntil) {
+    return res.status(404).end();
+  }
+
+  let promise = avatarInFlight.get(phone);
+  if (!promise) {
+    promise = (async () => {
+      const picUrl = await fetchProfilePictureUrl(phone);
+      if (!picUrl) {
+        avatarMissCache.set(phone, Date.now() + AVATAR_MISS_TTL_MS);
+        return false;
+      }
+      const resp = await fetch(picUrl);
+      if (!resp.ok) {
+        avatarMissCache.set(phone, Date.now() + AVATAR_MISS_TTL_MS);
+        return false;
+      }
+      const buf = Buffer.from(await resp.arrayBuffer());
+      if (buf.length < 100) {
+        avatarMissCache.set(phone, Date.now() + AVATAR_MISS_TTL_MS);
+        return false;
+      }
+      fs.mkdirSync(AVATARS_DIR, { recursive: true });
+      fs.writeFileSync(filePath, buf);
+      avatarMissCache.delete(phone);
+      return true;
+    })().catch(() => {
+      avatarMissCache.set(phone, Date.now() + AVATAR_MISS_TTL_MS);
+      return false;
+    }).finally(() => {
+      avatarInFlight.delete(phone);
+    });
+    avatarInFlight.set(phone, promise);
+  }
+
+  const ok = await promise;
+  if (!ok || !fs.existsSync(filePath)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  return res.sendFile(filePath);
+});
+
 app.get('/chat-media/:file', (req, res) => {
   const name = String(req.params.file || '');
   if (!/^[a-z0-9._-]+$/i.test(name)) return res.status(400).end();
@@ -1464,6 +1528,7 @@ function fallbackCatalogRooms() {
     status: true,
     note: '',
     catalogId: c.id,
+    imageUrl: c.imageFile ? `/catalog-image/${c.imageFile}` : null,
   }));
 }
 

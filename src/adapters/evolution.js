@@ -281,4 +281,28 @@ async function sendLocation(phoneNumber, latitude, longitude, name, address) {
   }
 }
 
-module.exports = { sendText, sendMedia, sendMediaBase64, sendWhatsAppAudio, sendTyping, sendLocation, recordBotSent, isBotSentMessage };
+async function fetchProfilePictureUrl(phoneNumber) {
+  const clean = normalizePhoneKey(phoneNumber);
+  if (!clean) return null;
+  const rootUrl = (process.env.EVOLUTION_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
+  const apiKey = process.env.EVOLUTION_API_KEY || '';
+  if (!apiKey) return null;
+
+  try {
+    const response = await axios.post(
+      `${rootUrl}/chat/fetchProfilePictureUrl/${getInstanceName()}`,
+      { number: clean },
+      {
+        headers: getHeaders(),
+        timeout: Math.min(8000, getTimeout()),
+      }
+    );
+    const data = response.data || {};
+    const url = data.profilePictureUrl || data.picture || data.wpiUrl || data.url || null;
+    return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { sendText, sendMedia, sendMediaBase64, sendWhatsAppAudio, sendTyping, sendLocation, recordBotSent, isBotSentMessage, fetchProfilePictureUrl };

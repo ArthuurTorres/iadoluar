@@ -1472,6 +1472,13 @@ function prettyPhone(phone){
 function syncInboxTabs(){
   document.querySelectorAll('.inbox-tab').forEach(function(b){ b.classList.toggle('active', b.dataset.convFilter===convState.filter); });
 }
+function waAvatarInner(phone){
+  var clean=String(phone||'').replace(/\D/g,'');
+  var fallback='<span>'+initials(phone)+'</span>';
+  if(!clean || clean.length<10) return fallback;
+  return fallback+'<img class="wa-av-img" src="/avatar/'+encodeURIComponent(clean)+'" alt="" loading="lazy" onerror="this.remove()">';
+}
+
 function renderHomeQueue(){
   var box=$('home-queue'); if(!box) return;
   var pending=convState.items.filter(function(c){ return c.humanTakeover; });
@@ -1487,7 +1494,7 @@ function renderHomeQueue(){
   box.innerHTML='';
   pending.slice(0,5).forEach(function(c){
     var el=document.createElement('div'); el.className='queue-item';
-    el.innerHTML='<div class="queue-av">'+initials(c.phone_number)+'</div>'+
+    el.innerHTML='<div class="queue-av has-wa-av">'+waAvatarInner(c.phone_number)+'</div>'+
       '<div class="queue-info"><div class="queue-phone">'+prettyPhone(c.phone_number)+'</div><div class="queue-msg">'+esc(c.last_message||'')+'</div></div>'+
       '<span class="pill pill-warn">Assumir →</span>';
     el.addEventListener('click', function(){
@@ -1513,7 +1520,7 @@ function renderConvList(){
     var div=document.createElement('div');
     div.className='conv-row'+(currentConversation===c.phone_number?' active':'')+(c.humanTakeover?' is-human':'');
     var tm=c.last_message_at?new Date(c.last_message_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
-    div.innerHTML='<div class="conv-av">'+initials(c.phone_number)+'</div>'+
+    div.innerHTML='<div class="conv-av has-wa-av">'+waAvatarInner(c.phone_number)+'</div>'+
       '<div class="conv-body">'+
       '<div class="conv-top"><span class="conv-phone-txt">'+prettyPhone(c.phone_number)+'</span><span class="conv-time-txt">'+tm+'</span></div>'+
       '<div class="conv-prev">'+esc(c.last_message||'')+'</div>'+
@@ -1733,7 +1740,8 @@ function showConversation(phone, humanTakeover){
   if($('quick-replies')) $('quick-replies').style.display='flex';
   $('conv-composer').style.display='flex';
   $('handoff-bar').style.display=humanTakeover?'flex':'none';
-  $('conv-avatar').textContent=initials(phone);
+  $('conv-avatar').classList.add('has-wa-av');
+  $('conv-avatar').innerHTML=waAvatarInner(phone);
   $('conv-name').textContent=prettyPhone(phone);
   $('conv-phone').textContent=phone;
   $('conv-status').textContent=humanTakeover?'👤 Atendimento humano':'IA atendendo';

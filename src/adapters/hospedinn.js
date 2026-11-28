@@ -359,6 +359,7 @@ async function getCalendarData({ startDate, endDate, includeCanceled = false, fo
           status: attrs.status !== false,
           note: attrs.note || '',
           catalogId: matchedCatalog ? matchedCatalog.id : null,
+          imageUrl: matchedCatalog && matchedCatalog.imageFile ? `/catalog-image/${matchedCatalog.imageFile}` : null,
         };
       })
       .sort((a, b) => (a.code - b.code) || a.title.localeCompare(b.title, 'pt-BR'));
