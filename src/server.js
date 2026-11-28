@@ -62,21 +62,20 @@ async function decryptAudioLocally(audioMsg) {
       logWarn('[stt] Local decrypt skipped: missing mediaKey or directPath');
       return null;
     }
-    const mediaKeyType = typeof audioMsg.mediaKey;
-    const mediaKeyIsBuffer = Buffer.isBuffer(audioMsg.mediaKey);
-    const mediaKeyLen = mediaKeyIsBuffer ? audioMsg.mediaKey.length : (Array.isArray(audioMsg.mediaKey) ? audioMsg.mediaKey.length : 0);
-    const directPathType = typeof audioMsg.directPath;
+    let mediaKeyBuf = audioMsg.mediaKey;
+    if (typeof mediaKeyBuf === 'string') {
+      mediaKeyBuf = Buffer.from(mediaKeyBuf, 'base64');
+    } else if (!Buffer.isBuffer(mediaKeyBuf) && mediaKeyBuf && typeof mediaKeyBuf === 'object') {
+      mediaKeyBuf = Buffer.from(Array.isArray(mediaKeyBuf) ? mediaKeyBuf : Object.values(mediaKeyBuf));
+    }
     logInfo('[stt] Attempting local decryption via Baileys', {
-      hasMediaKey: !!audioMsg.mediaKey,
-      mediaKeyType,
-      mediaKeyIsBuffer,
-      mediaKeyLen,
+      hasMediaKey: !!mediaKeyBuf,
+      mediaKeyLen: Buffer.isBuffer(mediaKeyBuf) ? mediaKeyBuf.length : 0,
       hasDirectPath: !!audioMsg.directPath,
-      directPathType,
       mimetype: audioMsg.mimetype
     });
     const stream = await downloadContentFromMessage(
-      { mediaKey: audioMsg.mediaKey, directPath: audioMsg.directPath, url: audioMsg.url },
+      { mediaKey: mediaKeyBuf, directPath: audioMsg.directPath, url: audioMsg.url },
       'audio'
     );
     const chunks = [];
@@ -114,7 +113,7 @@ async function getMediaFromEvolution(messageKey, instanceName) {
         'Content-Type': 'application/json',
         'apikey': apiKey
       },
-      body: JSON.stringify({ key: messageKey, message: { audioMessage: true } })
+      body: JSON.stringify({ message: { key: messageKey }, convertToMp4: false })
     });
     if (!resp.ok) {
       logWarn('[stt] Evolution getMedia failed', { status: resp.status, url });
@@ -494,7 +493,7 @@ const evolutionWebhookHandler = async (req, res) => {
       const audioMsg = message.audioMessage || message.pttMessage || message.ephemeralMessage?.message?.audioMessage || message.ephemeralMessage?.message?.pttMessage;
       const msgType = message.audioMessage ? 'audioMessage' : (message.pttMessage ? 'pttMessage' : 'ephemeralAudio');
       logInfo('[stt] Audio detected in webhook', { phoneNumber, msgType, hasBase64: !!audioMsg.base64, hasUrl: !!audioMsg.url, mimetype: audioMsg.mimetype });
-      let base64Data = audioMsg.base64;
+      let base64Data = audioMsg.base64 || message.base64 || data.base64 || null;
       const mimetype = audioMsg.mimetype || 'audio/ogg';
       // Se base64 não veio diretamente, tenta obter via endpoint da Evolution API (descriptografa o áudio)
       if (!base64Data) {
@@ -554,7 +553,7 @@ const evolutionWebhookHandler = async (req, res) => {
       let visionSummary = '';
       let savedImgFile = null;
       try {
-        let imgB64 = imgMsg.base64 || null;
+        let imgB64 = imgMsg.base64 || message.base64 || data.base64 || null;
         if (!imgB64 && data.key) {
           const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'casaraodoluar';
           const apiKey = process.env.EVOLUTION_API_KEY;
@@ -563,7 +562,7 @@ const evolutionWebhookHandler = async (req, res) => {
             const resp = await fetch(`${baseUrl}/chat/getBase64FromMediaMessage/${instanceName}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', apikey: apiKey },
-              body: JSON.stringify({ key: data.key, message: { imageMessage: true } }),
+              body: JSON.stringify({ message: { key: data.key }, convertToMp4: false }),
             });
             if (resp.ok) {
               const rj = await resp.json();
@@ -618,7 +617,7 @@ const evolutionWebhookHandler = async (req, res) => {
       const mime = docMsg.mimetype || 'application/pdf';
       let savedDocFile = null;
       try {
-        let docB64 = docMsg.base64 || null;
+        let docB64 = docMsg.base64 || message.base64 || data.base64 || null;
         if (!docB64 && data.key) {
           const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'casaraodoluar';
           const apiKey = process.env.EVOLUTION_API_KEY;
@@ -627,7 +626,7 @@ const evolutionWebhookHandler = async (req, res) => {
             const resp = await fetch(`${baseUrl}/chat/getBase64FromMediaMessage/${instanceName}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', apikey: apiKey },
-              body: JSON.stringify({ key: data.key, message: { documentMessage: true } }),
+              body: JSON.stringify({ message: { key: data.key }, convertToMp4: false }),
             });
             if (resp.ok) {
               const rj = await resp.json();
