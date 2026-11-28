@@ -118,12 +118,16 @@ async function scenario(name, fn) {
     assert.ok(/Arthur/.test(content));
   });
 
-  // 9. Best-fit de suítes
-  await scenario('9. recommendRooms ordena best-fit (menor capacidade que comporta o grupo)', () => {
+  // 9. Best-fit e teto proporcional de capacidade de suítes
+  await scenario('9. recommendRooms respeita faixa proporcional (2->max 4, 4->max 6, 6->até 10)', () => {
     const r2 = recommendRooms(2);
     assert.strictEqual(r2[0].name, 'Conchas');
+    assert.ok(r2.every(r => r.capacity <= 4), `Para 2 pessoas não deve recomendar > 4: ${r2.map(r => r.name).join(',')}`);
     const r4 = recommendRooms(4);
     assert.strictEqual(r4[0].name, 'Peró');
+    assert.ok(r4.every(r => r.capacity >= 4 && r.capacity <= 6), `Para 4 pessoas não deve recomendar > 6: ${r4.map(r => r.name).join(',')}`);
+    const r6 = recommendRooms(6);
+    assert.ok(r6.some(r => r.name === 'Forte'), 'Para 6 pessoas pode recomendar até a maior suíte (Forte)');
     const r7 = recommendRooms(7);
     assert.strictEqual(r7[0].name, 'Forte');
   });

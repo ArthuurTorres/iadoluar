@@ -316,6 +316,11 @@ async function executeLlmTool(name, args, ctx) {
         ? await findAlternativeDates(validation.checkIn, validation.checkOut, totalGuests)
         : [];
       const formatted = formatAvailabilityReply(result, validation.checkIn, validation.checkOut, totalGuests, chosenRoom, alternatives);
+      const filteredRecommended = recommendRooms(
+        totalGuests,
+        availRooms.map(r => (typeof r === 'string' ? r : (r.name || ''))),
+        { allowOversized: !!chosenRoom }
+      );
 
       return {
         ok: true,
@@ -323,7 +328,7 @@ async function executeLlmTool(name, args, ctx) {
         checkIn: validation.checkIn,
         checkOut: validation.checkOut,
         totalGuests,
-        availableRooms: availRooms.map(r => r.name || r).slice(0, 8),
+        availableRooms: filteredRecommended.map(r => `${r.name} (até ${r.capacity} pessoas)`),
         alternatives,
         suggestedReply: formatted,
       };
@@ -1032,7 +1037,7 @@ function formatAvailabilityReply(result, checkIn, checkOut, totalGuests, selecte
     // C2: selectedRoom pode chegar como objeto do catálogo (novo) ou string (chamadas legadas).
     const selectedRoomName = selectedRoom && typeof selectedRoom === 'object' ? selectedRoom.name : selectedRoom;
     const recommended = selectedRoomName && availableRoomNames && availableRoomNames.some(n => n.toLowerCase() === selectedRoomName.toLowerCase())
-      ? recommendRooms(totalGuests, [selectedRoomName])
+      ? recommendRooms(totalGuests, [selectedRoomName], { allowOversized: true })
       : recommendRooms(totalGuests, availableRoomNames);
     // Quantidade de quartos exibida deve refletir APENAS as suítes compatíveis com o grupo,
     // não o total bruto da API (que inclui suítes pequenas demais para o grupo)

@@ -16,14 +16,30 @@ const ROOM_CATALOG = [
 ];
 
 /**
- * Recomenda suítes do catálogo baseadas no número total de hóspedes.
- * Ordena por capacidade ascendente (best fit primeiro).
+ * Teto máximo de capacidade recomendada conforme o tamanho do grupo:
+ * - Até 2 pessoas -> no máximo suíte para 4 pessoas (nunca 6 ou 10)
+ * - 3 a 4 pessoas -> no máximo suíte para 6 pessoas (nunca 10)
+ * - 5+ pessoas    -> liberado até a maior suíte (6 a 10 pessoas)
  */
-function recommendRooms(totalGuests, availableRoomNames) {
+function getMaxRecommendedCapacity(totalGuests) {
+  const n = Number(totalGuests || 0);
+  if (!n || n <= 0) return Infinity;
+  if (n <= 2) return 4;
+  if (n <= 4) return 6;
+  return Infinity;
+}
+
+/**
+ * Recomenda suítes do catálogo baseadas no número total de hóspedes.
+ * Filtra capacidade mínima (>= totalGuests) e teto proporcional (getMaxRecommendedCapacity),
+ * ordenando por capacidade ascendente (best fit primeiro).
+ */
+function recommendRooms(totalGuests, availableRoomNames, options = {}) {
+  const { allowOversized = false } = options || {};
   let candidates = ROOM_CATALOG.slice();
 
   if (availableRoomNames && Array.isArray(availableRoomNames) && availableRoomNames.length > 0) {
-    const normalizedAvailable = availableRoomNames.map(n => n.toLowerCase().replace(/suite\s*/i, '').trim());
+    const normalizedAvailable = availableRoomNames.map(n => String(n || '').toLowerCase().replace(/su[ií]te\s*/i, '').trim());
     candidates = candidates.filter(room => {
       const roomNorm = room.name.toLowerCase().trim();
       return normalizedAvailable.some(avail => avail.includes(roomNorm) || roomNorm.includes(avail));
@@ -31,7 +47,8 @@ function recommendRooms(totalGuests, availableRoomNames) {
   }
 
   if (totalGuests && totalGuests > 0) {
-    candidates = candidates.filter(room => room.capacity >= totalGuests);
+    const maxCap = allowOversized ? Infinity : getMaxRecommendedCapacity(totalGuests);
+    candidates = candidates.filter(room => room.capacity >= totalGuests && room.capacity <= maxCap);
   }
 
   candidates.sort((a, b) => a.capacity - b.capacity);
@@ -150,6 +167,7 @@ function buildStageDirective({ state, history, pushName, phoneNumber, todayIso, 
 
 module.exports = {
   ROOM_CATALOG,
+  getMaxRecommendedCapacity,
   recommendRooms,
   computeJourneyStage,
   buildStageDirective,
