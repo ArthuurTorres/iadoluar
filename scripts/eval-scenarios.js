@@ -391,6 +391,39 @@ async function scenario(name, fn) {
     clearHandoff(phone);
   });
 
+  // 29. Typo de mês ("22 a 30 de janiero") resolve 22/01 -> 30/01 sem perguntar o mês novamente
+  await scenario('29. Typo de mês ("22 a 30 de janiero") resolve datas completas automaticamente', async () => {
+    const { getState } = require('../src/utils/context');
+    const phone = '5522999998829';
+    clearHistory(phone);
+    clearHandoff(phone);
+    updateState(phone, { regionAsked: true });
+    appendMessage(phone, 'assistant', 'Para quais datas você está pensando?');
+    await processMessage(phone, '22 a 30 de janiero', 'Teste');
+    const st = getState(phone);
+    assert.ok(st.checkIn && st.checkIn.endsWith('-01-22'), `Esperava checkIn -01-22, veio: ${st.checkIn}`);
+    assert.ok(st.checkOut && st.checkOut.endsWith('-01-30'), `Esperava checkOut -01-30, veio: ${st.checkOut}`);
+    clearHistory(phone);
+    clearHandoff(phone);
+  });
+
+  // 30. Se a LLM já perguntou sobre a região no histórico, o Region Gate NUNCA volta a perguntar no final
+  await scenario('30. Pergunta de região já feita no histórico impede o Region Gate de repetir no final', async () => {
+    const { getState } = require('../src/utils/context');
+    const phone = '5522999998830';
+    clearHistory(phone);
+    clearHandoff(phone);
+    // Simula que a LLM perguntou sobre a região (sem setar regionAsked no banco)
+    appendMessage(phone, 'assistant', 'Claro! Mas antes, você já conhece nossa região?');
+    appendMessage(phone, 'user', 'já sim');
+    appendMessage(phone, 'assistant', 'Que maravilha! Para quais datas você está pensando?');
+    const res = await processMessage(phone, '22 a 30 de janiero', 'Teste');
+    assert.ok(!/conhece nossa regi[aã]o/i.test(res.content || ''), `Não deveria voltar para pergunta de região! Veio: ${res.content}`);
+    assert.strictEqual(getState(phone).regionAsked, true);
+    clearHistory(phone);
+    clearHandoff(phone);
+  });
+
   console.log(`\n${'='.repeat(50)}`);
   console.log(`Evals: ${passed} passed, ${failed} failed (total ${passed + failed})`);
   console.log(`${'='.repeat(50)}\n`);

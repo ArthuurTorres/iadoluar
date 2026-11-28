@@ -126,7 +126,7 @@ function computeJourneyStage(state = {}, history = []) {
     stage: 'coleta',
     label: 'Coleta estruturada de dados',
     missingFields,
-    directive: `ETAPA ATUAL [COLETA]: Faltam apenas: ${missingFields.join(', ') || 'nenhum dado'}. Faça SOMENTE UMA pergunta curta pedindo o primeiro dado faltante. Nunca repita dados já coletados.`,
+    directive: `ETAPA ATUAL [COLETA]: Faltam apenas: ${missingFields.join(', ') || 'nenhum dado'}. Seja BREVE e DIRETO (máximo 1 a 2 frases curtas). Faça SOMENTE UMA pergunta simples (NUNCA pergunte "X pessoas, correto?" junto com outra pergunta — confirme em afirmação curta e faça só 1 pergunta direta, ex: "Anotado! Qual a idade do seu filho?").`,
   };
 }
 

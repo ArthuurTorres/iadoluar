@@ -200,6 +200,26 @@ const MONTH_MAP = {
   jul: '07', ago: '08', set: '09', out: '10', nov: '11', dez: '12',
 };
 
+const REGION_QUESTION_PATTERN = /conhece\s+(?:a\s+)?nossa\s+regi[aã]o|j[aá]\s+conhece\s+(?:a\s+)?regi[aã]o|conhece\s+cabo\s+frio/i;
+
+/**
+ * Corrige erros comuns de digitação em nomes de meses em português (ex: "janiero" -> "janeiro").
+ */
+function normalizeMonthTypos(text) {
+  return String(text || '')
+    .replace(/\b(?:janiero|janero|janieiro|janerio)\b/gi, 'janeiro')
+    .replace(/\b(?:feverero|feveiro|fereveiro|fevererio)\b/gi, 'fevereiro')
+    .replace(/\b(?:marso|marcco)\b/gi, 'marco')
+    .replace(/\b(?:abriu)\b/gi, 'abril')
+    .replace(/\b(?:maiu)\b/gi, 'maio')
+    .replace(/\b(?:junio)\b/gi, 'junho')
+    .replace(/\b(?:julio)\b/gi, 'julho')
+    .replace(/\b(?:setembo|setebro|setenbro)\b/gi, 'setembro')
+    .replace(/\b(?:outubo|otubro)\b/gi, 'outubro')
+    .replace(/\b(?:novembo|novebro|novenbro)\b/gi, 'novembro')
+    .replace(/\b(?:desembro|dezembo|dezebro|dezenbro)\b/gi, 'dezembro');
+}
+
 // Definição das ferramentas nativas (OpenAI Function Calling) para o modo híbrido.
 // Permite que a LLM entenda contexto natural e consulte dados reais sem alucinar.
 const LLM_TOOLS = [
@@ -643,7 +663,7 @@ function detectAudio(text) {
 }
 
 function extractDates(text) {
-  const normalized = text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const normalized = normalizeMonthTypos(text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''));
   const currentYear = new Date().getFullYear();
 
   // Pattern 1: "de DD a DD de MES [de YYYY]"
@@ -1314,7 +1334,7 @@ async function processMessage(phoneNumber, incomingText, pushName) {
     const dOut = parseInt(shortRangeInput[2], 10);
     if (dIn >= 1 && dIn <= 31 && dOut >= 1 && dOut <= 31) {
       const conversationText = historyForRegion.map(m => m.content).join(' ');
-      const normConvAndMsg = normalizeForMatch(`${conversationText} ${cleanText}`);
+      const normConvAndMsg = normalizeMonthTypos(normalizeForMatch(`${conversationText} ${cleanText}`));
       const monthMatch = normConvAndMsg.match(/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/);
       // Pistas sazonais/feriados que já definem o mês automaticamente (ex: "final do ano", "réveillon", "natal" -> dezembro)
       const decemberCue = /\b(?:reveillon|revelion|revelhao|final\s+do\s+ano|fim\s+de\s+ano|virada(?:\s+de\s+ano)?|ano\s+novo|natal)\b/.test(normConvAndMsg);
@@ -1434,8 +1454,12 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   const childAgesMissingForGate = (state.children || 0) > ((state.childrenAges || []).length);
   // Disponibilidade ou cotação já entregues: perguntar a região agora inverteria a ordem
   // (a pergunta sairia depois do orçamento e engoliria a resposta do cliente à cotação).
+  const regionAskedInHistory = historyForRegion.some(m => m.role === 'assistant' && REGION_QUESTION_PATTERN.test(m.content || ''));
+  if (regionAskedInHistory && !state.regionAsked) {
+    try { updateState(phoneNumber, { regionAsked: true }); state.regionAsked = true; } catch (_) {}
+  }
   const alreadyAdvancedPastRegionGate = !!state.lastAvailability || !!state.lastQuote || !!state.quotePresented;
-  if (isAvailabilityOrQuoteRequest && !state.regionAsked && !answeredRegionQuestion && !childAgesMissingForGate && !alreadyAdvancedPastRegionGate) {
+  if (isAvailabilityOrQuoteRequest && !state.regionAsked && !regionAskedInHistory && !answeredRegionQuestion && !childAgesMissingForGate && !alreadyAdvancedPastRegionGate) {
     logInfo('[orchestrator] Region gate: asking before availability', { phoneNumber });
     const regionPatch = { regionAsked: true };
     if (hasDates) {
@@ -2067,6 +2091,12 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   logInfo('[orchestrator] LLM API returned', { phoneNumber, responseLength: llmReply?.length ?? 0, isFallback: !llmReply, toolState });
   const reply = llmReply || FALLBACK_MESSAGE;
 
+  // Se a própria LLM fez a pergunta obrigatória da região, marca regionAsked=true no estado
+  // imediatamente para o Region Gate determinístico NUNCA repetir a pergunta mais tarde.
+  if (llmReply && REGION_QUESTION_PATTERN.test(llmReply)) {
+    try { updateState(phoneNumber, { regionAsked: true }); } catch (_) {}
+  }
+
   // P4: Bloqueio de promessas vazias — se a LLM promete consultar mas não há dados suficientes,
   // substitui a promessa por solicitação de UM dado faltante (nunca bloqueia a pergunta obrigatória da região!).
   const PROMISE_PATTERN_PRECHECK = /vou\s+(?:consultar|verificar|checar|conferir)|consultar\s+a\s+disponibilidade|verificar\s+a\s+disponibilidade|checar\s+a\s+disponibilidade|verificando\s+a\s+disponibilidade|um\s+momento/i;
@@ -2153,7 +2183,10 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   // Endereço inline: só se o usuário pediu explicitamente E a resposta não tem contexto
   // E o pin NÃO vai ser enviado (evita duplicar o que já vem no pin).
   const firstBlockHasContext = LOCATION_CONTEXT_PATTERN.test(replyBlocks ? replyBlocks[0] : reply);
-  const sendLocationAfterReply = toolState.sendLocationPin || (canOfferLocation && firstBlockHasContext);
+  const locationAlreadySentBefore = fullHistoryForLocation.some(m => m.role === 'assistant' && m.content === '[LOCATION_SENT]');
+  const sendLocationAfterReply = toolState.sendLocationPin
+    || (!locationAlreadySentBefore && answeredRegionQuestion)
+    || (canOfferLocation && firstBlockHasContext);
 
   const userExplicitlyRequested = historyForRegion.length > 0 &&
     historyForRegion[historyForRegion.length - 1].role === 'user' &&
