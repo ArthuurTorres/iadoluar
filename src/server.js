@@ -1002,9 +1002,9 @@ app.get('/admin/logs', (req, res) => {
       if (since === '1h') cutoffMs = now.getTime() - 3600 * 1000;
       else if (since === '24h') cutoffMs = now.getTime() - 24 * 3600 * 1000;
       else if (since === 'today') {
-        const startOfDay = new Date(now);
-        startOfDay.setHours(0, 0, 0, 0);
-        cutoffMs = startOfDay.getTime();
+        // Meia-noite no fuso de Brasília (UTC-3), independente do relógio UTC do container
+        const brtStr = now.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+        cutoffMs = new Date(`${brtStr}T00:00:00-03:00`).getTime();
       }
       if (cutoffMs > 0) {
         entries = entries.filter(e => {
@@ -1241,7 +1241,7 @@ app.post('/admin/llm/restore', (req, res) => {
 app.get('/admin/metrics', requireAdmin, (req, res) => {
   try {
     const ai = getAiMetrics();
-    const { kpis } = getKanbanAndKpis(listHandoffs().map(h => h.phone));
+    const { kpis } = getKanbanAndKpis(new Set(listHandoffs().map(h => String(h.phone).replace(/\D/g, ''))));
     const counts = (kpis && kpis.stageCounts) || {};
     const total = Number(kpis?.totalLeads || 0);
     const quotedOrBeyond = (counts.cotacao || 0) + (counts.fechamento || 0) + (counts.confirmada || 0);
