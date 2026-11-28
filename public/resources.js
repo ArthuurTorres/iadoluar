@@ -246,17 +246,145 @@
   }
 
   // =========================================================================
-  // 2. DETAILED RESOURCES PICKER INSIDE CONVERSATIONS
+  // 2. RIGHT SIDEBAR TABS (RESUMO · COTAR INLINE · RECURSOS INLINE)
   // =========================================================================
-  function toggleChatPanel(forceOpen) {
-    var panel = $('chat-res-panel');
-    if (!panel) return;
-    var show = forceOpen !== undefined ? forceOpen : (panel.style.display === 'none' || !panel.style.display);
-    panel.style.display = show ? 'flex' : 'none';
-    if (show) {
+  function switchFolioTab(tabName) {
+    var tabs = $('folio-tabs');
+    if (tabs) {
+      tabs.querySelectorAll('.folio-tab').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.ftab === tabName);
+      });
+    }
+    ['resumo', 'cotar', 'recursos'].forEach(function (t) {
+      var pane = $('ftab-' + t);
+      if (pane) pane.classList.toggle('active', t === tabName);
+    });
+
+    if (tabName === 'recursos') {
       if (!state.loaded) load();
       else renderChatPanel();
     }
+    if (tabName === 'cotar') {
+      prefillInlineQuoteFromConversation();
+    }
+  }
+
+  function prefillInlineQuoteFromConversation() {
+    var st = bridge().getCurrentConversationState ? bridge().getCurrentConversationState() : null;
+    var today = new Date();
+    var iso = function (d) { return d.toISOString().slice(0, 10); };
+    var d1 = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+    var d2 = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() + 3));
+    if ($('fq-in')) $('fq-in').value = (st && st.checkIn) || $('fq-in').value || iso(d1);
+    if ($('fq-out')) $('fq-out').value = (st && st.checkOut) || $('fq-out').value || iso(d2);
+    if ($('fq-adults') && st && st.adults) $('fq-adults').value = String(st.adults);
+    if ($('fq-children') && st && Array.isArray(st.childrenAges) && st.childrenAges.length) {
+      $('fq-children').value = st.childrenAges.join(', ');
+    }
+  }
+
+  function runInlineFolioQuote() {
+    var cIn = $('fq-in')?.value;
+    var cOut = $('fq-out')?.value;
+    var adults = Math.max(1, parseInt($('fq-adults')?.value, 10) || 2);
+    var ages = String($('fq-children')?.value || '')
+      .split(/[\s,;e]+/i)
+      .map(function (t) { return parseInt(t, 10); })
+      .filter(function (n) { return Number.isFinite(n) && n >= 0 && n <= 17; });
+
+    if (!cIn || !cOut || cOut <= cIn) {
+      bridge().showToast('Informe check-in e check-out válidos', 'error');
+      return;
+    }
+
+    var btn = $('fq-btn-run');
+    var box = $('fq-results');
+    if (btn) { btn.disabled = true; btn.textContent = 'Consultando...'; }
+    if (box) box.innerHTML = '<div class="empty-note" style="padding:18px 8px">Consultando Hospedin...</div>';
+
+    bridge().api('/admin/calendar/recommend', {
+      method: 'POST',
+      body: { checkIn: cIn, checkOut: cOut, adults: adults, childrenAges: ages },
+    }).then(function (d) {
+      if (btn) { btn.disabled = false; btn.innerHTML = '<svg class="ico ico-sm"><use href="#i-sparkles"/></svg> Consultar Hospedin &amp; Cotar'; }
+      if (!d || !d.ok) {
+        if (box) box.innerHTML = '<div class="empty-note">' + escHtml((d && d.error) || 'Erro na consulta') + '</div>';
+        return;
+      }
+      renderInlineQuoteResults(d);
+    }).catch(function () {
+      if (btn) { btn.disabled = false; btn.innerHTML = '<svg class="ico ico-sm"><use href="#i-sparkles"/></svg> Consultar Hospedin &amp; Cotar'; }
+      if (box) box.innerHTML = '<div class="empty-note">Falha de conexão com o servidor.</div>';
+    });
+  }
+
+  function renderInlineQuoteResults(rec) {
+    var box = $('fq-results');
+    if (!box) return;
+    var all = (rec.recommended || []).concat(rec.oversized || []);
+    if (!rec.available || !all.length) {
+      box.innerHTML =
+        '<div class="fq-empty">Sem suítes livres para <strong>' + rec.checkInBR + ' → ' + rec.checkOutBR + '</strong> (' + rec.totalGuests + ' pax).</div>';
+      return;
+    }
+
+    box.innerHTML = '';
+    all.forEach(function (s, idx) {
+      var isBest = rec.bestSuite && s.name === rec.bestSuite.name;
+      var priceTxt = (s.quote && s.quote.ok)
+        ? Number(s.quote.total).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+        : 'Sob consulta';
+      var thumb = s.imageUrl
+        ? '<img src="' + escHtml(s.imageUrl) + '" alt="" class="cal-room-thumb sm">'
+        : '';
+
+      var fullMsg = [
+        'Temos disponibilidade! A melhor opção para vocês é a *Suíte ' + s.name + '*:',
+        '',
+        s.baseQuoteText || '',
+        s.link ? ('\n📸 Fotos da suíte:\n' + s.link) : '',
+      ].filter(Boolean).join('\n');
+
+      var card = document.createElement('div');
+      card.className = 'fq-suite-item' + (isBest ? ' is-best' : '');
+      card.innerHTML =
+        '<div class="fq-si-top">' +
+          thumb +
+          '<div style="flex:1;min-width:0">' +
+            '<div class="fq-si-name">Suíte ' + escHtml(s.name) + (isBest ? ' <span class="cal-qs-best-badge" style="font-size:9px;padding:1px 5px">★ Melhor</span>' : '') + '</div>' +
+            '<div class="fq-si-meta">até ' + s.capacity + 'p · ' + priceTxt + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="fq-si-acts">' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-fq-ins="1">Inserir</button>' +
+          '<button type="button" class="btn btn-brand btn-sm" data-fq-send="1">Enviar cotação</button>' +
+        '</div>';
+
+      card.querySelector('[data-fq-ins]').addEventListener('click', function () {
+        bridge().insertIntoReply(fullMsg);
+        bridge().showToast('Cotação inserida no campo!', 'ok');
+      });
+      card.querySelector('[data-fq-send]').addEventListener('click', function () {
+        var b = this;
+        b.disabled = true;
+        b.textContent = 'Enviando...';
+        bridge().sendReplyText(fullMsg).finally(function () {
+          b.disabled = false;
+          b.textContent = 'Enviar cotação';
+        });
+      });
+
+      box.appendChild(card);
+    });
+  }
+
+  function toggleChatPanel(forceOpen) {
+    if (forceOpen === false) {
+      switchFolioTab('resumo');
+      return;
+    }
+    var cur = $('ftab-recursos')?.classList.contains('active');
+    switchFolioTab(cur ? 'resumo' : 'recursos');
   }
 
   function renderChatPanel() {
@@ -500,12 +628,35 @@
       });
     });
 
+    // Right sidebar 3-tab switcher & quick hospitality actions
+    var fTabs = $('folio-tabs');
+    if (fTabs) {
+      fTabs.querySelectorAll('.folio-tab').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          switchFolioTab(btn.dataset.ftab || 'resumo');
+        });
+      });
+    }
+    if ($('folio-act-quote')) $('folio-act-quote').addEventListener('click', function () {
+      switchFolioTab('cotar');
+      var st = bridge().getCurrentConversationState ? bridge().getCurrentConversationState() : null;
+      if (st && st.checkIn && st.checkOut) runInlineFolioQuote();
+    });
+    if ($('folio-act-res')) $('folio-act-res').addEventListener('click', function () { switchFolioTab('recursos'); });
+    if ($('folio-act-cat')) $('folio-act-cat').addEventListener('click', function () {
+      var catBtn = $('btn-open-catalog');
+      if (catBtn) catBtn.click();
+    });
+    if ($('folio-act-cal')) $('folio-act-cal').addEventListener('click', function () {
+      bridge().showScreen('calendar');
+    });
+    if ($('fq-btn-run')) $('fq-btn-run').addEventListener('click', runInlineFolioQuote);
+
     // Chat picker triggers
-    if ($('btn-chat-resources')) $('btn-chat-resources').addEventListener('click', function () { toggleChatPanel(); });
-    if ($('btn-open-resources-tool')) $('btn-open-resources-tool').addEventListener('click', function () { toggleChatPanel(); });
-    if ($('chat-res-close')) $('chat-res-close').addEventListener('click', function () { toggleChatPanel(false); });
+    if ($('btn-chat-resources')) $('btn-chat-resources').addEventListener('click', function () { switchFolioTab('recursos'); });
+    if ($('btn-open-resources-tool')) $('btn-open-resources-tool').addEventListener('click', function () { switchFolioTab('recursos'); });
+    if ($('chat-res-close')) $('chat-res-close').addEventListener('click', function () { switchFolioTab('resumo'); });
     if ($('chat-res-manage')) $('chat-res-manage').addEventListener('click', function () {
-      toggleChatPanel(false);
       bridge().showScreen('resources');
     });
     if ($('chat-res-search')) $('chat-res-search').addEventListener('input', function () {

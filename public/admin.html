@@ -51,6 +51,8 @@
 <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 3v4M21 5h-4M5 17v4M7 19H3"/></symbol>
 <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
 <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
+<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></symbol>
 </defs></svg>
 
 <!-- LOGIN SPLIT SCREEN -->
@@ -423,49 +425,36 @@
             <p style="font-size:13px;color:var(--ink-3);max-width:34ch">Escolha um hóspede na lista ao lado para ler a conversa, consultar o cartão de reserva ou responder pelo WhatsApp.</p>
           </div>
 
-          <div id="conv-header" class="chat-header">
+          <div id="conv-header" class="chat-header chat-header-clean">
             <div class="conv-av" id="conv-avatar" style="background:var(--rail-bg);color:var(--rail-ink)">?</div>
-            <div>
+            <div class="chat-h-id">
               <div class="chat-h-name" id="conv-name">—</div>
-              <div class="chat-h-sub" id="conv-phone">—</div>
+              <div class="chat-h-meta">
+                <span id="conv-phone" style="display:none">—</span>
+                <span id="conv-status" class="pill pill-ok chat-h-pill">IA atendendo</span>
+              </div>
             </div>
-            <span id="conv-status" class="pill pill-ok" style="margin-left:auto">IA atendendo</span>
-            <button class="btn btn-danger btn-sm" id="btn-delete-lead" title="Apagar este lead e toda a memória da conversa"><svg class="ico ico-sm"><use href="#i-trash"/></svg> Apagar lead</button>
+            <div class="chat-h-right">
+              <div class="mode-pill mode-pill-sm" role="group" aria-label="Modo de atendimento">
+                <button class="mode-btn active" data-mode="ia">IA</button>
+                <button class="mode-btn" data-mode="humano">Equipe</button>
+              </div>
+              <button class="btn btn-ghost btn-sm btn-icon chat-del-subtle" id="btn-delete-lead" title="Apagar lead e memória desta conversa" aria-label="Apagar lead"><svg class="ico ico-sm"><use href="#i-trash"/></svg></button>
+            </div>
           </div>
 
-          <div id="handoff-bar" class="chat-takeover">
+          <div id="handoff-bar" class="chat-takeover" style="display:none">
             <span style="display:inline-flex;align-items:center;gap:7px"><svg class="ico ico-sm"><use href="#i-user"/></svg> Atendimento humano ativo — IA silenciada para este contato.</span>
             <button class="btn btn-ghost btn-sm" id="btn-resume-ai">Devolver para IA</button>
           </div>
 
           <div id="conv-messages" class="chat-msgs"></div>
 
-          <!-- Detailed Resources Drawer inside Chat (opens above composer) -->
-          <div id="chat-res-panel" class="chat-res-panel" style="display:none">
-            <div class="chat-res-head">
-              <div class="chat-res-tabs" id="chat-res-folders"></div>
-              <div style="display:flex;align-items:center;gap:6px">
-                <input type="text" id="chat-res-search" class="input chat-res-search" placeholder="Filtrar recursos...">
-                <button type="button" class="btn btn-ghost btn-sm" id="chat-res-manage" title="Gerenciar pastas e recursos">Gerenciar</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="chat-res-close" aria-label="Fechar">✕</button>
-              </div>
-            </div>
-            <div id="chat-res-list" class="chat-res-list">Carregando recursos...</div>
-          </div>
+          <!-- Hidden legacy quick-replies holder kept for JS compatibility -->
+          <div id="quick-replies" style="display:none" aria-hidden="true"></div>
+          <div id="chat-res-panel" style="display:none" aria-hidden="true"></div>
 
-          <div id="quick-replies" class="quick-replies" aria-label="Respostas rápidas">
-            <button type="button" class="qr-btn qr-res-trigger" id="btn-chat-resources"><svg class="ico ico-sm" style="width:13px;height:13px"><use href="#i-folder"/></svg> Recursos &amp; Áudios</button>
-            <button class="qr-btn" data-qr="pix">Sinal 50% (Pix)</button>
-            <button class="qr-btn" data-qr="checkin">Check-in &amp; Café</button>
-            <button class="qr-btn" data-qr="local">Localização</button>
-            <button class="qr-btn" data-qr="pet">Política Pet</button>
-          </div>
-
-          <div id="conv-composer" class="chat-composer has-qr">
-            <div class="mode-pill" role="group" aria-label="Modo de atendimento">
-              <button class="mode-btn active" data-mode="ia">IA atende</button>
-              <button class="mode-btn" data-mode="humano">Eu atendo</button>
-            </div>
+          <div id="conv-composer" class="chat-composer chat-composer-clean">
             <div id="chat-attach-bar" class="chat-subbar">
               <span id="chat-attach-label">Arquivo selecionado</span>
               <div style="display:flex;gap:6px">
@@ -484,55 +473,66 @@
                 <button type="button" class="btn btn-brand btn-sm" id="btn-stop-send-rec">Enviar áudio</button>
               </div>
             </div>
-            <div class="composer-input-wrap">
-              <div class="composer-tools">
+            <div class="composer-input-wrap composer-clean-row">
+              <div class="composer-tools composer-tools-clean">
                 <input type="file" id="chat-file-input" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" style="display:none">
                 <input type="file" id="chat-audio-input" accept="audio/*" style="display:none">
-                <button type="button" class="btn-tool" id="btn-attach-media" title="Anexar foto ou documento (PDF, imagem...)">📎</button>
-                <button type="button" class="btn-tool" id="btn-record-audio" title="Gravar áudio (HTTPS) ou enviar arquivo de áudio">🎤</button>
-                <button type="button" class="btn-tool" id="btn-open-catalog" title="Abrir Catálogo de Suítes do WhatsApp">🏡</button>
-                <button type="button" class="btn-tool" id="btn-open-resources-tool" title="Recursos, Mensagens & Áudios salvos">📁</button>
+                <button type="button" class="btn-tool-clean" id="btn-attach-media" title="Anexar foto ou documento"><svg class="ico ico-sm"><use href="#i-clip"/></svg></button>
+                <button type="button" class="btn-tool-clean" id="btn-record-audio" title="Gravar ou enviar áudio"><svg class="ico ico-sm"><use href="#i-mic"/></svg></button>
+                <button type="button" class="btn-tool-clean" id="btn-open-catalog" title="Enviar suíte do Catálogo"><svg class="ico ico-sm"><use href="#i-grid"/></svg></button>
+                <button type="button" class="btn-tool-clean" id="btn-open-resources-tool" title="Abrir aba de Recursos & Áudios"><svg class="ico ico-sm"><use href="#i-folder"/></svg></button>
               </div>
-              <input type="text" id="conv-reply" class="input" placeholder="Escreva uma resposta ou legenda...">
-              <button class="btn btn-brand btn-icon" id="btn-send-reply" title="Enviar"><svg class="ico ico-sm"><use href="#i-send"/></svg></button>
+              <input type="text" id="conv-reply" class="input composer-clean-input" placeholder="Escreva uma mensagem...">
+              <button class="btn btn-brand btn-icon composer-send-btn" id="btn-send-reply" title="Enviar"><svg class="ico ico-sm"><use href="#i-send"/></svg></button>
             </div>
           </div>
         </section>
 
-        <!-- Pane 3: Cartão de Hospedagem (Folio) -->
-        <aside class="inbox-folio-pane">
-          <div class="folio-card">
-            <div class="folio-top">
-              <div class="folio-top-row">
-                <div class="folio-kicker">Cartão de Reserva</div>
-                <span class="folio-stage-pill" id="res-funnel-pill" data-stage="novo">Novo Lead</span>
+        <!-- Pane 3: Painel Lateral Clean com 3 Abas (Resumo · Cotar · Recursos) -->
+        <aside class="inbox-folio-pane folio-pane-clean">
+          <div class="folio-tabs" id="folio-tabs" role="tablist">
+            <button type="button" class="folio-tab active" data-ftab="resumo">Resumo</button>
+            <button type="button" class="folio-tab" data-ftab="cotar"><svg class="ico ico-sm" style="width:13px;height:13px"><use href="#i-sparkles"/></svg> Cotar</button>
+            <button type="button" class="folio-tab" data-ftab="recursos"><svg class="ico ico-sm" style="width:13px;height:13px"><use href="#i-folder"/></svg> Recursos</button>
+          </div>
+
+          <!-- TAB 1: RESUMO CLEAN -->
+          <div class="folio-tab-pane active" id="ftab-resumo">
+            <div class="folio-card folio-card-light">
+              <div class="folio-light-head">
+                <div class="folio-top-row">
+                  <span class="folio-light-kicker">Reserva</span>
+                  <span class="folio-stage-pill" id="res-funnel-pill" data-stage="novo">Novo Lead</span>
+                </div>
+                <div class="folio-suite-row">
+                  <div class="folio-suite folio-suite-light" id="res-room-hero">Sem suíte definida</div>
+                  <div class="folio-price-light" id="res-quote-box" style="display:none">
+                    <span class="folio-price-val" id="res-quote-val">—</span>
+                    <span class="folio-price-sub" id="res-quote-sub"></span>
+                  </div>
+                </div>
               </div>
-              <div class="folio-suite" id="res-room-hero">Sem suíte definida</div>
-              <div class="folio-price" id="res-quote-box" style="display:none">
-                <span class="folio-price-val" id="res-quote-val">—</span>
-                <span class="folio-price-sub" id="res-quote-sub"></span>
+
+              <div class="folio-funnel-bar" id="res-funnel-bar" title="Progresso no funil">
+                <span class="folio-funnel-seg"></span>
+                <span class="folio-funnel-seg"></span>
+                <span class="folio-funnel-seg"></span>
+                <span class="folio-funnel-seg"></span>
+                <span class="folio-funnel-seg"></span>
               </div>
-            </div>
-            <div class="folio-funnel-bar" id="res-funnel-bar" title="Progresso no funil de reservas">
-              <span class="folio-funnel-seg"></span>
-              <span class="folio-funnel-seg"></span>
-              <span class="folio-funnel-seg"></span>
-              <span class="folio-funnel-seg"></span>
-              <span class="folio-funnel-seg"></span>
-            </div>
-            <div class="folio-body">
-              <ul class="kv-list" style="margin-top:0">
-                <li class="kv-row"><span class="kv-k">Datas</span><span class="kv-v" id="res-dates">—</span></li>
-                <li class="kv-row"><span class="kv-k">Hóspedes</span><span class="kv-v" id="res-guests">—</span></li>
-                <li class="kv-row"><span class="kv-k">Suíte</span><span class="kv-v" id="res-room">—</span></li>
-                <li class="kv-row"><span class="kv-k">Etapa atual</span><span class="kv-v" id="res-status">—</span></li>
-              </ul>
-            </div>
-            <div class="folio-actions">
-              <div class="field" style="margin-bottom:2px">
-                <label for="folio-stage-select">Mover etapa no Funil</label>
-                <select id="folio-stage-select" class="select" style="height:36px;font-size:12.5px">
-                  <option value="" id="folio-stage-auto-opt">Automático (IA define)</option>
+
+              <div class="folio-body folio-body-light">
+                <ul class="kv-list" style="margin-top:0">
+                  <li class="kv-row"><span class="kv-k">Datas</span><span class="kv-v" id="res-dates">—</span></li>
+                  <li class="kv-row"><span class="kv-k">Hóspedes</span><span class="kv-v" id="res-guests">—</span></li>
+                  <li class="kv-row"><span class="kv-k">Suíte</span><span class="kv-v" id="res-room">—</span></li>
+                  <li class="kv-row" style="display:none"><span class="kv-k">Etapa</span><span class="kv-v" id="res-status">—</span></li>
+                </ul>
+              </div>
+
+              <div class="folio-actions folio-actions-light">
+                <select id="folio-stage-select" class="select" style="height:34px;font-size:12px" aria-label="Mover etapa no Funil">
+                  <option value="" id="folio-stage-auto-opt">Etapa: Automático (IA)</option>
                   <option value="novo">Novo Lead · IA ativa</option>
                   <option value="qualificacao">Em Qualificação · IA ativa</option>
                   <option value="cotacao">Cotação Enviada · IA ativa</option>
@@ -542,24 +542,64 @@
                   <option value="confirmada">Reserva Confirmada · Pausa IA</option>
                   <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
                 </select>
+                <div class="folio-act-row">
+                  <button class="btn btn-sale btn-sm" id="btn-close-sale" style="flex:1"><svg class="ico ico-sm"><use href="#i-check"/></svg> Confirmar</button>
+                  <button class="btn btn-ghost btn-sm" id="btn-copy-resume" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar</button>
+                </div>
               </div>
-              <button class="btn btn-sale btn-sm" id="btn-close-sale" style="width:100%"><svg class="ico ico-sm"><use href="#i-check"/></svg> Venda Fechada (Confirmar Reserva)</button>
-              <button class="btn btn-dark btn-sm" id="btn-copy-resume" style="width:100%"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar resumo da reserva</button>
+            </div>
+
+            <!-- Atalhos rápidos de atendimento (nossas novas ferramentas!) -->
+            <div class="folio-quick-grid">
+              <button type="button" class="folio-qbtn" id="folio-act-quote"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg><span>Cotar agora</span></button>
+              <button type="button" class="folio-qbtn" id="folio-act-cal"><svg class="ico ico-sm"><use href="#i-calendar"/></svg><span>Ver calendário</span></button>
+              <button type="button" class="folio-qbtn" id="folio-act-res"><svg class="ico ico-sm"><use href="#i-folder"/></svg><span>Recursos/Áudio</span></button>
+              <button type="button" class="folio-qbtn" id="folio-act-cat"><svg class="ico ico-sm"><use href="#i-grid"/></svg><span>Catálogo</span></button>
+            </div>
+
+            <!-- Jornada da IA colapsável (limpa, sem ocupar a tela inteira) -->
+            <details class="folio-accordion">
+              <summary class="folio-acc-sum">
+                <span>Jornada da IA</span>
+                <span class="journey-head-badge" id="res-journey-count">0/5</span>
+              </summary>
+              <div id="res-milestones" class="folio-acc-body">Selecione um hóspede.</div>
+            </details>
+
+            <!-- Anotações compactas -->
+            <div class="folio-notes-card">
+              <div class="folio-notes-head">
+                <span>Anotações</span>
+                <button class="btn btn-ghost btn-sm" id="btn-save-notes" style="height:26px;padding:0 9px;font-size:11.5px"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar</button>
+              </div>
+              <textarea id="folio-notes" class="folio-notes" rows="3" placeholder="Ex.: Sinal 50% pago via Pix, pediu berço extra..."></textarea>
             </div>
           </div>
 
-          <div class="card" style="padding:16px 18px">
-            <div class="card-title-row">
-              <h2>Jornada da IA</h2>
-              <span class="journey-head-badge" id="res-journey-count">0/5</span>
+          <!-- TAB 2: COTADOR RÁPIDO INLINE (SEM SAIR DA CONVERSA!) -->
+          <div class="folio-tab-pane" id="ftab-cotar">
+            <div class="fq-card">
+              <div class="fq-grid">
+                <div class="fq-field"><label for="fq-in">Check-in</label><input type="date" id="fq-in" class="input"></div>
+                <div class="fq-field"><label for="fq-out">Check-out</label><input type="date" id="fq-out" class="input"></div>
+                <div class="fq-field"><label for="fq-adults">Adultos</label><input type="number" id="fq-adults" class="input" min="1" max="10" value="2"></div>
+                <div class="fq-field"><label for="fq-children">Crianças (idades)</label><input type="text" id="fq-children" class="input" placeholder="Ex.: 5, 8"></div>
+              </div>
+              <button type="button" class="btn btn-brand btn-sm" id="fq-btn-run" style="width:100%"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg> Consultar Hospedin &amp; Cotar</button>
             </div>
-            <div id="res-milestones" class="empty-note" style="padding:12px 0">Selecione um hóspede.</div>
+            <div id="fq-results" class="fq-results">
+              <div class="empty-note" style="padding:20px 10px">Informe as datas acima para ver as suítes livres e enviar a cotação pronta direto neste chat.</div>
+            </div>
           </div>
 
-          <div class="card" style="padding:16px 18px">
-            <div class="card-title-row"><h2>Anotações da equipe</h2></div>
-            <textarea id="folio-notes" class="folio-notes" placeholder="Ex.: Sinal 50% pago via Pix, pediu berço extra..." style="margin-top:8px"></textarea>
-            <button class="btn btn-ghost btn-sm" id="btn-save-notes" style="width:100%;margin-top:8px"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar anotação</button>
+          <!-- TAB 3: RECURSOS & ÁUDIOS INLINE (POR PASTA) -->
+          <div class="folio-tab-pane" id="ftab-recursos">
+            <div class="fr-head">
+              <input type="text" id="chat-res-search" class="input" placeholder="Buscar mensagem ou áudio..." style="height:32px;font-size:12px">
+              <button type="button" class="btn btn-ghost btn-sm" id="chat-res-manage" style="height:32px;padding:0 10px" title="Abrir gerenciador de pastas">+</button>
+            </div>
+            <div class="chat-res-tabs" id="chat-res-folders"></div>
+            <div id="chat-res-list" class="fr-list">Carregando recursos...</div>
           </div>
         </aside>
       </div>
@@ -3036,11 +3076,27 @@ window.__adminBridge = {
   showToast: showToast,
   showScreen: showScreen,
   getCurrentConversation: function(){ return currentConversation; },
+  getCurrentConversationState: function(){ return currentConversationState; },
   insertIntoReply: function(txt){
     var inp=$('conv-reply');
     if(!inp) return;
     inp.value = inp.value ? (inp.value + ' ' + txt) : txt;
     inp.focus();
+  },
+  sendReplyText: function(txt){
+    if(!currentConversation || !txt) return Promise.resolve(false);
+    return api('/admin/conversations/'+encodeURIComponent(currentConversation)+'/reply', {
+      method: 'POST',
+      body: { text: txt }
+    }).then(function(d){
+      if(d && (d.ok || d.success)){
+        showToast('Mensagem enviada!', 'ok');
+        showConversation(currentConversation, true);
+        return true;
+      }
+      showToast((d && d.error) || 'Erro ao enviar', 'error');
+      return false;
+    });
   },
   refreshActiveChat: function(){
     if(currentConversation) showConversation(currentConversation, true);

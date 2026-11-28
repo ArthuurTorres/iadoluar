@@ -4546,3 +4546,336 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 @media (max-width: 900px) {
   .res-layout { grid-template-columns: 1fr; }
 }
+
+/* ==========================================================================
+   CLEAN CONVERSATIONS REDESIGN (CALM HEADER · SINGLE COMPOSER · 3-TAB FOLIO)
+   ========================================================================== */
+#quick-replies { display: none !important; }
+
+.chat-header-clean {
+  padding: 12px 18px !important;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.chat-h-id {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.chat-h-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.chat-h-meta { display: flex; align-items: center; gap: 6px; }
+.chat-h-pill {
+  height: 20px !important;
+  font-size: 10.5px !important;
+  padding: 0 8px !important;
+}
+.chat-h-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mode-pill-sm {
+  margin: 0 !important;
+  padding: 2px !important;
+  height: 30px;
+}
+.mode-pill-sm .mode-btn {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+.chat-del-subtle {
+  color: var(--ink-4) !important;
+  border-color: transparent !important;
+  background: transparent !important;
+}
+.chat-del-subtle:hover {
+  color: var(--danger) !important;
+  background: var(--danger-soft) !important;
+}
+
+/* Single-row, airy composer */
+.chat-composer-clean {
+  padding: 10px 14px 12px !important;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.composer-clean-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.composer-tools-clean {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.btn-tool-clean {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.btn-tool-clean:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.composer-clean-input {
+  height: 38px !important;
+  border-radius: 99px !important;
+  padding: 0 16px !important;
+  background: var(--canvas) !important;
+  border-color: var(--line) !important;
+  font-size: 13.5px !important;
+}
+.composer-clean-input:focus {
+  background: var(--surface) !important;
+  border-color: var(--line-hi) !important;
+}
+.composer-send-btn {
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 50% !important;
+  flex: 0 0 auto;
+}
+
+/* Clean 3-Tab Right Folio Sidebar */
+.folio-pane-clean {
+  background: var(--canvas);
+  padding: 12px 14px !important;
+  gap: 12px !important;
+}
+.folio-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.folio-tab {
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  height: 30px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: all 0.14s ease;
+}
+.folio-tab:hover { color: var(--ink); }
+.folio-tab.active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(17, 19, 24, 0.08);
+}
+
+.folio-tab-pane {
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+}
+.folio-tab-pane.active { display: flex; }
+
+/* Light, Calm Suite Card (replaces heavy black block) */
+.folio-card-light {
+  background: var(--surface) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--sh-sm) !important;
+  overflow: hidden;
+}
+.folio-light-head {
+  padding: 14px 16px 12px;
+  background: linear-gradient(180deg, #fafbfc 0%, #ffffff 100%);
+  border-bottom: 1px solid var(--line);
+}
+.folio-light-kicker {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-3);
+}
+.folio-suite-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.folio-suite-light {
+  font-family: var(--f-serif) !important;
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  color: var(--ink) !important;
+  margin: 0 !important;
+}
+.folio-price-light {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+.folio-price-light .folio-price-val {
+  font-family: var(--f-serif);
+  font-size: 16px;
+  font-weight: 800;
+  color: #15803d;
+  line-height: 1.1;
+}
+.folio-price-light .folio-price-sub {
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+.folio-body-light { padding: 10px 16px !important; }
+.folio-actions-light {
+  padding: 10px 16px 14px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  background: #fafbfc;
+}
+.folio-act-row { display: flex; gap: 6px; }
+
+/* 4 Quick Hospitality Actions Grid */
+.folio-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.folio-qbtn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  box-shadow: var(--sh-sm);
+}
+.folio-qbtn:hover {
+  border-color: var(--brand);
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+
+/* Collapsible Jornada da IA */
+.folio-accordion {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.folio-acc-sum {
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+}
+.folio-acc-sum::-webkit-details-marker { display: none; }
+.folio-acc-body {
+  padding: 0 14px 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* Compact Notes */
+.folio-notes-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.folio-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* Inline Cotar Tab */
+.fq-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fq-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.fq-field { display: flex; flex-direction: column; gap: 3px; }
+.fq-field label { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--ink-3); }
+.fq-field .input { height: 32px; font-size: 12px; padding: 0 8px; }
+.fq-results { display: flex; flex-direction: column; gap: 8px; }
+.fq-empty {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12.5px;
+}
+.fq-suite-item {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fq-suite-item.is-best {
+  border-color: #86efac;
+  background: linear-gradient(135deg, #f0fdf4 0%, #ffffff 100%);
+}
+.fq-si-top { display: flex; align-items: center; gap: 8px; }
+.fq-si-name { font-size: 13px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.fq-si-meta { font-size: 11.5px; color: var(--ink-3); font-family: var(--f-mono); }
+.fq-si-acts { display: flex; gap: 6px; }
+.fq-si-acts .btn { flex: 1; height: 28px; font-size: 11.5px; }
+
+/* Inline Recursos Tab */
+.fr-head { display: flex; gap: 6px; }
+.fr-list { display: flex; flex-direction: column; gap: 8px; }
