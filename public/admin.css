@@ -1378,6 +1378,13 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
   overflow-x: auto;
   overflow-y: hidden;
   align-items: start;
+  cursor: grab;
+}
+.kanban-board.is-panning,
+.kanban-board.is-panning * {
+  cursor: grabbing !important;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .k-col {
   background: var(--surface-2);

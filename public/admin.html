@@ -1659,6 +1659,7 @@ function moveKanbanCard(phone, stage){
 
 function renderKanbanBoard(){
   var board=$('kanban-board'); if(!board) return;
+  var prevScroll=board.scrollLeft;
   var q=kanbanData.search.trim().toLowerCase();
   var items=kanbanData.items.filter(function(it){
     if(!q) return true;
@@ -1734,7 +1735,35 @@ function renderKanbanBoard(){
     }
     board.appendChild(colEl);
   });
+  board.scrollLeft=prevScroll;
 }
+
+(function initKanbanPan(){
+  var board=$('kanban-board');
+  if(!board) return;
+  var isPanning=false, startX=0, startScrollLeft=0;
+  board.addEventListener('mousedown', function(e){
+    if(e.button!==0) return;
+    if(e.target.closest('.k-card, button, a, input, select, textarea, [contenteditable]')) return;
+    isPanning=true;
+    startX=e.clientX;
+    startScrollLeft=board.scrollLeft;
+    board.classList.add('is-panning');
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', function(e){
+    if(!isPanning) return;
+    e.preventDefault();
+    board.scrollLeft=startScrollLeft-(e.clientX-startX);
+  });
+  function stopPan(){
+    if(!isPanning) return;
+    isPanning=false;
+    board.classList.remove('is-panning');
+  }
+  window.addEventListener('mouseup', stopPan);
+  window.addEventListener('blur', stopPan);
+})();
 
 function loadKanban(){
   api('/admin/kanban').then(function(d){
