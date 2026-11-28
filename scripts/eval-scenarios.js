@@ -274,6 +274,25 @@ async function scenario(name, fn) {
     clearHandoff(phone);
   });
 
+  // 19. Intervalo ambíguo sem mês ("5 a 10") pede esclarecimento (qual mês / ou pessoas) e resolve quando mês chega
+  await scenario('19. Intervalo curto sem mês ("5 a 10") esclarece mês/pessoas e combina quando cliente informa mês', async () => {
+    const { getState } = require('../src/utils/context');
+    const phone = '5522999998814';
+    clearHistory(phone);
+    clearHandoff(phone);
+    const r1 = await processMessage(phone, '5 a 10', 'Teste');
+    assert.strictEqual(r1.type, 'reply');
+    assert.ok(/qual m[eê]s/i.test(r1.content) && /pessoas/i.test(r1.content), `Resposta deveria esclarecer mês ou pessoas, veio: ${r1.content}`);
+
+    // Agora o cliente informa o mês -> deve resolver 05/12 a 10/12 no estado
+    await processMessage(phone, 'dezembro', 'Teste');
+    const st = getState(phone);
+    assert.ok(st.checkIn && st.checkIn.endsWith('-12-05'), `Esperava checkIn -12-05, veio: ${st.checkIn}`);
+    assert.ok(st.checkOut && st.checkOut.endsWith('-12-10'), `Esperava checkOut -12-10, veio: ${st.checkOut}`);
+    clearHistory(phone);
+    clearHandoff(phone);
+  });
+
   console.log(`\n${'='.repeat(50)}`);
   console.log(`Evals: ${passed} passed, ${failed} failed (total ${passed + failed})`);
   console.log(`${'='.repeat(50)}\n`);

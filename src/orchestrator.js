@@ -1293,9 +1293,40 @@ async function processMessage(phoneNumber, incomingText, pushName) {
         try { updateState(phoneNumber, { checkIn: hasDates.checkIn, checkOut: hasDates.checkOut }); } catch (_) {}
         logInfo('[orchestrator] Short date range resolved using conversation/state month', { phoneNumber, checkIn: hasDates.checkIn, checkOut: hasDates.checkOut });
       } else {
-        const reply = 'Perfeito! Para quais datas completas você está pensando?';
+        // Esclarece de forma natural e específica sem cair em loop genérico:
+        // se não há menção a "dia" e ainda não sabemos quantas pessoas são, esclarece se é data (e qual mês) ou pessoas.
+        const explicitlyDate = /\b(?:dia|dias|check[-\s]?in|entrada|sa[ií]da|data|datas)\b/i.test(cleanText);
+        const hasGuestsAlready = !!(conversationState && conversationState.adults != null && conversationState.adults > 0);
+        const reply = (explicitlyDate || hasGuestsAlready)
+          ? `Anotado, de ${dIn} a ${dOut}! De qual mês você está pensando?`
+          : `Só para confirmar direitinho: "${dIn} a ${dOut}" seriam os dias da hospedagem (se sim, de qual mês?) ou a quantidade de pessoas?`;
         appendMessage(phoneNumber, 'assistant', reply);
         return { type: 'reply', content: reply };
+      }
+    }
+  }
+
+  // Se o cliente respondeu apenas o mês (ex: "dezembro", "em janeiro") logo após informar um intervalo curto ("5 a 10"),
+  // combina automaticamente os dias da mensagem anterior do cliente com o mês informado agora!
+  if (!hasDates) {
+    const onlyMonthMatch = normalizeForMatch(cleanText).match(/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/);
+    if (onlyMonthMatch) {
+      const prevUserMsgs = historyForRegion.filter(m => m.role === 'user').slice(-4, -1).reverse();
+      for (const pm of prevUserMsgs) {
+        const prevShort = String(pm.content || '').trim().match(/(?:^|\b(?:do|de|dia|entre|para|pra|em)\s+)(?:do\s+)?(?:dia\s+)?(\d{1,2})\s+(?:ao|a|ate|até|-|–)\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})(?!\s*(?:anos?|adultos?|pessoas?|crian[cç]as?|reais|h|horas?))\b/i);
+        if (prevShort) {
+          const dIn = parseInt(prevShort[1], 10);
+          const dOut = parseInt(prevShort[2], 10);
+          const mNum = MONTH_MAP[onlyMonthMatch[1]];
+          if (dIn >= 1 && dIn <= 31 && dOut >= 1 && dOut <= 31 && mNum) {
+            const candidateRange = buildRangeFromDaysAndMonth(prevShort[1], prevShort[2], mNum);
+            const validated = validateDates(candidateRange.checkIn, candidateRange.checkOut);
+            hasDates = validated.valid ? { checkIn: validated.checkIn, checkOut: validated.checkOut } : candidateRange;
+            try { updateState(phoneNumber, { checkIn: hasDates.checkIn, checkOut: hasDates.checkOut }); } catch (_) {}
+            logInfo('[orchestrator] Resolved previous short day range with newly provided month', { phoneNumber, checkIn: hasDates.checkIn, checkOut: hasDates.checkOut });
+            break;
+          }
+        }
       }
     }
   }
@@ -1998,18 +2029,24 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   const reply = llmReply || FALLBACK_MESSAGE;
 
   // P4: Bloqueio de promessas vazias — se a LLM promete consultar mas não há dados suficientes,
-  // substitui a promessa por solicitação dos dados faltantes em vez de deixar o cliente sem retorno.
+  // substitui a promessa por solicitação de UM dado faltante (nunca bloqueia a pergunta obrigatória da região!).
   const PROMISE_PATTERN_PRECHECK = /vou\s+(?:consultar|verificar|checar|conferir)|consultar\s+a\s+disponibilidade|verificar\s+a\s+disponibilidade|checar\s+a\s+disponibilidade|verificando\s+a\s+disponibilidade|um\s+momento/i;
-  if (llmReply && PROMISE_PATTERN_PRECHECK.test(llmReply)) {
+  const isAskingRegionInReply = /conhece\s+(?:a\s+)?nossa\s+regi[aã]o|conhece\s+cabo\s+frio|j[aá]\s+conhece\s+(?:a\s+)?regi[aã]o/i.test(llmReply || '');
+  if (llmReply && !isAskingRegionInReply && PROMISE_PATTERN_PRECHECK.test(llmReply)) {
     const precheckState = getState(phoneNumber);
     const hasDates = !!(precheckState && precheckState.checkIn && precheckState.checkOut);
     const hasGuests = !!(precheckState && precheckState.adults != null && precheckState.adults > 0);
     if (!hasDates || !hasGuests) {
-      logInfo('[orchestrator] P4: blocking empty promise from LLM', { phoneNumber, hasDates, hasGuests });
-      const missingParts = [];
-      if (!hasDates) missingParts.push('as datas');
-      if (!hasGuests) missingParts.push('quantas pessoas vão se hospedar');
-      const askMissing = `Para eu verificar a disponibilidade, preciso saber ${missingParts.join(' e ')}. Pode me informar?`;
+      logInfo('[orchestrator] P4: blocking empty promise from LLM', { phoneNumber, hasDates, hasGuests, regionAsked: !!(precheckState && precheckState.regionAsked) });
+      let askMissing;
+      if (!precheckState || !precheckState.regionAsked) {
+        askMissing = 'Vou verificar agora mesmo! Mas antes, você já conhece nossa região?';
+        try { updateState(phoneNumber, { regionAsked: true }); } catch (_) {}
+      } else if (!hasDates) {
+        askMissing = 'Para quais datas você está pensando? (pode me passar os dias e o mês)';
+      } else {
+        askMissing = 'Quantas pessoas vão se hospedar? (adultos e crianças)';
+      }
       appendMessage(phoneNumber, 'assistant', askMissing);
       return { type: 'reply', content: askMissing };
     }
