@@ -3276,6 +3276,9 @@ function silentRefreshChat(){
     var msgs=(d&&d.messages)||[];
     if(msgs.length === lastKnownMsgCount) return;
     lastKnownMsgCount = msgs.length;
+    var lastM = msgs[msgs.length - 1];
+    markConvSeen(currentConversation, (lastM && lastM.timestamp) || new Date().toISOString());
+    updateUnreadBadge(convState.items);
     renderFolio(d&&d.state, currentHumanTakeover);
     box.innerHTML='';
     var lastDay=null;

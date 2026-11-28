@@ -4704,12 +4704,13 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
   border: 1px solid var(--line) !important;
   border-radius: 14px !important;
   box-shadow: var(--sh-sm) !important;
-  overflow: hidden;
+  overflow: visible !important;
 }
 .folio-light-head {
   padding: 14px 16px 12px;
   background: linear-gradient(180deg, #fafbfc 0%, #ffffff 100%);
   border-bottom: 1px solid var(--line);
+  border-radius: 14px 14px 0 0;
 }
 .folio-light-kicker {
   font-size: 10.5px;
@@ -4758,6 +4759,7 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
   gap: 8px;
   border-top: 1px solid var(--line);
   background: #fafbfc;
+  border-radius: 0 0 14px 14px;
 }
 .folio-act-row { display: flex; gap: 6px; }
 
@@ -5062,12 +5064,17 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
    ========================================================================== */
 .conv-unread-dot {
   display: inline-block;
-  width: 7px;
-  height: 7px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: #16a34a;
-  margin-right: 5px;
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.22);
+  margin-right: 6px;
   vertical-align: middle;
+}
+#nav-handoff-badge.show {
+  background: var(--danger);
+  color: #ffffff;
 }
 .conv-row.is-unread .conv-phone-txt { font-weight: 700; color: var(--ink); }
 .conv-row.is-unread .conv-prev { font-weight: 600; color: var(--ink-2); }
