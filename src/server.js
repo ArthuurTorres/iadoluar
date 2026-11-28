@@ -482,14 +482,15 @@ const evolutionWebhookHandler = async (req, res) => {
       return;
     }
 
-    // Extract text content
+    // Extract text content (for AI) + persisted media content (for Admin Panel player/viewer)
     let text = '';
+    let persistedText = '';
     if (message.conversation) {
       text = message.conversation;
     } else if (message.extendedTextMessage?.text) {
       text = message.extendedTextMessage.text;
     } else if (message.audioMessage || message.pttMessage || message.ephemeralMessage?.message?.audioMessage || message.ephemeralMessage?.message?.pttMessage) {
-      // Audio message — transcribe via STT (supports ephemeral messages)
+      // Audio message — transcribe via STT (supports ephemeral messages) + save playable audio for Admin Panel
       const audioMsg = message.audioMessage || message.pttMessage || message.ephemeralMessage?.message?.audioMessage || message.ephemeralMessage?.message?.pttMessage;
       const msgType = message.audioMessage ? 'audioMessage' : (message.pttMessage ? 'pttMessage' : 'ephemeralAudio');
       logInfo('[stt] Audio detected in webhook', { phoneNumber, msgType, hasBase64: !!audioMsg.base64, hasUrl: !!audioMsg.url, mimetype: audioMsg.mimetype });
@@ -506,8 +507,19 @@ const evolutionWebhookHandler = async (req, res) => {
           logWarn('[stt] No messageKey available to fetch media', { phoneNumber });
         }
       }
+      if (!base64Data) {
+        // Fallback 1: descriptografia local via Baileys (usa mediaKey + directPath do webhook)
+        logInfo('[stt] Evolution failed, trying local Baileys decryption', { phoneNumber });
+        base64Data = await decryptAudioLocally(audioMsg);
+      }
+      let savedAudioFile = null;
       if (base64Data) {
-        logInfo('[stt] Media obtained, starting transcription', { phoneNumber, mimetype, base64Len: base64Data.length });
+        try {
+          savedAudioFile = saveChatMediaFile(base64Data, mimetype, 'guest-audio.ogg');
+        } catch (saveErr) {
+          logWarn('[stt] Failed to save incoming audio for panel playback', { error: saveErr.message });
+        }
+        logInfo('[stt] Media obtained, starting transcription', { phoneNumber, mimetype, base64Len: base64Data.length, savedAudioFile });
         const transcript = await transcribeAudioBase64(base64Data, mimetype);
         if (transcript) {
           text = transcript;
@@ -516,46 +528,34 @@ const evolutionWebhookHandler = async (req, res) => {
           logWarn('[stt] Transcription returned empty, using fallback', { phoneNumber });
           text = '[audio não transcrito]';
         }
-      } else {
-        // Fallback 1: descriptografia local via Baileys (usa mediaKey + directPath do webhook)
-        logInfo('[stt] Evolution failed, trying local Baileys decryption', { phoneNumber });
-        base64Data = await decryptAudioLocally(audioMsg);
-        if (base64Data) {
-          logInfo('[stt] Local decrypt succeeded, starting transcription', { phoneNumber, base64Len: base64Data.length });
-          const transcript = await transcribeAudioBase64(base64Data, mimetype);
-          if (transcript) {
-            text = transcript;
-            logInfo('[stt] Transcript ready for orchestrator (local decrypt)', { phoneNumber, chars: transcript.length, preview: transcript.substring(0, 80) });
-          } else {
-            logWarn('[stt] Transcription after local decrypt returned empty', { phoneNumber });
-            text = '[audio não transcrito]';
-          }
-        } else if (audioMsg.url) {
-          // Fallback 2: URL direta (último recurso, geralmente falha por .enc)
-          logInfo('[stt] Local decrypt failed, trying direct URL transcription', { phoneNumber, urlPresent: true });
-          const transcript = await transcribeAudioByUrl(audioMsg.url, mimetype);
-          if (transcript) {
-            text = transcript;
-            logInfo('[stt] URL transcription succeeded', { phoneNumber, chars: transcript.length, preview: transcript.substring(0, 80) });
-          } else {
-            logWarn('[stt] URL transcription also failed', { phoneNumber });
-            text = '[audio não transcrito]';
-          }
+      } else if (audioMsg.url) {
+        // Fallback 2: URL direta (último recurso, geralmente falha por .enc)
+        logInfo('[stt] Local decrypt failed, trying direct URL transcription', { phoneNumber, urlPresent: true });
+        const transcript = await transcribeAudioByUrl(audioMsg.url, mimetype);
+        if (transcript) {
+          text = transcript;
+          logInfo('[stt] URL transcription succeeded', { phoneNumber, chars: transcript.length, preview: transcript.substring(0, 80) });
         } else {
-          logWarn('[stt] Audio detected but no base64 obtained', { phoneNumber, msgType });
-          text = '[audio sem base64]';
+          logWarn('[stt] URL transcription also failed', { phoneNumber });
+          text = '[audio não transcrito]';
         }
+      } else {
+        logWarn('[stt] Audio detected but no base64 obtained', { phoneNumber, msgType });
+        text = '[audio sem base64]';
+      }
+      if (savedAudioFile) {
+        persistedText = `[AUDIO:/chat-media/${savedAudioFile}]\n🎤 ${text}`;
       }
     } else if (message.imageMessage || message.ephemeralMessage?.message?.imageMessage) {
       const imgMsg = message.imageMessage || message.ephemeralMessage?.message?.imageMessage;
       const caption = (imgMsg.caption || '').trim();
+      const mime = imgMsg.mimetype || 'image/jpeg';
       const RECEIPT_RE = /comprovante|pix|transfer[eê]ncia|recibo|pagamento|sinal|boleto|dep[oó]sito/i;
       let visionSummary = '';
-      // Tenta análise leve via Vision se OPENAI_API_KEY estiver configurada e houver base64
+      let savedImgFile = null;
       try {
-        const visionKey = process.env.OPENAI_API_KEY;
         let imgB64 = imgMsg.base64 || null;
-        if (visionKey && !imgB64 && data.key) {
+        if (!imgB64 && data.key) {
           const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'triveleads';
           const apiKey = process.env.EVOLUTION_API_KEY;
           const baseUrl = (process.env.EVOLUTION_API_URL && process.env.EVOLUTION_API_URL.trim()) || 'https://api.fluxixy.com';
@@ -571,18 +571,25 @@ const evolutionWebhookHandler = async (req, res) => {
             }
           }
         }
+        if (imgB64) {
+          try {
+            savedImgFile = saveChatMediaFile(imgB64, mime, 'guest-image.jpg');
+          } catch (saveErr) {
+            logWarn('[vision] Falha ao salvar imagem recebida para o painel', { error: saveErr.message });
+          }
+        }
+        const visionKey = process.env.OPENAI_API_KEY;
         if (visionKey && imgB64) {
-          const mime = imgMsg.mimetype || 'image/jpeg';
           const vResp = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: { Authorization: `Bearer ${visionKey}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({
               model: 'gpt-4o-mini',
-              max_tokens: 120,
+              max_tokens: 140,
               messages: [{
                 role: 'user',
                 content: [
-                  { type: 'text', text: 'Descreva em 1 frase curta em português o que há nesta imagem enviada por um hóspede de pousada. Se for comprovante de pagamento/PIX, comece com "COMPROVANTE:".' },
+                  { type: 'text', text: 'Descreva em 1 frase curta em português o que há nesta imagem enviada por um hóspede de pousada. Se for comprovante de pagamento/PIX, comece com "COMPROVANTE:" e informe o valor, data e favorecido se visíveis.' },
                   { type: 'image_url', image_url: { url: `data:${mime};base64,${imgB64}` } },
                 ],
               }],
@@ -601,16 +608,48 @@ const evolutionWebhookHandler = async (req, res) => {
       text = isReceipt
         ? `[Comprovante de pagamento enviado pelo cliente${detail ? ` — ${detail}` : ''}]`
         : `[Imagem enviada pelo cliente${detail ? ` — ${detail}` : ''}]`;
+      if (savedImgFile) {
+        persistedText = `[IMG:/chat-media/${savedImgFile}]${detail ? `\n${detail}` : (isReceipt ? '\nComprovante de pagamento' : '')}`;
+      }
     } else if (message.documentMessage || message.documentWithCaptionMessage?.message?.documentMessage) {
       const docMsg = message.documentMessage || message.documentWithCaptionMessage?.message?.documentMessage;
-      const fileName = (docMsg.fileName || '').trim();
+      const fileName = (docMsg.fileName || '').trim() || 'documento';
       const caption = (docMsg.caption || '').trim();
+      const mime = docMsg.mimetype || 'application/pdf';
+      let savedDocFile = null;
+      try {
+        let docB64 = docMsg.base64 || null;
+        if (!docB64 && data.key) {
+          const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'triveleads';
+          const apiKey = process.env.EVOLUTION_API_KEY;
+          const baseUrl = (process.env.EVOLUTION_API_URL && process.env.EVOLUTION_API_URL.trim()) || 'https://api.fluxixy.com';
+          if (apiKey) {
+            const resp = await fetch(`${baseUrl}/chat/getBase64FromMediaMessage/${instanceName}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', apikey: apiKey },
+              body: JSON.stringify({ key: data.key, message: { documentMessage: true } }),
+            });
+            if (resp.ok) {
+              const rj = await resp.json();
+              docB64 = rj.base64 || rj.message?.documentMessage?.base64 || null;
+            }
+          }
+        }
+        if (docB64) {
+          savedDocFile = saveChatMediaFile(docB64, mime, fileName);
+        }
+      } catch (docErr) {
+        logWarn('[doc] Falha opcional ao salvar documento recebido', { error: docErr.message });
+      }
       const RECEIPT_RE = /comprovante|pix|transfer[eê]ncia|recibo|pagamento|sinal|boleto|dep[oó]sito|pdf/i;
       const isReceipt = RECEIPT_RE.test(`${fileName} ${caption}`);
       const detail = [fileName && `arquivo: ${fileName}`, caption && `legenda: "${caption}"`].filter(Boolean).join(' | ');
       text = isReceipt
         ? `[Comprovante/Documento enviado pelo cliente${detail ? ` — ${detail}` : ''}]`
         : `[Documento enviado pelo cliente${detail ? ` — ${detail}` : ''}]`;
+      if (savedDocFile) {
+        persistedText = `[DOC:/chat-media/${savedDocFile}|${fileName}]${caption ? `\n${caption}` : ''}`;
+      }
     } else {
       // Other non-text message (video, sticker, etc.) — only if not audio/image/document
       text = '[mídia]';
@@ -631,8 +670,8 @@ const evolutionWebhookHandler = async (req, res) => {
     }
 
     // Persiste a mensagem do cliente IMEDIATAMENTE antes do debounce e do broadcast SSE,
-    // para que o painel receba a notificação e o conteúdo em tempo real (sem esperar debounceMs).
-    appendMessage(phoneNumber, 'user', text);
+    // para que o painel receba a notificação e a mídia (foto/áudio/PDF) em tempo real.
+    appendMessage(phoneNumber, 'user', persistedText || text);
     broadcastAdminEvent('new_message', { phone: phoneNumber, pushName, preview: text.slice(0, 120) });
 
     // Se a IA global estiver desligada, para por aqui (mensagem já salva e notificada ao vivo!)
