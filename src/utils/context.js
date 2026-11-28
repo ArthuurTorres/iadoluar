@@ -100,6 +100,18 @@ function getDb() {
       }
       db.prepare('INSERT INTO schema_version (version) VALUES (5)').run();
     }
+    // Migration v6: kanban_stage (override manual opcional; null = automático pela IA) e notes (anotações da equipe)
+    const hasVersion6 = db.prepare('SELECT version FROM schema_version WHERE version = 6').get();
+    if (!hasVersion6) {
+      const cols = db.prepare("PRAGMA table_info(conversation_state)").all();
+      if (!cols.some(c => c.name === 'kanban_stage')) {
+        db.exec('ALTER TABLE conversation_state ADD COLUMN kanban_stage TEXT');
+      }
+      if (!cols.some(c => c.name === 'notes')) {
+        db.exec('ALTER TABLE conversation_state ADD COLUMN notes TEXT');
+      }
+      db.prepare('INSERT INTO schema_version (version) VALUES (6)').run();
+    }
   }
   return db;
 }
@@ -183,6 +195,7 @@ function clearHistory(phoneNumber) {
 // --- Structured state management ---
 
 const STAGES = ['greeting', 'collecting', 'quoting', 'confirming', 'handed_off'];
+const KANBAN_STAGES = ['novo', 'qualificacao', 'cotacao', 'fechamento', 'confirmada', 'perdida'];
 
 const stmtGetState = () => getDb().prepare(`
   SELECT phone_number, stage, check_in, check_out, adults, children,
@@ -190,7 +203,8 @@ const stmtGetState = () => getDb().prepare(`
          COALESCE(region_asked, 0) AS region_asked, COALESCE(region_known, 0) AS region_known,
          COALESCE(quote_presented, 0) AS quote_presented,
          COALESCE(quote_generated, 0) AS quote_generated,
-         COALESCE(handoff_confirmed, 0) AS handoff_confirmed
+         COALESCE(handoff_confirmed, 0) AS handoff_confirmed,
+         kanban_stage, notes
   FROM conversation_state
   WHERE phone_number = ?
 `);
@@ -246,6 +260,8 @@ function rowToState(row) {
     quotePresented: !!row.quote_presented,
     quoteGenerated: !!row.quote_generated,
     handoffConfirmed: !!row.handoff_confirmed,
+    kanbanStage: row.kanban_stage || null,
+    notes: row.notes || '',
     updatedAt: row.updated_at,
   };
 }
@@ -845,6 +861,184 @@ function getConversationMessages(phoneNumber) {
   `).all(phoneNumber);
 }
 
+/**
+ * Derives the Kanban stage automatically from AI conversation state, unless
+ * a manual stage override is stored in `state.kanbanStage`.
+ */
+function deriveKanbanStage(state, humanTakeover = false) {
+  if (state && state.kanbanStage && KANBAN_STAGES.includes(state.kanbanStage)) {
+    return { stage: state.kanbanStage, manual: true };
+  }
+  if (humanTakeover || (state && state.handoffConfirmed)) {
+    return { stage: 'fechamento', manual: false };
+  }
+  const hasQuote = !!(state && (state.quotePresented || state.lastQuote));
+  if (hasQuote) {
+    return { stage: 'cotacao', manual: false };
+  }
+  const inQual = !!(state && (
+    state.checkIn || state.checkOut || state.adults != null ||
+    state.selectedRoom || state.lastAvailability
+  ));
+  if (inQual) {
+    return { stage: 'qualificacao', manual: false };
+  }
+  return { stage: 'novo', manual: false };
+}
+
+/**
+ * Sets or clears (null = automatic AI mode) the manual Kanban stage for a guest.
+ */
+function setKanbanStage(phoneNumber, stage) {
+  if (stage !== null && !KANBAN_STAGES.includes(stage)) {
+    throw new Error(`Invalid kanban stage: ${stage}`);
+  }
+  getState(phoneNumber); // garante registro em conversation_state
+  getDb().prepare(`
+    UPDATE conversation_state
+    SET kanban_stage = ?, updated_at = ?
+    WHERE phone_number = ?
+  `).run(stage, new Date().toISOString(), phoneNumber);
+  return getState(phoneNumber);
+}
+
+/**
+ * Saves internal team notes on a guest's reservation card.
+ */
+function setConversationNotes(phoneNumber, notes) {
+  const clean = String(notes || '').trim().slice(0, 1000);
+  getState(phoneNumber);
+  getDb().prepare(`
+    UPDATE conversation_state
+    SET notes = ?, updated_at = ?
+    WHERE phone_number = ?
+  `).run(clean, new Date().toISOString(), phoneNumber);
+  return getState(phoneNumber);
+}
+
+/**
+ * Computes full Kanban items and commercial/operational KPIs from SQLite.
+ */
+function getKanbanAndKpis(handoffPhonesSet = new Set()) {
+  const rows = listConversations();
+  const stateRows = getDb().prepare(`
+    SELECT phone_number, stage, check_in, check_out, adults, children,
+           children_ages, selected_room, last_availability, last_quote, updated_at,
+           COALESCE(region_asked, 0) AS region_asked, COALESCE(region_known, 0) AS region_known,
+           COALESCE(quote_presented, 0) AS quote_presented,
+           COALESCE(quote_generated, 0) AS quote_generated,
+           COALESCE(handoff_confirmed, 0) AS handoff_confirmed,
+           kanban_stage, notes
+    FROM conversation_state
+  `).all();
+  const stateMap = new Map(stateRows.map(r => [r.phone_number, rowToState(r)]));
+
+  const stageCounts = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, confirmada: 0, perdida: 0 };
+  const stageValues = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, confirmada: 0, perdida: 0 };
+  const roomStats = {};
+
+  let totalQuotedValue = 0;
+  let quotedCount = 0;
+  let nightsSum = 0;
+  let nightsCount = 0;
+  let handoffCount = 0;
+
+  const items = rows.map((r) => {
+    const cleanPhone = String(r.phone_number).replace(/\D/g, '');
+    const humanTakeover = handoffPhonesSet.has(cleanPhone);
+    const st = stateMap.get(r.phone_number) || null;
+    const derived = deriveKanbanStage(st, humanTakeover);
+
+    const quoteObj = st && st.lastQuote ? (st.lastQuote.result || st.lastQuote) : null;
+    const quoteParams = st && st.lastQuote && st.lastQuote.params ? st.lastQuote.params : {};
+    const availObj = st && st.lastAvailability ? (st.lastAvailability.result || st.lastAvailability) : null;
+
+    const quoteTotal = quoteObj && quoteObj.total != null && !isNaN(Number(quoteObj.total))
+      ? Number(quoteObj.total)
+      : null;
+
+    let nights = quoteObj && quoteObj.nights ? Number(quoteObj.nights) : null;
+    if (!nights && st && st.checkIn && st.checkOut) {
+      const d1 = new Date(st.checkIn + 'T12:00:00');
+      const d2 = new Date(st.checkOut + 'T12:00:00');
+      if (!isNaN(d1) && !isNaN(d2) && d2 > d1) {
+        nights = Math.round((d2 - d1) / 86400000);
+      }
+    }
+
+    const room = (st && st.selectedRoom) || (quoteObj && quoteObj.room) || quoteParams.room || null;
+
+    stageCounts[derived.stage] = (stageCounts[derived.stage] || 0) + 1;
+    if (quoteTotal != null) {
+      stageValues[derived.stage] = (stageValues[derived.stage] || 0) + quoteTotal;
+      totalQuotedValue += quoteTotal;
+      quotedCount++;
+    }
+    if (nights && nights > 0) {
+      nightsSum += nights;
+      nightsCount++;
+    }
+    if (humanTakeover || derived.stage === 'fechamento') handoffCount++;
+    if (room) {
+      if (!roomStats[room]) roomStats[room] = { room, count: 0, value: 0 };
+      roomStats[room].count++;
+      if (quoteTotal != null) roomStats[room].value += quoteTotal;
+    }
+
+    return {
+      phone_number: r.phone_number,
+      message_count: r.message_count,
+      last_message_at: r.last_message_at,
+      last_message: r.last_message,
+      last_role: r.last_role,
+      humanTakeover,
+      kanbanStage: derived.stage,
+      kanbanManual: derived.manual,
+      checkIn: st ? st.checkIn : null,
+      checkOut: st ? st.checkOut : null,
+      nights,
+      adults: st ? st.adults : null,
+      children: st ? st.children : null,
+      childrenAges: st ? st.childrenAges : null,
+      room,
+      quoteTotal,
+      quotePresented: st ? !!st.quotePresented : false,
+      available: availObj && availObj.available !== undefined ? availObj.available : null,
+      notes: st ? (st.notes || '') : '',
+    };
+  });
+
+  const totalLeads = items.length;
+  const pipelineValue = (stageValues.cotacao || 0) + (stageValues.fechamento || 0);
+  const confirmedRevenue = stageValues.confirmada || 0;
+  const confirmedCount = stageCounts.confirmada || 0;
+  const reachedQuote = items.filter(i => i.quoteTotal != null || ['cotacao', 'fechamento', 'confirmada'].includes(i.kanbanStage)).length;
+  const reachedFechamento = items.filter(i => ['fechamento', 'confirmada'].includes(i.kanbanStage) || i.humanTakeover).length;
+
+  const topRooms = Object.values(roomStats).sort((a, b) => b.count - a.count || b.value - a.value);
+
+  return {
+    items,
+    kpis: {
+      totalLeads,
+      stageCounts,
+      stageValues,
+      pipelineValue,
+      confirmedRevenue,
+      totalQuotedValue,
+      quotedCount: reachedQuote,
+      handoffCount,
+      confirmedCount,
+      avgTicket: quotedCount > 0 ? totalQuotedValue / quotedCount : 0,
+      avgNights: nightsCount > 0 ? nightsSum / nightsCount : 0,
+      quoteRate: totalLeads > 0 ? Math.round((reachedQuote / totalLeads) * 100) : 0,
+      handoffRate: totalLeads > 0 ? Math.round((reachedFechamento / totalLeads) * 100) : 0,
+      confirmRate: totalLeads > 0 ? Math.round((confirmedCount / totalLeads) * 100) : 0,
+      topRooms,
+    },
+  };
+}
+
 module.exports = {
   getHistory,
   getFullHistory,
@@ -861,5 +1055,10 @@ module.exports = {
   markHandoffConfirmed,
   isQuoteValidFor,
   hydrateStateFromHistory,
-  extractGuestsFromText
+  extractGuestsFromText,
+  KANBAN_STAGES,
+  deriveKanbanStage,
+  setKanbanStage,
+  setConversationNotes,
+  getKanbanAndKpis,
 };

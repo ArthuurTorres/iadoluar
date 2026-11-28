@@ -16,8 +16,13 @@ const {
   clearAllConversations,
   listConversations,
   getConversationMessages,
+  getState,
   appendMessage,
   markQuotePresented,
+  KANBAN_STAGES,
+  setKanbanStage,
+  setConversationNotes,
+  getKanbanAndKpis,
 } = require('./utils/context');
 const promptHistory = require('./utils/promptHistory');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
@@ -750,10 +755,72 @@ app.get('/admin/conversations/:phone', (req, res) => {
   }
   try {
     const messages = getConversationMessages(phone);
-    res.json({ phone, messages });
+    let state = null;
+    try {
+      state = getState(phone);
+    } catch (_) { /* estado opcional */ }
+    res.json({ phone, messages, state });
   } catch (err) {
     logError('[admin] Failed to get conversation', err.message);
     res.status(500).json({ error: 'Falha ao carregar conversa.', detail: err.message });
+  }
+});
+
+// Admin: Kanban pipeline + commercial & operational KPIs
+app.get('/admin/kanban', (req, res) => {
+  try {
+    const handoffPhones = new Set(listHandoffs().map(h => String(h.phone).replace(/\D/g, '')));
+    const data = getKanbanAndKpis(handoffPhones);
+    res.json(data);
+  } catch (err) {
+    logError('[admin] Failed to build kanban/kpis', err.message);
+    res.status(500).json({ error: 'Falha ao carregar Kanban e KPIs.', detail: err.message });
+  }
+});
+
+// Etapas do Kanban que pausam a IA automaticamente para o hóspede
+const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'confirmada', 'perdida']);
+
+// Admin: move guest card on Kanban (stage = null returns to automatic AI tracking)
+app.post('/admin/conversations/:phone/stage', (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) {
+    return res.status(400).json({ error: 'phone inválido' });
+  }
+  const { stage } = req.body || {};
+  if (stage !== null && !KANBAN_STAGES.includes(stage)) {
+    return res.status(400).json({ error: `stage inválido. Use null ou: ${KANBAN_STAGES.join(', ')}` });
+  }
+  try {
+    const updated = setKanbanStage(phone, stage);
+    let aiPaused = false;
+    if (stage && KANBAN_PAUSE_STAGES.has(stage)) {
+      triggerHandoff(phone, `kanban_${stage}`);
+      aiPaused = true;
+    } else {
+      resumeAI(phone);
+      aiPaused = false;
+    }
+    logInfo('[admin] Estágio Kanban atualizado', { phone, stage: stage || 'auto', aiPaused });
+    res.json({ ok: true, phone, stage: updated.kanbanStage, aiPaused });
+  } catch (err) {
+    logError('[admin] Falha ao atualizar estágio Kanban', err.message);
+    res.status(500).json({ error: 'Falha ao atualizar estágio.' });
+  }
+});
+
+// Admin: save internal team notes on a guest reservation card
+app.post('/admin/conversations/:phone/notes', (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) {
+    return res.status(400).json({ error: 'phone inválido' });
+  }
+  try {
+    const updated = setConversationNotes(phone, (req.body && req.body.notes) || '');
+    res.json({ ok: true, phone, notes: updated.notes });
+  } catch (err) {
+    logError('[admin] Falha ao salvar notas', err.message);
+    res.status(500).json({ error: 'Falha ao salvar anotações.' });
   }
 });
 
