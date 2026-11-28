@@ -556,97 +556,56 @@
       </div>
     </div>
 
-    <!-- ==================== 2B-2. CALENDÁRIO HOSPEDINN (TRIPLE-AAA) ==================== -->
+    <!-- ==================== 2B-2. CALENDÁRIO HOSPEDINN (BLOCOS INTUITIVO) ==================== -->
     <div id="view-calendar" class="screen screen-flush">
-      <div class="cal-wrap" id="cal-wrap">
-        <!-- Compact Single-Row Command Header -->
-        <header class="cal-head">
-          <div class="cal-head-left">
-            <h1 class="cal-h1">Mapa de Reservas</h1>
+      <div class="cal-wrap cal-clean-wrap" id="cal-wrap">
+        <!-- Minimal, Intuitive Header -->
+        <header class="cal-clean-head">
+          <div class="cal-clean-nav">
+            <div class="cal-seg" role="group" aria-label="Navegar mês">
+              <button type="button" class="cal-seg-btn" id="cal-prev" title="Anterior (←)">‹</button>
+              <button type="button" class="cal-seg-btn cal-seg-today" id="cal-today" title="Voltar para hoje (H)">Hoje</button>
+              <button type="button" class="cal-seg-btn" id="cal-next" title="Próximo (→)">›</button>
+            </div>
+            <h1 class="cal-month-heading" id="cal-period-title">Novembro 2026</h1>
             <span id="cal-sync-pill" class="cal-live-pill">
               <span class="cal-live-dot"></span>
               <span id="cal-sync-text">Sincronizando...</span>
             </span>
-            <span class="cal-lock-pill" title="Registro e edição pelo mapa desativados — modo consulta">
-              <svg class="ico ico-sm" style="width:11px;height:11px"><use href="#i-lock"/></svg>
-              Consulta
-            </span>
-            <div class="cal-inline-kpis" aria-label="Resumo rápido">
-              <span class="cal-ikpi" title="Taxa de ocupação no período">Ocup. <strong id="cal-kpi-occ">—</strong></span>
-              <span class="cal-ikpi ok" title="Diárias livres no período"><strong id="cal-kpi-free">—</strong> livres</span>
-              <span class="cal-ikpi info" id="cal-kpi-in-pill" title="Chegadas previstas hoje"><strong id="cal-kpi-in-today">0</strong> cheg.</span>
-              <span class="cal-ikpi" id="cal-kpi-out-pill" title="Saídas previstas hoje"><strong id="cal-kpi-out-today">0</strong> saíd.</span>
-            </div>
           </div>
 
-          <div class="cal-head-actions">
-            <div class="cal-seg" role="group" aria-label="Navegação de datas">
-              <button type="button" class="cal-seg-btn" id="cal-prev" title="Período anterior (←)">←</button>
-              <button type="button" class="cal-seg-btn cal-seg-today" id="cal-today" title="Ir para hoje (H)">Hoje</button>
-              <button type="button" class="cal-seg-btn" id="cal-next" title="Próximo período (→)">→</button>
+          <div class="cal-clean-actions">
+            <div class="cal-seg" id="cal-mode-seg" role="group" aria-label="Modo de visualização">
+              <button type="button" class="cal-seg-btn active" data-mode="month">Blocos (Mês)</button>
+              <button type="button" class="cal-seg-btn" data-mode="suites">Por Suíte (14d)</button>
             </div>
-
-            <input type="date" id="cal-start-input" class="input cal-date-input" aria-label="Ir para data">
-
-            <div class="cal-seg" id="cal-days-seg" role="group" aria-label="Janela de dias">
-              <button type="button" class="cal-seg-btn" data-days="14">14d</button>
-              <button type="button" class="cal-seg-btn active" data-days="21">21d</button>
-              <button type="button" class="cal-seg-btn" data-days="30">30d</button>
-              <button type="button" class="cal-seg-btn" data-days="45">45d</button>
-            </div>
-
-            <button type="button" class="btn btn-ghost btn-sm cal-icon-btn" id="cal-btn-fullscreen" title="Tela cheia (F)">⛶</button>
-            <button type="button" class="btn btn-ghost btn-sm cal-icon-btn" id="cal-btn-refresh" title="Sincronizar agora com Hospedin"><svg class="ico ico-sm"><use href="#i-refresh"/></svg></button>
-            <a href="https://pms.hospedin.com" target="_blank" rel="noopener" class="btn btn-brand btn-sm cal-pms-btn" title="Abrir PMS Hospedin oficial"><svg class="ico ico-sm"><use href="#i-external"/></svg> Hospedin</a>
+            <button type="button" class="btn btn-ghost btn-sm" id="cal-btn-refresh" title="Atualizar do Hospedin"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
+            <a href="https://pms.hospedin.com" target="_blank" rel="noopener" class="btn btn-brand btn-sm" title="Abrir Hospedin oficial"><svg class="ico ico-sm"><use href="#i-external"/></svg> Hospedin</a>
           </div>
         </header>
 
-        <!-- Warning Banner (only if offline/error) -->
         <div id="cal-warning" class="cal-banner warn" style="display:none"></div>
 
-        <!-- HERO: Full-Height Timeline Matrix Card -->
-        <section class="cal-board-card cal-board-hero">
-          <!-- Slim Sub-toolbar -->
-          <div class="cal-subbar">
-            <div id="cal-month-pills" class="cal-month-pills" aria-label="Pular para mês"></div>
-            <div class="cal-subbar-right">
-              <div class="cal-filter-chips" id="cal-status-filters" role="group" aria-label="Filtrar status">
-                <button type="button" class="cal-chip active" data-st="all">Todos</button>
-                <button type="button" class="cal-chip" data-st="reservation">Confirmadas</button>
-                <button type="button" class="cal-chip" data-st="check_in">Hospedados</button>
-                <button type="button" class="cal-chip" data-st="blocked">Bloqueios</button>
-              </div>
-              <div class="search-box cal-guest-search">
-                <svg class="ico ico-sm"><use href="#i-search"/></svg>
-                <input type="text" id="cal-guest-filter" placeholder="Buscar hóspede ou HO:..." autocomplete="off">
-              </div>
-              <button type="button" class="btn btn-ghost btn-sm cal-go-sim" id="cal-btn-open-sim" title="Abrir Simulador de Vagas & Cotação"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg> Simular cotação</button>
-            </div>
-          </div>
+        <!-- Clean Suite Filter Strip with Photos -->
+        <div id="cal-suite-strip" class="cal-suite-strip" role="tablist" aria-label="Filtrar por suíte"></div>
 
-          <div id="cal-pan-pill" class="cal-pan-pill" aria-hidden="true"></div>
-
-          <div id="cal-matrix-scroll" class="cal-matrix-scroll" title="Clique e segure para arrastar o calendário">
-            <div id="cal-matrix" class="cal-matrix">
-              <div class="cal-skeleton-wrap">
-                <div class="cal-skel-row"></div>
-                <div class="cal-skel-row"></div>
-                <div class="cal-skel-row"></div>
-                <div class="cal-skel-row"></div>
-                <div class="cal-skel-row"></div>
-              </div>
+        <!-- Main Calendar Stage (Monthly Blocks OR Clean 14-day Suite Grid) -->
+        <section class="cal-board-card cal-clean-board">
+          <div id="cal-stage" class="cal-stage">
+            <div class="cal-skeleton-wrap">
+              <div class="cal-skel-row head"></div>
+              <div class="cal-skel-row"></div>
+              <div class="cal-skel-row"></div>
+              <div class="cal-skel-row"></div>
             </div>
           </div>
 
           <footer class="cal-legend">
-            <span class="cal-leg-item"><span class="cal-swatch res"></span> Confirmada</span>
+            <span class="cal-leg-item"><span class="cal-swatch res"></span> Reserva confirmada</span>
             <span class="cal-leg-item"><span class="cal-swatch in"></span> Hospedado</span>
-            <span class="cal-leg-item"><span class="cal-swatch out"></span> Check-out</span>
             <span class="cal-leg-item"><span class="cal-swatch blk"></span> Bloqueio</span>
-            <span class="cal-leg-sep">·</span>
-            <span class="cal-leg-item"><span class="cal-pay-dot paid"></span> Pago</span>
-            <span class="cal-leg-item"><span class="cal-pay-dot due"></span> Pendente</span>
-            <span class="cal-leg-tip">Clique e segure para arrastar os dias · <kbd>←</kbd> <kbd>→</kbd> · <kbd>H</kbd> hoje · <kbd>F</kbd> tela cheia</span>
+            <span class="cal-leg-item"><span class="cal-swatch out"></span> Check-out</span>
+            <span class="cal-leg-tip">Clique em qualquer dia para ver suítes livres e reservas · <kbd>←</kbd> <kbd>→</kbd> trocar mês</span>
           </footer>
         </section>
       </div>

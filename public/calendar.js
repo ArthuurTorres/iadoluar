@@ -16,9 +16,13 @@
   var clientCache = new Map();
   var CLIENT_CACHE_TTL = 45000;
 
+  var nowDate = new Date();
   var state = {
-    startDate: addDaysIso(todayIso(), -2),
-    daysCount: 21,
+    mode: 'month', // 'month' (Blocos) | 'suites' (Por Suíte 14d)
+    year: nowDate.getFullYear(),
+    month: nowDate.getMonth(), // 0..11
+    suitesStart: addDaysIso(todayIso(), -1),
+    selectedPlaceId: 'all', // 'all' or specific room.id
     rooms: [],
     bookings: [],
     availabilities: {},
@@ -26,28 +30,15 @@
     syncedAt: null,
     warning: null,
     loading: false,
-    statusFilter: 'all',
-    guestQuery: '',
-    highlightWindow: null, // { checkIn, checkOut, bestName } when jumping from Simulator to Map
-    fullscreen: false,
-    pan: {
-      active: false,
-      moved: false,
-      pointerId: null,
-      startX: 0,
-      startY: 0,
-      scrollLeft: 0,
-      scrollTop: 0,
-      shiftDays: 0,
-    },
+    highlightWindow: null, // { checkIn, checkOut, bestName }
   };
 
   var sim = {
     adults: 2,
     children: 0,
-    childAges: [], // representative age per child: 1 (0-2), 6 (3-10), 12 (11+)
+    childAges: [],
     rec: null,
-    calData: null, // context calendar window around consulted dates
+    calData: null,
     selectedSuiteName: null,
     includeLink: true,
     includeGreeting: true,
@@ -123,39 +114,46 @@
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   }
 
-  function buildDaysList() {
-    var arr = [];
-    var today = todayIso();
-    for (var i = 0; i < state.daysCount; i++) {
-      var iso = addDaysIso(state.startDate, i);
-      var p = iso.split('-').map(Number);
-      var d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
-      var dow = d.getUTCDay();
-      arr.push({
-        iso: iso,
-        year: p[0],
-        monthIdx: p[1] - 1,
-        day: p[2],
-        month: MON_SHORT[p[1] - 1],
-        dow: DOW_PT[dow],
-        isWeekend: dow === 0 || dow === 6,
-        isToday: iso === today,
-      });
-    }
-    return arr;
+  function shortRoomName(room) {
+    if (!room) return '';
+    return room.typeTitle || String(room.title || '').replace(/^Suite\s*\d+\s*-\s*/i, '').trim();
   }
 
   function getRoomById(placeId) {
     return state.rooms.find(function (r) { return String(r.id) === String(placeId); }) || null;
   }
 
+  function getMonthGridRange(year, month) {
+    var first = new Date(Date.UTC(year, month, 1));
+    var last = new Date(Date.UTC(year, month + 1, 0));
+    var start = new Date(first);
+    start.setUTCDate(start.getUTCDate() - first.getUTCDay()); // Sunday
+    var end = new Date(last);
+    end.setUTCDate(end.getUTCDate() + (6 - last.getUTCDay()) + 1); // exclusive next Sunday
+    return {
+      startDate: start.toISOString().slice(0, 10),
+      endDate: end.toISOString().slice(0, 10),
+      totalCells: diffDaysIso(start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)),
+    };
+  }
+
   // =========================================================================
-  // 1. MAPA DE RESERVAS (CALENDÁRIO HOSPEDINN)
+  // 1. CALENDÁRIO HOSPEDINN (BLOCOS DO MÊS + POR SUÍTE 14D)
   // =========================================================================
+  function getActiveFetchRange() {
+    if (state.mode === 'month') {
+      var r = getMonthGridRange(state.year, state.month);
+      return { startDate: r.startDate, endDate: r.endDate };
+    }
+    return { startDate: state.suitesStart, endDate: addDaysIso(state.suitesStart, 14) };
+  }
+
   function load(forceRefresh) {
-    var endDate = addDaysIso(state.startDate, state.daysCount);
-    var cacheKey = state.startDate + '|' + endDate;
+    var rng = getActiveFetchRange();
+    var cacheKey = rng.startDate + '|' + rng.endDate;
     var cached = clientCache.get(cacheKey);
+
+    syncHeader();
 
     if (!forceRefresh && cached && Date.now() < cached.expiresAt) {
       applyServerData(cached.data);
@@ -170,10 +168,8 @@
     if (pill) pill.className = 'cal-live-pill loading';
     if (syncTxt) syncTxt.textContent = 'Sincronizando...';
 
-    if (!state.rooms.length) renderSkeleton();
-
-    var url = '/admin/calendar?start=' + encodeURIComponent(state.startDate) +
-      '&end=' + encodeURIComponent(endDate) +
+    var url = '/admin/calendar?start=' + encodeURIComponent(rng.startDate) +
+      '&end=' + encodeURIComponent(rng.endDate) +
       (forceRefresh ? '&refresh=1' : '');
 
     bridge().api(url).then(function (d) {
@@ -186,12 +182,11 @@
       }
       clientCache.set(cacheKey, { expiresAt: Date.now() + CLIENT_CACHE_TTL, data: d });
       applyServerData(d);
-      if (forceRefresh) bridge().showToast('Calendário atualizado com o Hospedin', 'ok');
+      if (forceRefresh) bridge().showToast('Calendário atualizado!', 'ok');
     }).catch(function () {
       state.loading = false;
       if (pill) pill.className = 'cal-live-pill offline';
       if (syncTxt) syncTxt.textContent = 'Offline';
-      bridge().showToast('Falha de conexão com o servidor', 'error');
     });
   }
 
@@ -202,32 +197,26 @@
     state.hospedinConnected = Boolean(d.hospedinConnected);
     state.syncedAt = d.syncedAt;
     state.warning = d.warning || null;
-    syncControls();
-    renderAll();
+    syncHeader();
+    renderSuiteStrip();
+    renderStage();
   }
 
-  function renderSkeleton() {
-    var matrix = $('cal-matrix');
-    if (!matrix) return;
-    matrix.innerHTML =
-      '<div class="cal-skeleton-wrap">' +
-        '<div class="cal-skel-row head"></div>' +
-        '<div class="cal-skel-row"></div>' +
-        '<div class="cal-skel-row"></div>' +
-        '<div class="cal-skel-row"></div>' +
-        '<div class="cal-skel-row"></div>' +
-        '<div class="cal-skel-row"></div>' +
-      '</div>';
-  }
+  function syncHeader() {
+    var titleEl = $('cal-period-title');
+    if (titleEl) {
+      if (state.mode === 'month') {
+        titleEl.textContent = MON_FULL[state.month] + ' ' + state.year;
+      } else {
+        var end14 = addDaysIso(state.suitesStart, 13);
+        titleEl.textContent = formatDateBR(state.suitesStart).slice(0, 5) + ' a ' + formatDateBR(end14);
+      }
+    }
 
-  function syncControls() {
-    var startInp = $('cal-start-input');
-    if (startInp) startInp.value = state.startDate;
-
-    var seg = $('cal-days-seg');
-    if (seg) {
-      seg.querySelectorAll('.cal-seg-btn').forEach(function (btn) {
-        btn.classList.toggle('active', Number(btn.dataset.days) === state.daysCount);
+    var modeSeg = $('cal-mode-seg');
+    if (modeSeg) {
+      modeSeg.querySelectorAll('.cal-seg-btn').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.mode === state.mode);
       });
     }
 
@@ -239,8 +228,8 @@
           ? new Date(state.syncedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
           : '';
         pill.className = 'cal-live-pill live';
-        syncTxt.textContent = 'Ao vivo' + (hhmm ? ' · ' + hhmm : '');
-      } else {
+        syncTxt.textContent = 'Hospedin · ' + (hhmm || 'Ao vivo');
+      } else if (!state.loading) {
         pill.className = 'cal-live-pill warn';
         syncTxt.textContent = 'Offline';
       }
@@ -255,439 +244,364 @@
         warnEl.style.display = 'none';
       }
     }
-
-    renderMonthPills();
   }
 
-  function renderMonthPills() {
-    var wrap = $('cal-month-pills');
-    if (!wrap) return;
-    var now = new Date();
-    var activeYm = state.startDate.slice(0, 7);
-    wrap.innerHTML = '';
+  function renderSuiteStrip() {
+    var strip = $('cal-suite-strip');
+    if (!strip || !state.rooms.length) return;
+    strip.innerHTML = '';
 
-    for (var i = 0; i < 6; i++) {
-      var d = new Date(Date.UTC(now.getFullYear(), now.getMonth() + i, 1));
-      var ym = d.toISOString().slice(0, 7);
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'cal-month-pill' + (ym === activeYm ? ' active' : '');
-      btn.textContent = MON_SHORT[d.getUTCMonth()] + ' ' + String(d.getUTCFullYear()).slice(2);
-      btn.dataset.ym = ym;
-      btn.addEventListener('click', (function (targetYm) {
-        return function () {
-          state.startDate = targetYm + '-01';
-          syncControls();
-          load(false);
-        };
-      })(ym));
-      wrap.appendChild(btn);
-    }
-  }
-
-  function renderKpis(days) {
-    var totalSlots = state.rooms.length * days.length;
-    var occupiedSlots = 0;
-    var today = todayIso();
-    var checkInsToday = [];
-    var checkOutsToday = [];
+    var allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'cal-suite-pill all-pill' + (state.selectedPlaceId === 'all' ? ' active' : '');
+    allBtn.innerHTML = 'Todas as suítes <small>(' + state.rooms.length + ')</small>';
+    allBtn.addEventListener('click', function () {
+      state.selectedPlaceId = 'all';
+      renderSuiteStrip();
+      renderStage();
+    });
+    strip.appendChild(allBtn);
 
     state.rooms.forEach(function (room) {
-      days.forEach(function (day) {
-        var busy = state.bookings.some(function (b) {
-          return String(b.placeId) === String(room.id) &&
-            b.status !== 'canceled' &&
-            b.checkIn <= day.iso && b.checkOut > day.iso;
-        });
-        if (busy) occupiedSlots++;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      var active = String(state.selectedPlaceId) === String(room.id);
+      btn.className = 'cal-suite-pill' + (active ? ' active' : '');
+      var img = room.imageUrl ? '<img src="' + escHtml(room.imageUrl) + '" alt="" loading="lazy">' : '';
+      btn.innerHTML = img + '<span>' + escHtml(shortRoomName(room)) + '</span><small>' + (room.capacity || 2) + 'p</small>';
+      btn.addEventListener('click', function () {
+        state.selectedPlaceId = String(room.id);
+        renderSuiteStrip();
+        renderStage();
       });
+      strip.appendChild(btn);
     });
-
-    state.bookings.forEach(function (b) {
-      if (b.status === 'canceled' || b.status === 'blocked') return;
-      if (b.checkIn === today) checkInsToday.push(b.guestName);
-      if (b.checkOut === today) checkOutsToday.push(b.guestName);
-    });
-
-    var occPct = totalSlots > 0 ? Math.round((occupiedSlots / totalSlots) * 100) : 0;
-    var freeSlots = Math.max(0, totalSlots - occupiedSlots);
-
-    if ($('cal-kpi-occ')) $('cal-kpi-occ').textContent = occPct + '%';
-    if ($('cal-kpi-free')) $('cal-kpi-free').textContent = String(freeSlots);
-    if ($('cal-kpi-in-today')) $('cal-kpi-in-today').textContent = String(checkInsToday.length);
-    if ($('cal-kpi-out-today')) $('cal-kpi-out-today').textContent = String(checkOutsToday.length);
-    if ($('cal-kpi-in-pill')) {
-      $('cal-kpi-in-pill').title = checkInsToday.length ? ('Chegadas hoje: ' + checkInsToday.join(', ')) : 'Nenhuma chegada hoje';
-    }
-    if ($('cal-kpi-out-pill')) {
-      $('cal-kpi-out-pill').title = checkOutsToday.length ? ('Saídas hoje: ' + checkOutsToday.join(', ')) : 'Nenhuma saída hoje';
-    }
   }
 
-  function bookingMatchesFilters(b) {
-    if (state.statusFilter !== 'all' && b.status !== state.statusFilter) return false;
-    if (state.guestQuery) {
-      var q = state.guestQuery.toLowerCase();
-      var hay = ((b.guestName || '') + ' ' + (b.searchableCode || '') + ' ' + (b.roomTitle || '')).toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  }
-
-  function renderAll() {
-    var days = buildDaysList();
-    renderKpis(days);
-
-    var matrix = $('cal-matrix');
-    if (!matrix) return;
-
+  function renderStage() {
+    var stage = $('cal-stage');
+    if (!stage) return;
     if (!state.rooms.length) {
-      matrix.innerHTML = '<div class="empty-note" style="padding:48px 20px">Nenhuma suíte encontrada.</div>';
+      stage.innerHTML = '<div class="empty-note" style="padding:48px 20px">Nenhuma suíte encontrada.</div>';
       return;
     }
 
-    matrix.style.setProperty('--cal-days', String(days.length));
-    matrix.innerHTML = '';
+    if (state.mode === 'month') renderMonthlyBlocks(stage);
+    else renderSuite14Grid(stage);
+  }
 
-    // 1. Month Span Band
-    var monthRow = document.createElement('div');
-    monthRow.className = 'cal-row cal-month-band';
-    var monthCorner = document.createElement('div');
-    monthCorner.className = 'cal-corner cal-corner-month';
-    monthCorner.innerHTML = '<span>Período</span>';
-    monthRow.appendChild(monthCorner);
+  // ── VIEW A: BLOCOS DO MÊS (SUPER INTUITIVO) ──
+  function renderMonthlyBlocks(stage) {
+    var range = getMonthGridRange(state.year, state.month);
+    var today = todayIso();
+    var targetRooms = state.selectedPlaceId === 'all'
+      ? state.rooms
+      : state.rooms.filter(function (r) { return String(r.id) === String(state.selectedPlaceId); });
+    var isSingleSuite = state.selectedPlaceId !== 'all';
 
-    var runs = [];
-    days.forEach(function (d) {
-      var key = d.year + '-' + d.monthIdx;
-      var last = runs[runs.length - 1];
-      if (last && last.key === key) last.count++;
-      else runs.push({ key: key, label: MON_FULL[d.monthIdx] + ' ' + d.year, count: 1 });
+    stage.innerHTML = '';
+
+    // Weekday header
+    var dowRow = document.createElement('div');
+    dowRow.className = 'cal-mgrid-dow';
+    DOW_PT.forEach(function (d, i) {
+      var sp = document.createElement('span');
+      if (i === 0 || i === 6) sp.className = 'wknd';
+      sp.textContent = d;
+      dowRow.appendChild(sp);
     });
+    stage.appendChild(dowRow);
 
-    runs.forEach(function (run) {
-      var span = document.createElement('div');
-      span.className = 'cal-month-span';
-      span.style.gridColumn = 'span ' + run.count;
-      span.textContent = run.label;
-      monthRow.appendChild(span);
-    });
-    matrix.appendChild(monthRow);
+    // Day blocks grid
+    var grid = document.createElement('div');
+    grid.className = 'cal-mgrid';
 
-    // 2. Day Header Row
+    for (var i = 0; i < range.totalCells; i++) {
+      var iso = addDaysIso(range.startDate, i);
+      var p = iso.split('-').map(Number);
+      var inMonth = (p[0] === state.year && (p[1] - 1) === state.month);
+      var dow = i % 7;
+      var isWknd = dow === 0 || dow === 6;
+      var isToday = iso === today;
+      var inHl = state.highlightWindow && iso >= state.highlightWindow.checkIn && iso < state.highlightWindow.checkOut;
+
+      // Active bookings occupying this night
+      var dayBookings = state.bookings.filter(function (b) {
+        if (b.status === 'canceled') return false;
+        if (isSingleSuite && String(b.placeId) !== String(state.selectedPlaceId)) return false;
+        return b.checkIn <= iso && b.checkOut > iso;
+      });
+
+      var busyRoomIds = new Set(dayBookings.map(function (b) { return String(b.placeId); }));
+      var freeCount = Math.max(0, targetRooms.length - busyRoomIds.size);
+
+      var block = document.createElement('div');
+      block.className = 'cal-day-block' +
+        (!inMonth ? ' out-month' : '') +
+        (isWknd ? ' wknd' : '') +
+        (isToday ? ' is-today' : '') +
+        (inHl ? ' in-hl' : '') +
+        (isSingleSuite ? (freeCount > 0 ? ' suite-free' : ' suite-busy') : '');
+
+      var availBadgeHtml = '';
+      if (isSingleSuite) {
+        availBadgeHtml = freeCount > 0
+          ? '<span class="cal-db-avail">Livre</span>'
+          : '<span class="cal-db-avail zero">Ocupada</span>';
+      } else {
+        var cls = freeCount === 0 ? ' zero' : (freeCount <= 2 ? ' low' : '');
+        var txt = freeCount === 0 ? 'Lotado' : (freeCount === 1 ? '1 livre' : freeCount + ' livres');
+        availBadgeHtml = '<span class="cal-db-avail' + cls + '">' + txt + '</span>';
+      }
+
+      var top = document.createElement('div');
+      top.className = 'cal-db-top';
+      top.innerHTML = '<span class="cal-db-num">' + p[2] + '</span>' + availBadgeHtml;
+      block.appendChild(top);
+
+      var evWrap = document.createElement('div');
+      evWrap.className = 'cal-db-events';
+
+      var maxVisible = isSingleSuite ? 2 : 3;
+      dayBookings.slice(0, maxVisible).forEach(function (b) {
+        var meta = STATUS_META[b.status] || STATUS_META.reservation;
+        var rm = getRoomById(b.placeId);
+        var rmLabel = rm ? shortRoomName(rm) : '';
+        var pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = 'cal-ev-pill ' + meta.cls;
+        pill.innerHTML =
+          (!isSingleSuite && rmLabel ? '<span class="cal-ev-suite">' + escHtml(rmLabel) + '</span>' : '') +
+          '<span class="cal-ev-name">' + escHtml(b.guestName) + '</span>';
+        pill.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          openDetailDrawer(b);
+        });
+        evWrap.appendChild(pill);
+      });
+
+      if (dayBookings.length > maxVisible) {
+        var more = document.createElement('div');
+        more.className = 'cal-ev-more';
+        more.textContent = '+' + (dayBookings.length - maxVisible) + ' reserva(s)';
+        evWrap.appendChild(more);
+      }
+
+      block.appendChild(evWrap);
+      block.addEventListener('click', (function (dayIso, bookingsForDay) {
+        return function () { openDayDrawer(dayIso, bookingsForDay); };
+      })(iso, dayBookings));
+
+      grid.appendChild(block);
+    }
+
+    stage.appendChild(grid);
+  }
+
+  // ── VIEW B: POR SUÍTE (BLOCO FIXO DE 14 DIAS — LIMPO E SEM SCROLL COMPLEXO) ──
+  function renderSuite14Grid(stage) {
+    var today = todayIso();
+    var days = [];
+    for (var i = 0; i < 14; i++) {
+      var iso = addDaysIso(state.suitesStart, i);
+      var p = iso.split('-').map(Number);
+      var d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+      var dow = d.getUTCDay();
+      days.push({
+        iso: iso,
+        day: p[2],
+        month: MON_SHORT[p[1] - 1],
+        dow: DOW_PT[dow],
+        isWeekend: dow === 0 || dow === 6,
+        isToday: iso === today,
+      });
+    }
+
+    var targetRooms = state.selectedPlaceId === 'all'
+      ? state.rooms
+      : state.rooms.filter(function (r) { return String(r.id) === String(state.selectedPlaceId); });
+
+    stage.innerHTML = '<div class="cal-sgrid-wrap"><div class="cal-matrix cal-sgrid" id="cal-sgrid-matrix"></div></div>';
+    var matrix = $('cal-sgrid-matrix');
+
     var headRow = document.createElement('div');
     headRow.className = 'cal-row cal-row-head';
-
+    headRow.style.top = '0';
     var corner = document.createElement('div');
     corner.className = 'cal-corner';
-    corner.innerHTML = '<strong>Suítes (' + state.rooms.length + ')</strong><span>Ocupação &amp; capacidade</span>';
+    corner.innerHTML = '<strong>Suítes (' + targetRooms.length + ')</strong><span>14 dias</span>';
     headRow.appendChild(corner);
 
-    days.forEach(function (day, dayIdx) {
-      var busyCount = 0;
-      state.rooms.forEach(function (room) {
-        var busy = state.bookings.some(function (b) {
-          return String(b.placeId) === String(room.id) &&
-            b.status !== 'canceled' &&
-            b.checkIn <= day.iso && b.checkOut > day.iso;
-        });
-        if (busy) busyCount++;
+    days.forEach(function (day) {
+      var busy = 0;
+      targetRooms.forEach(function (r) {
+        if (state.bookings.some(function (b) {
+          return String(b.placeId) === String(r.id) && b.status !== 'canceled' && b.checkIn <= day.iso && b.checkOut > day.iso;
+        })) busy++;
       });
-      var freeCount = Math.max(0, state.rooms.length - busyCount);
-      var occRatio = state.rooms.length > 0 ? Math.round((busyCount / state.rooms.length) * 100) : 0;
+      var free = Math.max(0, targetRooms.length - busy);
+      var freeCls = free === 0 ? ' zero' : (free <= 2 ? ' low' : '');
+      var inHl = state.highlightWindow && day.iso >= state.highlightWindow.checkIn && day.iso < state.highlightWindow.checkOut;
 
       var hd = document.createElement('div');
-      var inHl = state.highlightWindow && day.iso >= state.highlightWindow.checkIn && day.iso < state.highlightWindow.checkOut;
       hd.className = 'cal-day-hd' + (day.isWeekend ? ' wknd' : '') + (day.isToday ? ' today' : '') + (inHl ? ' in-search' : '');
-      hd.dataset.dayIdx = String(dayIdx);
-      var freeCls = freeCount === 0 ? ' zero' : (freeCount <= 2 ? ' low' : '');
-      var barCls = occRatio >= 88 ? ' full' : (occRatio >= 50 ? ' mid' : '');
-
       hd.innerHTML =
         '<span class="cal-day-dow">' + day.dow + '</span>' +
         '<span class="cal-day-num">' + String(day.day).padStart(2, '0') + '</span>' +
-        '<span class="cal-day-free' + freeCls + '" title="' + freeCount + ' de ' + state.rooms.length + ' suítes livres">' + freeCount + '</span>' +
-        '<span class="cal-day-meter"><span class="cal-day-meter-fill' + barCls + '" style="width:' + occRatio + '%"></span></span>';
+        '<span class="cal-day-free' + freeCls + '">' + free + '</span>';
       headRow.appendChild(hd);
     });
     matrix.appendChild(headRow);
 
-    // 3. Room Rows
     var windowStart = days[0].iso;
     var windowEnd = addDaysIso(days[days.length - 1].iso, 1);
-    var hasActiveFilter = state.statusFilter !== 'all' || Boolean(state.guestQuery);
 
-    state.rooms.forEach(function (room) {
-      var cleanName = room.typeTitle || room.title.replace(/^Suite\s*\d+\s*-\s*/i, '').trim();
-      var isBestHl = state.highlightWindow && state.highlightWindow.bestName && normName(cleanName) === normName(state.highlightWindow.bestName);
+    targetRooms.forEach(function (room) {
       var row = document.createElement('div');
-      row.className = 'cal-row cal-room-row' + (isBestHl ? ' match-best' : '');
-      row.dataset.placeId = String(room.id);
+      row.className = 'cal-row cal-room-row';
 
-      var roomBusyDays = 0;
-      days.forEach(function (day) {
-        var busy = state.bookings.some(function (b) {
-          return String(b.placeId) === String(room.id) &&
-            b.status !== 'canceled' &&
-            b.checkIn <= day.iso && b.checkOut > day.iso;
-        });
-        if (busy) roomBusyDays++;
-      });
-      var roomOccPct = Math.round((roomBusyDays / days.length) * 100);
-      var suiteNum = String(room.code || '').padStart(2, '0');
-
-      var thumbHtml = room.imageUrl
+      var thumb = room.imageUrl
         ? '<img src="' + escHtml(room.imageUrl) + '" alt="" class="cal-room-thumb" loading="lazy">'
-        : '<span class="cal-room-num">' + escHtml(suiteNum) + '</span>';
+        : '<span class="cal-room-num">' + String(room.code || '').padStart(2, '0') + '</span>';
 
       var roomCell = document.createElement('div');
       roomCell.className = 'cal-room-cell';
       roomCell.innerHTML =
         '<div class="cal-room-row-inner">' +
-          thumbHtml +
+          thumb +
           '<div class="cal-room-info">' +
-            '<div class="cal-room-top">' +
-              '<span class="cal-room-title" title="' + escHtml(room.title) + '">' + escHtml(cleanName) + '</span>' +
-              (isBestHl ? '<span class="cal-room-tag best">★ Melhor</span>' : '') +
-            '</div>' +
-            '<div class="cal-room-meta">' +
-              '<span>#' + escHtml(suiteNum) + ' · até ' + (room.capacity || 2) + ' pax</span>' +
-              '<span class="cal-room-occ" title="Ocupação no período: ' + roomOccPct + '%">' +
-                '<span class="cal-room-occ-bar"><span style="width:' + roomOccPct + '%"></span></span>' +
-                roomOccPct + '%' +
-              '</span>' +
-            '</div>' +
+            '<div class="cal-room-top"><span class="cal-room-title">' + escHtml(shortRoomName(room)) + '</span></div>' +
+            '<div class="cal-room-meta"><span>até ' + (room.capacity || 2) + ' pax</span></div>' +
           '</div>' +
         '</div>';
       row.appendChild(roomCell);
 
-      days.forEach(function (day, dayIdx) {
+      days.forEach(function (day) {
         var cell = document.createElement('div');
         var inHl = state.highlightWindow && day.iso >= state.highlightWindow.checkIn && day.iso < state.highlightWindow.checkOut;
         cell.className = 'cal-cell' + (day.isWeekend ? ' wknd' : '') + (day.isToday ? ' today' : '') + (inHl ? ' in-search' : '');
-        cell.dataset.dayIdx = String(dayIdx);
-        cell.addEventListener('mouseenter', function () { if (!state.pan.active) highlightColumn(dayIdx); });
         row.appendChild(cell);
       });
 
       var barsLayer = document.createElement('div');
       barsLayer.className = 'cal-bars-layer';
 
-      var roomBookings = state.bookings.filter(function (b) {
-        return String(b.placeId) === String(room.id) &&
-          b.checkOut > windowStart && b.checkIn < windowEnd;
-      });
-
-      roomBookings.forEach(function (b) {
+      state.bookings.filter(function (b) {
+        return String(b.placeId) === String(room.id) && b.status !== 'canceled' && b.checkOut > windowStart && b.checkIn < windowEnd;
+      }).forEach(function (b) {
         var clippedStart = b.checkIn < windowStart;
         var clippedEnd = b.checkOut > windowEnd;
         var effStart = clippedStart ? windowStart : b.checkIn;
         var effEnd = clippedEnd ? windowEnd : b.checkOut;
-
-        var startCol = diffDaysIso(windowStart, effStart);
-        var endCol = diffDaysIso(windowStart, effEnd);
-
-        var leftUnits = clippedStart ? 0 : (startCol + 0.34);
-        var rightUnits = clippedEnd ? days.length : (endCol + 0.26);
+        var leftUnits = clippedStart ? 0 : (diffDaysIso(windowStart, effStart) + 0.34);
+        var rightUnits = clippedEnd ? 14 : (diffDaysIso(windowStart, effEnd) + 0.26);
         var widthUnits = Math.max(0.58, rightUnits - leftUnits);
 
-        var leftPct = (leftUnits / days.length) * 100;
-        var widthPct = (widthUnits / days.length) * 100;
-
         var meta = STATUS_META[b.status] || STATUS_META.reservation;
-        var matches = bookingMatchesFilters(b);
-        var isBlocked = b.status === 'blocked';
-        var hasPayInfo = !isBlocked && b.totalAmount > 0;
-        var isPaid = hasPayInfo && b.totalToReceive <= 0;
-
         var bar = document.createElement('button');
         bar.type = 'button';
-        bar.draggable = false;
-        bar.className = 'cal-bar ' + meta.cls +
-          (clippedStart ? ' clip-l' : '') +
-          (clippedEnd ? ' clip-r' : '') +
-          (hasActiveFilter && !matches ? ' dimmed' : '') +
-          (hasActiveFilter && matches ? ' highlighted' : '');
-        bar.style.left = leftPct.toFixed(4) + '%';
-        bar.style.width = widthPct.toFixed(4) + '%';
-
-        var avatarHtml = isBlocked
-          ? '<span class="cal-bar-ico">⊘</span>'
-          : '<span class="cal-bar-av">' + escHtml(initials(b.guestName)) + '</span>';
-
-        var payDotHtml = hasPayInfo
-          ? '<span class="cal-pay-dot ' + (isPaid ? 'paid' : 'due') + '" title="' + (isPaid ? 'Pago integralmente' : 'Saldo a receber: ' + formatCentsBRL(b.totalToReceive)) + '"></span>'
-          : '';
-
+        bar.className = 'cal-bar ' + meta.cls + (clippedStart ? ' clip-l' : '') + (clippedEnd ? ' clip-r' : '');
+        bar.style.left = ((leftUnits / 14) * 100).toFixed(4) + '%';
+        bar.style.width = ((widthUnits / 14) * 100).toFixed(4) + '%';
         bar.innerHTML =
-          avatarHtml +
           '<span class="cal-bar-label">' + escHtml(b.guestName) + '</span>' +
-          '<span class="cal-bar-nights">' + b.nights + 'n</span>' +
-          payDotHtml;
-
+          '<span class="cal-bar-nights">' + b.nights + 'n</span>';
         bar.addEventListener('click', function (ev) {
-          if (state.pan.moved) { ev.preventDefault(); return; }
           ev.stopPropagation();
-          hideTooltip();
           openDetailDrawer(b);
         });
-
-        bar.addEventListener('mouseenter', function (ev) { if (!state.pan.active) showTooltip(b, ev); });
-        bar.addEventListener('mousemove', function (ev) { if (!state.pan.active) moveTooltip(ev); });
-        bar.addEventListener('mouseleave', hideTooltip);
-
         barsLayer.appendChild(bar);
       });
 
       row.appendChild(barsLayer);
       matrix.appendChild(row);
     });
-
-    matrix.addEventListener('mouseleave', function () { highlightColumn(-1); });
   }
 
-  function highlightColumn(dayIdx) {
-    document.querySelectorAll('.cal-day-hd.col-hover').forEach(function (el) { el.classList.remove('col-hover'); });
-    if (dayIdx < 0) return;
-    var hd = document.querySelector('.cal-day-hd[data-day-idx="' + dayIdx + '"]');
-    if (hd) hd.classList.add('col-hover');
-  }
+  // ── DAY SUMMARY DRAWER (CLICKING ANY DAY BLOCK) ──
+  function openDayDrawer(dayIso, dayBookings) {
+    var backdrop = $('cal-detail-modal');
+    if (!backdrop) return;
 
-  // ── UNIVERSAL CLICK-AND-HOLD GRAB-TO-PAN (SCROLL + EDGE DATE-SHIFT) ──
-  function initGrabToPan() {
-    var scroller = $('cal-matrix-scroll');
-    var panPill = $('cal-pan-pill');
-    if (!scroller) return;
+    var p = dayIso.split('-').map(Number);
+    var dt = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+    var dowName = DOW_PT[dt.getUTCDay()];
+    var busyByRoom = {};
+    dayBookings.forEach(function (b) { busyByRoom[String(b.placeId)] = b; });
 
-    scroller.addEventListener('dragstart', function (ev) { ev.preventDefault(); });
+    var freeRooms = state.rooms.filter(function (r) { return !busyByRoom[String(r.id)]; });
+    var busyRooms = state.rooms.filter(function (r) { return Boolean(busyByRoom[String(r.id)]); });
 
-    scroller.addEventListener('pointerdown', function (ev) {
-      if (ev.button !== 0) return;
-      state.pan.active = true;
-      state.pan.moved = false;
-      state.pan.pointerId = ev.pointerId;
-      state.pan.startX = ev.clientX;
-      state.pan.startY = ev.clientY;
-      state.pan.scrollLeft = scroller.scrollLeft;
-      state.pan.scrollTop = scroller.scrollTop;
-      state.pan.shiftDays = 0;
-      scroller.classList.add('is-grabbing');
-      hideTooltip();
-    });
+    $('cd-badge').className = freeRooms.length > 0 ? 'pill pill-ok' : 'pill pill-danger';
+    $('cd-badge').textContent = freeRooms.length > 0 ? (freeRooms.length + ' livres') : 'Lotado';
+    $('cd-code').textContent = '';
+    $('cd-title').textContent = dowName + ', ' + p[2] + ' de ' + MON_FULL[p[1] - 1];
+    $('cd-sub').textContent = freeRooms.length + ' suíte(s) disponível(is) · ' + busyRooms.length + ' ocupada(s)';
 
-    window.addEventListener('pointermove', function (ev) {
-      if (!state.pan.active) return;
-      var dx = ev.clientX - state.pan.startX;
-      var dy = ev.clientY - state.pan.startY;
-      if (!state.pan.moved && (Math.abs(dx) > 5 || Math.abs(dy) > 5)) {
-        state.pan.moved = true;
-        try { scroller.setPointerCapture(state.pan.pointerId); } catch (e) {}
-      }
-      if (!state.pan.moved) return;
+    var bodyHtml = '';
 
-      ev.preventDefault();
-      var maxScrollX = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
-      var desiredX = state.pan.scrollLeft - dx;
-      scroller.scrollLeft = Math.max(0, Math.min(maxScrollX, desiredX));
-      scroller.scrollTop = state.pan.scrollTop - dy;
-
-      // If dragging beyond scroll bounds (or on ultra-wide screen with no overflow), shift dates!
-      var overshoot = 0;
-      if (desiredX < -36) overshoot = desiredX; // negative = go earlier
-      else if (desiredX > maxScrollX + 36) overshoot = desiredX - maxScrollX; // positive = go later
-
-      var daysShift = overshoot !== 0 ? Math.round(overshoot / 52) : 0;
-      state.pan.shiftDays = daysShift;
-
-      if (panPill) {
-        if (daysShift !== 0) {
-          panPill.textContent = daysShift < 0
-            ? ('← Solte para voltar ' + Math.abs(daysShift) + (Math.abs(daysShift) === 1 ? ' dia' : ' dias'))
-            : ('Solte para avançar ' + daysShift + (daysShift === 1 ? ' dia' : ' dias') + ' →');
-          panPill.classList.add('show');
-        } else {
-          panPill.classList.remove('show');
-        }
-      }
-    }, { passive: false });
-
-    function finishPan() {
-      if (!state.pan.active) return;
-      var shift = state.pan.shiftDays;
-      var wasMoved = state.pan.moved;
-      state.pan.active = false;
-      state.pan.shiftDays = 0;
-      scroller.classList.remove('is-grabbing');
-      if (panPill) panPill.classList.remove('show');
-      try {
-        if (state.pan.pointerId != null) scroller.releasePointerCapture(state.pan.pointerId);
-      } catch (e) {}
-      state.pan.pointerId = null;
-
-      if (shift !== 0) {
-        state.startDate = addDaysIso(state.startDate, shift);
-        syncControls();
-        load(false);
-      }
-
-      if (wasMoved) {
-        setTimeout(function () { state.pan.moved = false; }, 60);
-      } else {
-        state.pan.moved = false;
-      }
+    if (freeRooms.length) {
+      bodyHtml += '<div class="cal-section-block"><div class="cal-detail-lbl">Suítes livres nesta noite (' + freeRooms.length + ')</div><div class="cal-day-suite-list">';
+      freeRooms.forEach(function (r) {
+        var thumb = r.imageUrl
+          ? '<img src="' + escHtml(r.imageUrl) + '" alt="" class="cal-room-thumb">'
+          : '<span class="cal-room-num">' + String(r.code || '').padStart(2, '0') + '</span>';
+        bodyHtml +=
+          '<div class="cal-day-suite-row free">' +
+            thumb +
+            '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:13.5px">Suíte ' + escHtml(shortRoomName(r)) + '</div><div style="font-size:11.5px;color:var(--ink-3)">até ' + (r.capacity || 2) + ' pessoas</div></div>' +
+            '<span class="cal-room-tag ok">Livre</span>' +
+          '</div>';
+      });
+      bodyHtml += '</div></div>';
     }
 
-    window.addEventListener('pointerup', finishPan);
-    window.addEventListener('pointercancel', finishPan);
+    if (busyRooms.length) {
+      bodyHtml += '<div class="cal-section-block"><div class="cal-detail-lbl">Reservas &amp; Bloqueios (' + busyRooms.length + ')</div><div class="cal-day-suite-list">';
+      busyRooms.forEach(function (r) {
+        var b = busyByRoom[String(r.id)];
+        var meta = STATUS_META[b.status] || STATUS_META.reservation;
+        var thumb = r.imageUrl
+          ? '<img src="' + escHtml(r.imageUrl) + '" alt="" class="cal-room-thumb">'
+          : '<span class="cal-room-num">' + String(r.code || '').padStart(2, '0') + '</span>';
+        bodyHtml +=
+          '<div class="cal-day-suite-row busy" data-open-booking="' + escHtml(b.id) + '">' +
+            thumb +
+            '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:13px">' + escHtml(b.guestName) + '</div>' +
+            '<div style="font-size:11.5px;color:var(--ink-3)">Suíte ' + escHtml(shortRoomName(r)) + ' · ' + formatDateBR(b.checkIn).slice(0, 5) + ' → ' + formatDateBR(b.checkOut).slice(0, 5) + '</div></div>' +
+            '<span class="pill ' + meta.pill + '" style="font-size:10.5px">' + meta.label + '</span>' +
+          '</div>';
+      });
+      bodyHtml += '</div></div>';
+    }
+
+    $('cd-body').innerHTML = bodyHtml;
+    $('cd-body').querySelectorAll('[data-open-booking]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var b = dayBookings.find(function (x) { return String(x.id) === el.dataset.openBooking; });
+        if (b) openDetailDrawer(b);
+      });
+    });
+
+    $('cd-foot').innerHTML =
+      '<button type="button" class="btn btn-brand btn-sm" id="cd-sim-from-day"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg> Simular cotação a partir deste dia</button>';
+
+    if ($('cd-sim-from-day')) {
+      $('cd-sim-from-day').addEventListener('click', function () {
+        closeDrawer();
+        initSimulator();
+        if ($('sim-in')) $('sim-in').value = dayIso;
+        if ($('sim-out')) $('sim-out').value = addDaysIso(dayIso, 2);
+        updateSimNightsBadge();
+        bridge().showScreen('simulator');
+        runSimulator();
+      });
+    }
+
+    backdrop.classList.add('active');
   }
 
-  // ── FLOATING HOVER TOOLTIP ──
-  function showTooltip(b, ev) {
-    var tip = $('cal-tooltip');
-    if (!tip) return;
-    var meta = STATUS_META[b.status] || STATUS_META.reservation;
-    var isBlocked = b.status === 'blocked';
-    tip.innerHTML =
-      '<div class="cal-tip-head">' +
-        '<strong>' + escHtml(b.guestName) + '</strong>' +
-        '<span class="cal-tip-st ' + meta.cls + '">' + meta.label + '</span>' +
-      '</div>' +
-      '<div class="cal-tip-meta">' +
-        escHtml(b.roomTitle) + (b.searchableCode ? ' · <code>' + escHtml(b.searchableCode) + '</code>' : '') +
-      '</div>' +
-      '<div class="cal-tip-row"><span>Período</span><strong>' + formatDateBR(b.checkIn) + ' → ' + formatDateBR(b.checkOut) + ' (' + b.nights + 'n)</strong></div>' +
-      (!isBlocked
-        ? '<div class="cal-tip-row"><span>Hóspedes</span><strong>' + b.adults + ' adulto(s)' + (b.children ? ' · ' + b.children + ' criança(s)' : '') + '</strong></div>' +
-          (b.totalAmount > 0
-            ? '<div class="cal-tip-row"><span>Financeiro</span><strong>' + formatCentsBRL(b.totalAmount) +
-              (b.totalToReceive > 0 ? ' <em class="due">(falta ' + formatCentsBRL(b.totalToReceive) + ')</em>' : ' <em class="paid">(pago)</em>') + '</strong></div>'
-            : '')
-        : '') +
-      '<div class="cal-tip-foot">Clique para ver detalhes completos</div>';
-
-    tip.classList.add('show');
-    moveTooltip(ev);
-  }
-
-  function moveTooltip(ev) {
-    var tip = $('cal-tooltip');
-    if (!tip || !tip.classList.contains('show')) return;
-    var pad = 14;
-    var rect = tip.getBoundingClientRect();
-    var x = ev.clientX + pad;
-    var y = ev.clientY + pad;
-    if (x + rect.width > window.innerWidth - 12) x = ev.clientX - rect.width - pad;
-    if (y + rect.height > window.innerHeight - 12) y = ev.clientY - rect.height - pad;
-    tip.style.left = Math.max(8, x) + 'px';
-    tip.style.top = Math.max(8, y) + 'px';
-  }
-
-  function hideTooltip() {
-    var tip = $('cal-tooltip');
-    if (tip) tip.classList.remove('show');
-  }
-
-  // ── SLIDE-OVER DETAIL DRAWER ──
+  // ── RESERVATION DETAIL DRAWER ──
   function openDetailDrawer(b) {
     var backdrop = $('cal-detail-modal');
     if (!backdrop) return;
@@ -783,16 +697,8 @@
     if (el) el.classList.remove('active');
   }
 
-  function toggleFullscreen() {
-    state.fullscreen = !state.fullscreen;
-    var wrap = $('cal-wrap');
-    if (wrap) wrap.classList.toggle('is-fullscreen', state.fullscreen);
-    var btn = $('cal-btn-fullscreen');
-    if (btn) btn.classList.toggle('active', state.fullscreen);
-  }
-
   // =========================================================================
-  // 2. SIMULADOR & COTAÇÃO (DEDICATED INTERACTIVE SCREEN)
+  // 2. SIMULADOR & COTAÇÃO (DEDICATED INTERACTIVE SCREEN + PANORAMA DA ÉPOCA)
   // =========================================================================
   function updateSimNightsBadge() {
     var badge = $('sim-nights-badge');
@@ -810,16 +716,14 @@
   function applySimPreset(preset) {
     var today = todayIso();
     var now = new Date();
-    var dow = now.getDay(); // 0=Sun..6=Sat
+    var dow = now.getDay();
     var cIn, cOut;
 
     if (preset === 'this-wknd') {
-      var daysToFri = (5 - dow + 7) % 7;
-      cIn = addDaysIso(today, daysToFri);
+      cIn = addDaysIso(today, (5 - dow + 7) % 7);
       cOut = addDaysIso(cIn, 2);
     } else if (preset === 'next-wknd') {
-      var daysToNextFri = ((5 - dow + 7) % 7) + 7;
-      cIn = addDaysIso(today, daysToNextFri);
+      cIn = addDaysIso(today, ((5 - dow + 7) % 7) + 7);
       cOut = addDaysIso(cIn, 2);
     } else if (preset === '3-nights') {
       cIn = addDaysIso(today, 1);
@@ -932,10 +836,9 @@
       resBox.innerHTML = '<div class="cal-skeleton-wrap"><div class="cal-skel-row head"></div><div class="cal-skel-row"></div><div class="cal-skel-row"></div></div>';
     }
 
-    // Fetch live recommendation + surrounding 15-day calendar context in parallel
     var nights = Math.max(1, diffDaysIso(checkIn, checkOut));
     var ctxStart = addDaysIso(checkIn, -4);
-    var ctxDays = Math.max(15, Math.min(28, nights + 11));
+    var ctxDays = Math.max(14, Math.min(21, nights + 10));
     var ctxEnd = addDaysIso(ctxStart, ctxDays);
 
     Promise.all([
@@ -981,8 +884,6 @@
       var dow = d.getUTCDay();
       days.push({
         iso: iso,
-        year: p[0],
-        monthIdx: p[1] - 1,
         day: p[2],
         dow: DOW_PT[dow],
         isWeekend: dow === 0 || dow === 6,
@@ -1011,9 +912,9 @@
             'Panorama da época (' + formatDateBR(days[0].iso).slice(0, 5) + ' a ' + formatDateBR(days[days.length - 1].iso).slice(0, 5) + ')' +
             '<span class="cal-ikpi" style="margin-left:4px">Ocupação <strong>' + occPct + '%</strong></span>' +
           '</div>' +
-          '<div class="sim-cal-sub">Datas consultadas em verde (' + rec.checkInBR + ' → ' + rec.checkOutBR + '). Clique em qualquer reserva para ver detalhes.</div>' +
+          '<div class="sim-cal-sub">Datas consultadas em verde (' + rec.checkInBR + ' → ' + rec.checkOutBR + ').</div>' +
         '</div>' +
-        '<button type="button" class="btn btn-ghost btn-sm" id="sim-cal-open-full"><svg class="ico ico-sm"><use href="#i-external"/></svg> Abrir no Mapa Completo</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="sim-cal-open-full"><svg class="ico ico-sm"><use href="#i-external"/></svg> Ver mês no Calendário</button>' +
       '</div>' +
       '<div class="sim-cal-scroll"><div class="cal-matrix sim-cal-matrix" id="sim-cal-matrix"></div></div>';
 
@@ -1029,33 +930,9 @@
     var matrix = card.querySelector('#sim-cal-matrix');
     matrix.style.setProperty('--sim-days', String(days.length));
 
-    // Month band
-    var monthRow = document.createElement('div');
-    monthRow.className = 'cal-row cal-month-band';
-    var mCorner = document.createElement('div');
-    mCorner.className = 'cal-corner cal-corner-month';
-    mCorner.innerHTML = '<span>Época</span>';
-    monthRow.appendChild(mCorner);
-
-    var runs = [];
-    days.forEach(function (d) {
-      var key = d.year + '-' + d.monthIdx;
-      var last = runs[runs.length - 1];
-      if (last && last.key === key) last.count++;
-      else runs.push({ key: key, label: MON_FULL[d.monthIdx] + ' ' + d.year, count: 1 });
-    });
-    runs.forEach(function (run) {
-      var sp = document.createElement('div');
-      sp.className = 'cal-month-span';
-      sp.style.gridColumn = 'span ' + run.count;
-      sp.textContent = run.label;
-      monthRow.appendChild(sp);
-    });
-    matrix.appendChild(monthRow);
-
-    // Day headers
     var headRow = document.createElement('div');
     headRow.className = 'cal-row cal-row-head';
+    headRow.style.top = '0';
     var corner = document.createElement('div');
     corner.className = 'cal-corner';
     corner.innerHTML = '<strong>Suítes (' + cd.rooms.length + ')</strong><span>Livres por dia</span>';
@@ -1069,23 +946,19 @@
         })) busyCount++;
       });
       var freeCount = Math.max(0, cd.rooms.length - busyCount);
-      var occRatio = cd.rooms.length > 0 ? Math.round((busyCount / cd.rooms.length) * 100) : 0;
       var inSearch = day.iso >= rec.checkIn && day.iso < rec.checkOut;
 
       var hd = document.createElement('div');
       hd.className = 'cal-day-hd' + (day.isWeekend ? ' wknd' : '') + (day.isToday ? ' today' : '') + (inSearch ? ' in-search' : '');
       var freeCls = freeCount === 0 ? ' zero' : (freeCount <= 2 ? ' low' : '');
-      var barCls = occRatio >= 88 ? ' full' : (occRatio >= 50 ? ' mid' : '');
       hd.innerHTML =
         '<span class="cal-day-dow">' + day.dow + '</span>' +
         '<span class="cal-day-num">' + String(day.day).padStart(2, '0') + '</span>' +
-        '<span class="cal-day-free' + freeCls + '">' + freeCount + '</span>' +
-        '<span class="cal-day-meter"><span class="cal-day-meter-fill' + barCls + '" style="width:' + occRatio + '%"></span></span>';
+        '<span class="cal-day-free' + freeCls + '">' + freeCount + '</span>';
       headRow.appendChild(hd);
     });
     matrix.appendChild(headRow);
 
-    // Suite rows
     var windowStart = days[0].iso;
     var windowEnd = addDaysIso(days[days.length - 1].iso, 1);
     var availSet = new Set();
@@ -1093,7 +966,7 @@
     var activeNorm = activeSuiteName ? normName(activeSuiteName) : '';
 
     cd.rooms.forEach(function (room) {
-      var cleanName = room.typeTitle || room.title.replace(/^Suite\s*\d+\s*-\s*/i, '').trim();
+      var cleanName = shortRoomName(room);
       var rNorm = normName(cleanName);
       var isSel = activeNorm && rNorm === activeNorm;
       var isAvail = availSet.has(rNorm);
@@ -1101,14 +974,13 @@
       var row = document.createElement('div');
       row.className = 'cal-row cal-room-row' + (isSel ? ' match-best' : (isAvail ? ' match-avail' : ' match-unavail'));
 
-      var suiteNum = String(room.code || '').padStart(2, '0');
+      var sThumb = room.imageUrl
+        ? '<img src="' + escHtml(room.imageUrl) + '" alt="" class="cal-room-thumb sm" loading="lazy">'
+        : '<span class="cal-room-num">' + String(room.code || '').padStart(2, '0') + '</span>';
+
       var tag = isSel
         ? '<span class="cal-room-tag best">★</span>'
         : (isAvail ? '<span class="cal-room-tag ok">Livre</span>' : '<span class="cal-room-tag muted">Ocup.</span>');
-
-      var sThumb = room.imageUrl
-        ? '<img src="' + escHtml(room.imageUrl) + '" alt="" class="cal-room-thumb sm" loading="lazy">'
-        : '<span class="cal-room-num">' + escHtml(suiteNum) + '</span>';
 
       var roomCell = document.createElement('div');
       roomCell.className = 'cal-room-cell';
@@ -1116,10 +988,7 @@
         '<div class="cal-room-row-inner">' +
           sThumb +
           '<div class="cal-room-info">' +
-            '<div class="cal-room-top">' +
-              '<span class="cal-room-title">' + escHtml(cleanName) + '</span>' +
-              tag +
-            '</div>' +
+            '<div class="cal-room-top"><span class="cal-room-title">' + escHtml(cleanName) + '</span>' + tag + '</div>' +
             '<div class="cal-room-meta"><span>até ' + (room.capacity || 2) + ' pax</span></div>' +
           '</div>' +
         '</div>';
@@ -1136,7 +1005,7 @@
       barsLayer.className = 'cal-bars-layer';
 
       cd.bookings.filter(function (b) {
-        return String(b.placeId) === String(room.id) && b.checkOut > windowStart && b.checkIn < windowEnd;
+        return String(b.placeId) === String(room.id) && b.status !== 'canceled' && b.checkOut > windowStart && b.checkIn < windowEnd;
       }).forEach(function (b) {
         var clippedStart = b.checkIn < windowStart;
         var clippedEnd = b.checkOut > windowEnd;
@@ -1147,25 +1016,18 @@
         var widthUnits = Math.max(0.58, rightUnits - leftUnits);
 
         var meta = STATUS_META[b.status] || STATUS_META.reservation;
-        var isBlocked = b.status === 'blocked';
         var bar = document.createElement('button');
         bar.type = 'button';
         bar.className = 'cal-bar ' + meta.cls + (clippedStart ? ' clip-l' : '') + (clippedEnd ? ' clip-r' : '');
         bar.style.left = ((leftUnits / days.length) * 100).toFixed(4) + '%';
         bar.style.width = ((widthUnits / days.length) * 100).toFixed(4) + '%';
         bar.innerHTML =
-          (isBlocked ? '<span class="cal-bar-ico">⊘</span>' : '<span class="cal-bar-av">' + escHtml(initials(b.guestName)) + '</span>') +
           '<span class="cal-bar-label">' + escHtml(b.guestName) + '</span>' +
           '<span class="cal-bar-nights">' + b.nights + 'n</span>';
-
         bar.addEventListener('click', function (ev) {
           ev.stopPropagation();
-          hideTooltip();
           openDetailDrawer(b);
         });
-        bar.addEventListener('mouseenter', function (ev) { showTooltip(b, ev); });
-        bar.addEventListener('mousemove', function (ev) { moveTooltip(ev); });
-        bar.addEventListener('mouseleave', hideTooltip);
         barsLayer.appendChild(bar);
       });
 
@@ -1188,7 +1050,7 @@
             '<strong style="font-size:15px">Nenhuma suíte disponível para ' + rec.checkInBR + ' → ' + rec.checkOutBR + '</strong>' +
             '<div class="cal-qs-sub" style="margin-top:4px">' + rec.nights + ' ' + (rec.nights === 1 ? 'noite' : 'noites') + ' · ' + rec.totalGuests + ' ' + (rec.totalGuests === 1 ? 'pessoa' : 'pessoas') + '</div>' +
           '</div>' +
-          '<button type="button" class="btn btn-brand btn-sm" id="sim-view-map-empty">Ver datas no Mapa</button>' +
+          '<button type="button" class="btn btn-brand btn-sm" id="sim-view-map-empty">Ver mês no Calendário</button>' +
         '</div>';
 
       if ($('sim-view-map-empty')) {
@@ -1235,8 +1097,11 @@
         rec.oversized.map(function (s) {
           var sel = s.name === activeSuite.name;
           var pTxt = (s.quote && s.quote.ok) ? formatBRL(s.quote.total) : 'Sob consulta';
+          var t = s.imageUrl
+            ? '<img src="' + escHtml(s.imageUrl) + '" alt="" class="cal-qs-thumb" style="width:38px;height:38px">'
+            : '<div class="cal-qs-thumb-ph" style="width:38px;height:38px;font-size:12px">' + escHtml(s.name.slice(0, 2).toUpperCase()) + '</div>';
           return '<button type="button" class="sim-suite-card over' + (sel ? ' active' : '') + '" data-suite="' + escHtml(s.name) + '">' +
-            '<div class="cal-qs-thumb-ph" style="width:38px;height:38px;font-size:12px">' + escHtml(s.name.slice(0, 2).toUpperCase()) + '</div>' +
+            t +
             '<div class="sim-sc-info">' +
               '<div class="sim-sc-name">Suíte ' + escHtml(s.name) + '</div>' +
               '<div class="sim-sc-meta">até ' + s.capacity + ' pax · upgrade</div>' +
@@ -1264,7 +1129,7 @@
 
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
             '<div class="cal-detail-lbl">Suítes ideais disponíveis (' + (rec.recommended || []).length + ') — clique para alternar</div>' +
-            '<button type="button" class="btn btn-ghost btn-sm" id="sim-view-map"><svg class="ico ico-sm"><use href="#i-calendar"/></svg> Ver datas no Mapa</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="sim-view-map"><svg class="ico ico-sm"><use href="#i-calendar"/></svg> Ver mês no Calendário</button>' +
           '</div>' +
           '<div class="sim-suites-cards">' + cardsHtml + '</div>' +
           overHtml +
@@ -1335,10 +1200,12 @@
   }
 
   function jumpToCalendarDates(checkIn, checkOut, bestName) {
+    var p = checkIn.split('-').map(Number);
+    state.year = p[0];
+    state.month = p[1] - 1;
+    state.suitesStart = addDaysIso(checkIn, -2);
     state.highlightWindow = { checkIn: checkIn, checkOut: checkOut, bestName: bestName };
-    state.startDate = addDaysIso(checkIn, -2);
     bridge().showScreen('calendar');
-    syncControls();
     load(false);
   }
 
@@ -1356,60 +1223,46 @@
   // 3. BIND EVENTS
   // =========================================================================
   function bindEvents() {
-    // Calendar navigation
     if ($('cal-prev')) $('cal-prev').addEventListener('click', function () {
-      state.startDate = addDaysIso(state.startDate, -Math.max(7, Math.floor(state.daysCount / 2)));
-      syncControls();
+      if (state.mode === 'month') {
+        state.month -= 1;
+        if (state.month < 0) { state.month = 11; state.year -= 1; }
+      } else {
+        state.suitesStart = addDaysIso(state.suitesStart, -14);
+      }
       load(false);
-    });
-    if ($('cal-next')) $('cal-next').addEventListener('click', function () {
-      state.startDate = addDaysIso(state.startDate, Math.max(7, Math.floor(state.daysCount / 2)));
-      syncControls();
-      load(false);
-    });
-    if ($('cal-today')) $('cal-today').addEventListener('click', function () {
-      state.startDate = addDaysIso(todayIso(), -2);
-      state.highlightWindow = null;
-      syncControls();
-      load(false);
-    });
-    if ($('cal-start-input')) $('cal-start-input').addEventListener('change', function () {
-      if (this.value) { state.startDate = this.value; syncControls(); load(false); }
     });
 
-    var daysSeg = $('cal-days-seg');
-    if (daysSeg) {
-      daysSeg.querySelectorAll('.cal-seg-btn').forEach(function (btn) {
+    if ($('cal-next')) $('cal-next').addEventListener('click', function () {
+      if (state.mode === 'month') {
+        state.month += 1;
+        if (state.month > 11) { state.month = 0; state.year += 1; }
+      } else {
+        state.suitesStart = addDaysIso(state.suitesStart, 14);
+      }
+      load(false);
+    });
+
+    if ($('cal-today')) $('cal-today').addEventListener('click', function () {
+      var n = new Date();
+      state.year = n.getFullYear();
+      state.month = n.getMonth();
+      state.suitesStart = addDaysIso(todayIso(), -1);
+      state.highlightWindow = null;
+      load(false);
+    });
+
+    var modeSeg = $('cal-mode-seg');
+    if (modeSeg) {
+      modeSeg.querySelectorAll('.cal-seg-btn').forEach(function (btn) {
         btn.addEventListener('click', function () {
-          state.daysCount = Number(btn.dataset.days) || 21;
-          syncControls();
+          state.mode = btn.dataset.mode || 'month';
           load(false);
         });
       });
     }
 
     if ($('cal-btn-refresh')) $('cal-btn-refresh').addEventListener('click', function () { load(true); });
-    if ($('cal-btn-fullscreen')) $('cal-btn-fullscreen').addEventListener('click', toggleFullscreen);
-    if ($('cal-btn-open-sim')) $('cal-btn-open-sim').addEventListener('click', function () { bridge().showScreen('simulator'); });
-
-    var stWrap = $('cal-status-filters');
-    if (stWrap) {
-      stWrap.querySelectorAll('.cal-chip').forEach(function (chip) {
-        chip.addEventListener('click', function () {
-          stWrap.querySelectorAll('.cal-chip').forEach(function (c) { c.classList.remove('active'); });
-          chip.classList.add('active');
-          state.statusFilter = chip.dataset.st || 'all';
-          renderAll();
-        });
-      });
-    }
-
-    if ($('cal-guest-filter')) {
-      $('cal-guest-filter').addEventListener('input', function () {
-        state.guestQuery = this.value.trim();
-        renderAll();
-      });
-    }
 
     if ($('cd-close')) $('cd-close').addEventListener('click', closeDrawer);
     if ($('cal-detail-modal')) {
@@ -1451,30 +1304,16 @@
     });
     if ($('sim-go-btn')) $('sim-go-btn').addEventListener('click', runSimulator);
 
-    // Keyboard shortcuts on calendar
     document.addEventListener('keydown', function (ev) {
       var view = $('view-calendar');
       if (!view || !view.classList.contains('active')) return;
       var tag = (ev.target && ev.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-
-      if (ev.key === 'Escape') {
-        if ($('cal-detail-modal')?.classList.contains('active')) closeDrawer();
-        else if (state.fullscreen) toggleFullscreen();
-      } else if (ev.key === 'ArrowLeft') {
-        ev.preventDefault();
-        $('cal-prev')?.click();
-      } else if (ev.key === 'ArrowRight') {
-        ev.preventDefault();
-        $('cal-next')?.click();
-      } else if (ev.key === 'h' || ev.key === 'H') {
-        $('cal-today')?.click();
-      } else if (ev.key === 'f' || ev.key === 'F') {
-        toggleFullscreen();
-      }
+      if (ev.key === 'Escape') closeDrawer();
+      else if (ev.key === 'ArrowLeft') { ev.preventDefault(); $('cal-prev')?.click(); }
+      else if (ev.key === 'ArrowRight') { ev.preventDefault(); $('cal-next')?.click(); }
+      else if (ev.key === 'h' || ev.key === 'H') $('cal-today')?.click();
     });
-
-    initGrabToPan();
   }
 
   bindEvents();
