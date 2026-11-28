@@ -15,7 +15,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/admin.css?v=20261128d">
+<link rel="stylesheet" href="/admin.css?v=20261128e">
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
@@ -1436,6 +1437,54 @@
     <div style="display:flex;justify-content:flex-end;gap:8px">
       <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-ai-credits">Cancelar</button>
       <button type="button" class="btn btn-brand btn-sm" id="btn-save-ai-credits"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar saldo</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL PIX 50% (QR CODE + COPIA E COLA) -->
+<div id="pix-qr-modal" class="overlay" role="dialog" aria-modal="true" aria-label="Enviar Pix 50% com QR Code">
+  <div class="modal" style="max-width:560px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
+      <div>
+        <h2 style="font-size:18px;margin:0" id="pix-m-title">Enviar Pix do Sinal (50%)</h2>
+        <p style="font-size:12px;color:var(--ink-3);margin:2px 0 0" id="pix-m-sub">Padrão oficial do Banco Central · sem taxas.</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="pix-m-close">✕</button>
+    </div>
+
+    <div class="pix-m-amount-row">
+      <div style="flex:1;min-width:140px">
+        <label for="pix-m-amount" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);margin-bottom:4px">Valor do Sinal (R$)</label>
+        <input type="number" id="pix-m-amount" class="input mono" step="0.01" min="0" placeholder="Ex.: 600.00">
+      </div>
+      <div class="pix-m-meta" id="pix-m-meta"></div>
+    </div>
+
+    <div class="pix-qr-card" id="pix-qr-card" style="display:none">
+      <div class="pix-qr-box"><canvas id="pix-qr-canvas"></canvas></div>
+      <div class="pix-qr-info">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+          <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3)">Pix Copia e Cola (BR Code)</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="pix-m-copy" style="height:24px;padding:0 8px;font-size:11px">Copiar código</button>
+        </div>
+        <div class="pix-brcode-box" id="pix-m-brcode"></div>
+        <div style="font-size:11px;color:var(--ink-3)" id="pix-m-holder"></div>
+      </div>
+    </div>
+
+    <div class="pix-m-checks" id="pix-m-checks" style="display:none">
+      <label><input type="checkbox" id="pix-m-send-qr" checked> Enviar imagem do QR Code</label>
+      <label><input type="checkbox" id="pix-m-send-copy" checked> Enviar código Copia e Cola separado (fácil de copiar no celular)</label>
+    </div>
+
+    <div class="field" style="margin-top:10px">
+      <label for="pix-m-text" style="font-size:11.5px;font-weight:600;color:var(--ink-2)">Mensagem (legenda do QR Code)</label>
+      <textarea id="pix-m-text" class="textarea" rows="5" style="font-size:12.5px;line-height:1.45"></textarea>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
+      <button type="button" class="btn btn-ghost btn-sm" id="pix-m-cancel">Cancelar</button>
+      <button type="button" class="btn btn-sale btn-sm" id="pix-m-send">Enviar Pix no WhatsApp →</button>
     </div>
   </div>
 </div>
@@ -3998,59 +4047,196 @@ function openEditableWaModal(opts){
   setTimeout(function(){ ta.focus(); }, 40);
 }
 
+var pixModalState = { phone: '', brCode: '', amount: null, pct: 50, total: null, room: '', dates: '', holder: '', bank: '', key: '', keyType: '' };
+
+function buildPixCaption(st){
+  var lines = ['Olá! Para confirmar ' + st.room + (st.dates ? (' (' + st.dates + ')') : '') + ' no *Casarão do Luar*, segue o Pix do sinal de *' + st.pct + '%*:'];
+  if(st.total != null && st.amount != null && st.amount > 0){
+    lines.push('');
+    lines.push('💰 *Valor total:* ' + fmtBRL(st.total));
+    lines.push('✅ *Sinal (' + st.pct + '%):* ' + fmtBRL(st.amount));
+    lines.push('🏨 *Saldo no check-in:* ' + fmtBRL(Math.max(0, st.total - st.amount)));
+  } else if(st.amount != null && st.amount > 0){
+    lines.push('');
+    lines.push('✅ *Valor do sinal:* ' + fmtBRL(st.amount));
+  }
+  lines.push('');
+  if(st.key){
+    var typeLabels = { cnpj:'CNPJ', cpf:'CPF', email:'E-mail', phone:'Telefone', random:'Chave aleatória' };
+    lines.push('🔑 *Chave Pix (' + (typeLabels[st.keyType] || 'Pix') + '):* ' + st.key);
+    if(st.holder) lines.push('👤 *Favorecido:* ' + st.holder);
+    if(st.bank) lines.push('🏦 *Banco:* ' + st.bank);
+  } else {
+    lines.push('🔑 *Chave Pix:* [configure sua chave em Tarifário & Valores]');
+  }
+  lines.push('');
+  lines.push('Assim que pagar, é só enviar o comprovante por aqui para confirmarmos sua suíte! ✨');
+  return lines.join('\n');
+}
+
+function refreshPixQrPreview(){
+  var val = parseFloat($('pix-m-amount').value);
+  pixModalState.amount = (!isNaN(val) && val > 0) ? Math.round(val * 100) / 100 : null;
+  if(!pixModalState.key){
+    $('pix-qr-card').style.display = 'none';
+    $('pix-m-checks').style.display = 'none';
+    pixModalState.brCode = '';
+    return;
+  }
+  var txid = (pixModalState.room || 'CASARAO').replace(/^Suíte\s+/i, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 14) || 'CASARAO';
+  api('/admin/pix/build', {
+    method: 'POST',
+    body: { amount: pixModalState.amount, txid: txid }
+  }).then(function(r){
+    if(!r || !r.ok || !r.brCode){
+      $('pix-qr-card').style.display = 'none';
+      $('pix-m-checks').style.display = 'none';
+      pixModalState.brCode = '';
+      return;
+    }
+    pixModalState.brCode = r.brCode;
+    $('pix-m-brcode').textContent = r.brCode;
+    $('pix-m-holder').textContent = 'Favorecido: ' + (r.holder || 'Casarão do Luar') + (r.bank ? (' · ' + r.bank) : '');
+    $('pix-qr-card').style.display = 'flex';
+    $('pix-m-checks').style.display = 'flex';
+    if(window.QRCode && $('pix-qr-canvas')){
+      window.QRCode.toCanvas($('pix-qr-canvas'), r.brCode, { width: 124, margin: 1 }, function(){});
+    }
+  }).catch(function(){});
+}
+
+function renderPixQrPngBase64(brCode, amountVal, holder){
+  return new Promise(function(resolve, reject){
+    if(!window.QRCode) return reject(new Error('Biblioteca QRCode indisponível'));
+    var qrCanvas = document.createElement('canvas');
+    window.QRCode.toCanvas(qrCanvas, brCode, { width: 380, margin: 2, color: { dark: '#111827', light: '#ffffff' } }, function(err){
+      if(err) return reject(err);
+      var out = document.createElement('canvas');
+      out.width = 440;
+      out.height = 510;
+      var ctx = out.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(0, 0, out.width, 54);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 20px Inter, Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('PIX · CASARÃO DO LUAR', out.width / 2, 34);
+      ctx.drawImage(qrCanvas, 30, 68, 380, 380);
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 22px Inter, Arial, sans-serif';
+      var valTxt = (amountVal != null && amountVal > 0) ? ('Sinal: ' + fmtBRL(amountVal)) : (holder || 'Casarão do Luar');
+      ctx.fillText(valTxt, out.width / 2, 480);
+      var dataUrl = out.toDataURL('image/png');
+      resolve(dataUrl.replace(/^data:image\/png;base64,/, ''));
+    });
+  });
+}
+
+(function bindPixModal(){
+  var ov = $('pix-qr-modal');
+  if(!ov) return;
+  function close(){ ov.classList.remove('active'); }
+  $('pix-m-close').addEventListener('click', close);
+  $('pix-m-cancel').addEventListener('click', close);
+  ov.addEventListener('click', function(e){ if(e.target === ov) close(); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && ov.classList.contains('active')) close(); });
+  var amtTimer = null;
+  $('pix-m-amount').addEventListener('input', function(){
+    clearTimeout(amtTimer);
+    amtTimer = setTimeout(function(){
+      refreshPixQrPreview();
+      $('pix-m-text').value = buildPixCaption(pixModalState);
+    }, 220);
+  });
+  $('pix-m-copy').addEventListener('click', function(){
+    if(!pixModalState.brCode) return;
+    navigator.clipboard.writeText(pixModalState.brCode).then(function(){
+      showToast('Código Pix Copia e Cola copiado!', 'ok');
+    }).catch(function(){});
+  });
+  $('pix-m-send').addEventListener('click', function(){
+    var phone = pixModalState.phone;
+    if(!phone) return;
+    var btn = this;
+    var caption = ($('pix-m-text').value || '').trim();
+    var sendQr = !!(pixModalState.brCode && $('pix-m-send-qr').checked && window.QRCode);
+    var sendCopy = !!(pixModalState.brCode && $('pix-m-send-copy').checked);
+    btn.disabled = true;
+    btn.textContent = 'Enviando...';
+
+    var step1 = sendQr
+      ? renderPixQrPngBase64(pixModalState.brCode, pixModalState.amount, pixModalState.holder).then(function(b64){
+          return api('/admin/conversations/' + encodeURIComponent(phone) + '/media', {
+            method: 'POST',
+            body: { base64: b64, mimetype: 'image/png', fileName: 'pix-qrcode-casarao.png', caption: caption }
+          });
+        })
+      : api('/admin/reply/' + encodeURIComponent(phone), { method: 'POST', body: { text: caption } });
+
+    step1.then(function(r1){
+      if(!r1 || !r1.ok) throw new Error((r1 && r1.error) || 'Falha ao enviar Pix no WhatsApp');
+      if(sendCopy){
+        return api('/admin/reply/' + encodeURIComponent(phone), {
+          method: 'POST',
+          body: { text: pixModalState.brCode }
+        });
+      }
+      return { ok: true };
+    }).then(function(){
+      close();
+      showToast(sendQr ? 'QR Code + Pix Copia e Cola enviados!' : 'Dados do Pix enviados!', 'ok');
+      showConversation(phone, true);
+    }).catch(function(err){
+      showToast(err.message || 'Erro ao enviar Pix', 'error');
+    }).finally(function(){
+      btn.disabled = false;
+      btn.textContent = 'Enviar Pix no WhatsApp →';
+    });
+  });
+})();
+
 if($('btn-send-pix')) $('btn-send-pix').addEventListener('click', function(){
   if(!currentConversation){ showToast('Selecione um atendimento primeiro', 'error'); return; }
-  var ensurePricing = window.__pricingConfig
-    ? Promise.resolve(window.__pricingConfig)
-    : api('/admin/pricing').then(function(d){ window.__pricingConfig = (d && d.config) || {}; return window.__pricingConfig; }).catch(function(){ return {}; });
-
-  ensurePricing.then(function(cfg){
+  api('/admin/pricing').then(function(d){
+    var cfg = (d && d.config) || window.__pricingConfig || {};
+    window.__pricingConfig = cfg;
     var pol = (cfg && cfg.policies) || {};
     var pix = (cfg && cfg.pix) || {};
     var pct = Number(pol.depositPercent || 50);
     var st = currentConversationState || {};
     var quote = st.lastQuote && (st.lastQuote.result || st.lastQuote);
     var total = quote && quote.total != null ? Number(quote.total) : null;
-    var depositVal = total != null ? (total * pct / 100) : null;
+    var depositVal = total != null ? Math.round(total * pct) / 100 : null;
     var room = st.selectedRoom ? ('Suíte ' + st.selectedRoom) : (quote && quote.room ? ('Suíte ' + quote.room) : 'sua reserva');
     var dates = (st.checkIn && st.checkOut) ? (fmtISODate(st.checkIn) + ' a ' + fmtISODate(st.checkOut)) : '';
 
-    var lines = ['Olá! Para confirmar ' + room + (dates ? (' (' + dates + ')') : '') + ' no *Casarão do Luar*, segue os dados para o sinal de *' + pct + '%* via Pix:'];
-    if(total != null && depositVal != null){
-      lines.push('');
-      lines.push('💰 *Valor total:* ' + fmtBRL(total));
-      lines.push('✅ *Sinal (' + pct + '%):* ' + fmtBRL(depositVal));
-      lines.push('🏨 *Saldo no check-in:* ' + fmtBRL(Math.max(0, total - depositVal)));
-    }
-    lines.push('');
-    if(pix.key){
-      var typeLabels = { cnpj:'CNPJ', cpf:'CPF', email:'E-mail', phone:'Telefone', random:'Chave aleatória' };
-      lines.push('🔑 *Chave Pix (' + (typeLabels[pix.keyType] || 'Pix') + '):* ' + pix.key);
-      if(pix.holder) lines.push('👤 *Favorecido:* ' + pix.holder);
-      if(pix.bank) lines.push('🏦 *Banco:* ' + pix.bank);
-    } else {
-      lines.push('🔑 *Chave Pix:* [configure sua chave em Tarifário & Valores]');
-    }
-    lines.push('');
-    lines.push('Assim que realizar a transferência, por favor envie o comprovante por aqui para garantirmos o bloqueio imediato da sua suíte! ✨');
+    pixModalState = {
+      phone: currentConversation,
+      brCode: '',
+      amount: depositVal,
+      pct: pct,
+      total: total,
+      room: room,
+      dates: dates,
+      holder: pix.holder || 'Casarão do Luar',
+      bank: pix.bank || '',
+      key: pix.key || '',
+      keyType: pix.keyType || 'cnpj'
+    };
 
-    openEditableWaModal({
-      title: 'Enviar Pix do Sinal (' + pct + '%)',
-      subtitle: pix.key ? 'Revise ou edite a mensagem antes de enviar no WhatsApp.' : 'Dica: cadastre sua chave Pix fixa em "Tarifário & Valores" para preencher automaticamente.',
-      text: lines.join('\n'),
-      sendLabel: 'Enviar Pix no WhatsApp',
-      onSend: function(txt){
-        return api('/admin/reply/' + encodeURIComponent(currentConversation), { method:'POST', body:{ text: txt } }).then(function(d){
-          if(d && (d.ok || d.success)){
-            showToast('Dados do Pix enviados no WhatsApp!', 'ok');
-            showConversation(currentConversation, true);
-            return true;
-          }
-          showToast((d && d.error) || 'Erro ao enviar Pix', 'error');
-          return false;
-        });
-      }
-    });
+    $('pix-m-title').textContent = 'Enviar Pix do Sinal (' + pct + '%)';
+    $('pix-m-sub').textContent = pix.key
+      ? 'QR Code e Copia e Cola gerados no padrão oficial do Banco Central (sem taxas).'
+      : 'Cadastre sua chave Pix em "Tarifário & Valores" para gerar QR Code automaticamente.';
+    $('pix-m-amount').value = depositVal != null ? depositVal.toFixed(2) : '';
+    $('pix-m-meta').innerHTML = '<div><strong>' + esc(room) + '</strong></div><div style="font-size:11.5px;color:var(--ink-3)">' + (dates ? esc(dates) : 'Sem datas definidas') + (total != null ? (' · Total ' + fmtBRL(total)) : '') + '</div>';
+    $('pix-m-text').value = buildPixCaption(pixModalState);
+    $('pix-qr-modal').classList.add('active');
+    refreshPixQrPreview();
+  }).catch(function(){
+    showToast('Falha ao carregar configurações de Pix', 'error');
   });
 });
 

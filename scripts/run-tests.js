@@ -10,6 +10,7 @@ const ROOT = path.join(__dirname, '..');
 const UNIT_TESTS = [
   'scripts/test-audit-fixes.js',
   'scripts/test-tags.js',
+  'scripts/test-pix.js',
   'scripts/test-pricing.js',
   'scripts/test-handoff.js',
   'scripts/test-llm-config.js',

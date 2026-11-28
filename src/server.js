@@ -13,6 +13,7 @@ const { recommendRooms } = require('./orchestrator/journey');
 const calendarStore = require('./utils/calendarStore');
 const resourcesStore = require('./utils/resourcesStore');
 const { calculateQuote, formatQuote, formatBRL, formatDateBR, getPricingConfig, savePricingConfig, buildPricingKnowledgeBlock } = require('./utils/pricing');
+const { buildPixBrCode, normalizePixKey } = require('./utils/pix');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const iaSwitch = require('./utils/switch');
 const { getSettings, updateSettings } = require('./utils/settings');
@@ -2045,6 +2046,41 @@ app.put('/admin/pricing', requireAdmin, (req, res) => {
     res.json({ ok: true, config, knowledgePreview: buildPricingKnowledgeBlock() });
   } catch (err) {
     res.status(400).json({ error: err.message || 'Dados inválidos no tarifário' });
+  }
+});
+
+app.post('/admin/pix/build', requireAdmin, (req, res) => {
+  try {
+    const cfg = getPricingConfig();
+    const pix = (cfg && cfg.pix) || {};
+    if (!pix.key || !pix.key.trim()) {
+      return res.status(400).json({ error: 'Configure sua chave Pix em Tarifário & Valores primeiro.' });
+    }
+    const { amount, txid, city } = req.body || {};
+    const numAmount = amount != null && amount !== '' ? Number(amount) : null;
+    if (numAmount != null && (!Number.isFinite(numAmount) || numAmount < 0)) {
+      return res.status(400).json({ error: 'Valor do Pix inválido.' });
+    }
+    const brCode = buildPixBrCode({
+      key: pix.key,
+      keyType: pix.keyType || 'random',
+      holder: pix.holder || 'Casarao do Luar',
+      city: city || 'Cabo Frio',
+      amount: numAmount && numAmount > 0 ? numAmount : null,
+      txid: txid || 'CASARAO',
+    });
+    res.json({
+      ok: true,
+      brCode,
+      amount: numAmount && numAmount > 0 ? Number(numAmount.toFixed(2)) : null,
+      key: pix.key,
+      normalizedKey: normalizePixKey(pix.key, pix.keyType || 'random'),
+      keyType: pix.keyType || 'random',
+      holder: pix.holder || 'Casarão do Luar',
+      bank: pix.bank || '',
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Falha ao gerar código Pix.' });
   }
 });
 
