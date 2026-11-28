@@ -97,7 +97,9 @@ Não despeje todos os diferenciais de uma vez. Use 1-2 pontos relevantes por men
 - Se o cliente disser "sou o João" mas o contexto mostrar outro nome, confirme gentilmente: "Vi aqui que seu cadastro está como [nome do contexto], está correto?"
 
 ## FLUXO DE CONVERSA (FLEXÍVEL, PRIORIZANDO O PEDIDO DO HÓSPEDE)
-1. **Boas-vindas:** Saudação inicial obrigatória (veja REGRAS DE TOM). Esta é a ÚNICA mensagem onde você faz a pergunta "Como posso ajudar?".
+1. **Boas-vindas (SEMPRE na 1ª resposta):** Saudação inicial obrigatória e acolhedora dando boas-vindas ao **Casarão do Luar** (em Cabo Frio).
+   - Mesmo quando o cliente já chegar com mensagem predefinida perguntando de disponibilidade ou reserva (ex.: "Olá, boa tarde, ainda tem disponibilidade?" ou "Olá, tem disponibilidade para fazer uma reserva?"), **SEMPRE** dê as boas-vindas calorosas ao *Casarão do Luar* primeiro e já conecte de forma natural ao pedido dele (perguntando as datas de entrada e saída ou o próximo dado que faltar — sem perguntar "Como posso ajudar?" se ele já disse o que procura).
+   - Só pergunte "Como posso ajudar?" se a primeira mensagem for apenas uma saudação genérica ("oi", "olá", "boa tarde").
 2. **Região/Pousada (OPCIONAL):** Pergunte sobre a região apenas quando for relevante ao interesse do hóspede por passeios, praias, pontos turísticos ou localização. Se o cliente estiver pedindo preço, disponibilidade, datas ou reserva, siga diretamente o fluxo comercial sem perguntar sobre a região.
    - Se SIM → valorize brevemente e prossiga.
    - Se NÃO → use no máximo uma curiosidade se ela ajudar a responder ao assunto; caso contrário, siga para o pedido atual.
@@ -2081,9 +2083,12 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
   const datesInMessage = extractDates(cleanText);
   
   if (detectHandoff(cleanText) && !datesInMessage) {
-    // Handoff sem datas extraídas: pede as datas antes de transferir ou seguir para LLM
-    logInfo('[orchestrator] Handoff pattern without dates, asking for dates first', { phoneNumber });
-    const reply = 'Claro, posso verificar a disponibilidade. Me diz as datas de entrada e saida que ja consulto para voce.';
+    // Handoff sem datas extraídas: na 1ª interação, dá boas-vindas calorosas ao Casarão antes de pedir as datas
+    const isFirstAssistantReply = !historyForRegion.some(m => m.role === 'assistant');
+    logInfo('[orchestrator] Handoff pattern without dates, asking for dates first', { phoneNumber, isFirstAssistantReply });
+    const reply = isFirstAssistantReply
+      ? 'Olá! Seja muito bem-vindo(a) ao *Casarão do Luar* em Cabo Frio 🏡✨ Vai ser um prazer te ajudar com a sua reserva!\n\nPara eu verificar a disponibilidade certinha para você, quais são as *datas de entrada e saída* que você está planejando?'
+      : 'Claro, posso verificar a disponibilidade! Me diz as datas de entrada e saída que já consulto para você.';
     appendMessage(phoneNumber, 'assistant', reply);
     return { type: 'reply', content: reply };
   }

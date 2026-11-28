@@ -118,7 +118,7 @@ function computeJourneyStage(state = {}, history = []) {
       stage: 'saudacao',
       label: 'Saudação inicial',
       missingFields,
-      directive: 'ETAPA ATUAL [SAUDAÇÃO]: Primeira interação. Acolha o cliente em nome do Casarão do Luar (sem nome próprio e sem dizer "especialista"). Se ele já pediu preço/disponibilidade/datas, faça a transição curta da região ("Vou verificar agora mesmo! Mas antes, você já conhece nossa região?").',
+      directive: 'ETAPA ATUAL [SAUDAÇÃO]: Primeira interação com este hóspede. Dê SEMPRE as boas-vindas calorosas e acolhedoras ao *Casarão do Luar* (em Cabo Frio), sem nome próprio e sem dizer "especialista". Se o cliente já veio com mensagem predefinida perguntando sobre disponibilidade ou reserva (ex.: "Olá, ainda tem disponibilidade?"), faça as boas-vindas ao Casarão de forma natural e já emende gentilmente perguntando as datas de entrada e saída (ou o próximo dado que faltar) — sem perguntar "Como posso ajudar?" se ele já disse o que precisa.',
     };
   }
 
