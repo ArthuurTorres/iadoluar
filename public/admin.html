@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/admin.css?v=20261128g">
-<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
@@ -4386,18 +4386,18 @@ function refreshPixQrPreview(){
     $('pix-m-holder').textContent = 'Favorecido: ' + (r.holder || 'Casarão do Luar') + (r.bank ? (' · ' + r.bank) : '');
     $('pix-qr-card').style.display = 'flex';
     $('pix-m-checks').style.display = 'flex';
-    if(window.QRCode && $('pix-qr-canvas')){
-      window.QRCode.toCanvas($('pix-qr-canvas'), r.brCode, { width: 124, margin: 1 }, function(){});
+    if(window.QRious && $('pix-qr-canvas')){
+      new window.QRious({ element: $('pix-qr-canvas'), value: r.brCode, size: 120, level: 'M', background: '#ffffff', foreground: '#111827' });
     }
   }).catch(function(){});
 }
 
 function renderPixQrPngBase64(brCode, amountVal, holder){
   return new Promise(function(resolve, reject){
-    if(!window.QRCode) return reject(new Error('Biblioteca QRCode indisponível'));
-    var qrCanvas = document.createElement('canvas');
-    window.QRCode.toCanvas(qrCanvas, brCode, { width: 380, margin: 2, color: { dark: '#111827', light: '#ffffff' } }, function(err){
-      if(err) return reject(err);
+    if(!window.QRious) return reject(new Error('Biblioteca QRCode indisponível'));
+    try {
+      var qrCanvas = document.createElement('canvas');
+      new window.QRious({ element: qrCanvas, value: brCode, size: 380, level: 'M', padding: 12, background: '#ffffff', foreground: '#111827' });
       var out = document.createElement('canvas');
       out.width = 440;
       out.height = 510;
@@ -4417,7 +4417,9 @@ function renderPixQrPngBase64(brCode, amountVal, holder){
       ctx.fillText(valTxt, out.width / 2, 480);
       var dataUrl = out.toDataURL('image/png');
       resolve(dataUrl.replace(/^data:image\/png;base64,/, ''));
-    });
+    } catch (err) {
+      reject(err);
+    }
   });
 }
 
@@ -4448,7 +4450,7 @@ function renderPixQrPngBase64(brCode, amountVal, holder){
     if(!phone) return;
     var btn = this;
     var caption = ($('pix-m-text').value || '').trim();
-    var sendQr = !!(pixModalState.brCode && $('pix-m-send-qr').checked && window.QRCode);
+    var sendQr = !!(pixModalState.brCode && $('pix-m-send-qr').checked && window.QRious);
     var sendCopy = !!(pixModalState.brCode && $('pix-m-send-copy').checked);
     btn.disabled = true;
     btn.textContent = 'Enviando...';
