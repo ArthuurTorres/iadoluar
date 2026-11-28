@@ -715,6 +715,11 @@
       var st = bridge().getCurrentConversationState ? bridge().getCurrentConversationState() : null;
       if (st && st.checkIn && st.checkOut) runInlineFolioQuote();
     });
+    if ($('btn-composer-quote')) $('btn-composer-quote').addEventListener('click', function () {
+      switchFolioTab('cotar');
+      var st = bridge().getCurrentConversationState ? bridge().getCurrentConversationState() : null;
+      if (st && st.checkIn && st.checkOut) runInlineFolioQuote();
+    });
     if ($('folio-act-res')) $('folio-act-res').addEventListener('click', function () { switchFolioTab('recursos'); });
     if ($('folio-act-cat')) $('folio-act-cat').addEventListener('click', function () {
       var catBtn = $('btn-open-catalog');

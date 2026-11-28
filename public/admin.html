@@ -481,8 +481,9 @@
                 <input type="file" id="chat-audio-input" accept="audio/*" style="display:none">
                 <button type="button" class="btn-tool-clean" id="btn-attach-media" title="Anexar foto ou documento"><svg class="ico ico-sm"><use href="#i-clip"/></svg></button>
                 <button type="button" class="btn-tool-clean" id="btn-record-audio" title="Gravar ou enviar áudio"><svg class="ico ico-sm"><use href="#i-mic"/></svg></button>
-                <button type="button" class="btn-tool-clean" id="btn-open-catalog" title="Enviar suíte do Catálogo"><svg class="ico ico-sm"><use href="#i-grid"/></svg></button>
-                <button type="button" class="btn-tool-clean" id="btn-open-resources-tool" title="Abrir aba de Recursos & Áudios"><svg class="ico ico-sm"><use href="#i-folder"/></svg></button>
+                <button type="button" class="btn-tool-clean" id="btn-composer-quote" title="Cotação rápida para este cliente"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg></button>
+                <button type="button" class="btn-tool-clean" id="btn-open-resources-tool" title="Recursos & Áudios salvos"><svg class="ico ico-sm"><use href="#i-folder"/></svg></button>
+                <button type="button" id="btn-open-catalog" style="display:none" aria-hidden="true"></button>
               </div>
               <input type="text" id="conv-reply" class="input composer-clean-input" placeholder="Escreva uma mensagem...">
               <button class="btn btn-brand btn-icon composer-send-btn" id="btn-send-reply" title="Enviar"><svg class="ico ico-sm"><use href="#i-send"/></svg></button>
@@ -502,35 +503,30 @@
           <div class="folio-tab-pane active" id="ftab-resumo">
             <div class="folio-card folio-card-light">
               <div class="folio-light-head">
-                <div class="folio-top-row">
-                  <span class="folio-light-kicker">Reserva</span>
-                  <span class="folio-stage-pill" id="res-funnel-pill" data-stage="novo">Novo Lead</span>
+                <div class="folio-top-row" style="margin-bottom:10px">
+                  <span class="folio-light-kicker">Resumo da Reserva</span>
+                  <span class="folio-stage-pill folio-stage-clean" id="res-funnel-pill" data-stage="novo">Novo Lead</span>
                 </div>
-                <div class="folio-suite-row">
-                  <div class="folio-suite folio-suite-light" id="res-room-hero">Sem suíte definida</div>
-                  <div class="folio-price-light" id="res-quote-box" style="display:none">
-                    <span class="folio-price-val" id="res-quote-val">—</span>
-                    <span class="folio-price-sub" id="res-quote-sub"></span>
+                <div class="folio-hero-clean">
+                  <img id="res-suite-thumb" class="folio-suite-thumb" alt="" style="display:none">
+                  <div class="folio-hero-main">
+                    <div class="folio-suite folio-suite-light" id="res-room-hero">Sem suíte definida</div>
+                    <div class="folio-price-inline" id="res-quote-box" style="display:none">
+                      <span class="folio-price-val" id="res-quote-val">—</span>
+                      <span class="folio-price-sub" id="res-quote-sub"></span>
+                    </div>
                   </div>
                 </div>
+                <div class="folio-chips-row">
+                  <span class="folio-meta-chip"><svg class="ico ico-sm" style="width:12px;height:12px"><use href="#i-calendar"/></svg> <span id="res-dates">—</span></span>
+                  <span class="folio-meta-chip"><svg class="ico ico-sm" style="width:12px;height:12px"><use href="#i-user"/></svg> <span id="res-guests">—</span></span>
+                </div>
               </div>
 
-              <div class="folio-funnel-bar" id="res-funnel-bar" title="Progresso no funil">
-                <span class="folio-funnel-seg"></span>
-                <span class="folio-funnel-seg"></span>
-                <span class="folio-funnel-seg"></span>
-                <span class="folio-funnel-seg"></span>
-                <span class="folio-funnel-seg"></span>
-              </div>
-
-              <div class="folio-body folio-body-light">
-                <ul class="kv-list" style="margin-top:0">
-                  <li class="kv-row"><span class="kv-k">Datas</span><span class="kv-v" id="res-dates">—</span></li>
-                  <li class="kv-row"><span class="kv-k">Hóspedes</span><span class="kv-v" id="res-guests">—</span></li>
-                  <li class="kv-row"><span class="kv-k">Suíte</span><span class="kv-v" id="res-room">—</span></li>
-                  <li class="kv-row" style="display:none"><span class="kv-k">Etapa</span><span class="kv-v" id="res-status">—</span></li>
-                </ul>
-              </div>
+              <!-- Hidden compatibility elements -->
+              <div id="res-funnel-bar" style="display:none"><span class="folio-funnel-seg"></span><span class="folio-funnel-seg"></span><span class="folio-funnel-seg"></span><span class="folio-funnel-seg"></span><span class="folio-funnel-seg"></span></div>
+              <span id="res-room" style="display:none">—</span>
+              <span id="res-status" style="display:none">—</span>
 
               <div class="folio-actions folio-actions-light">
                 <select id="folio-stage-select" class="select" style="height:34px;font-size:12px" aria-label="Mover etapa no Funil">
@@ -1782,6 +1778,45 @@ function prettyPhone(phone){
 function syncInboxTabs(){
   document.querySelectorAll('.inbox-tab').forEach(function(b){ b.classList.toggle('active', b.dataset.convFilter===convState.filter); });
 }
+function formatPreviewText(raw){
+  var s=String(raw||'').trim();
+  if(!s) return '';
+  if(/^\[AUDIO:[^\]]+\]/i.test(s) || /^\[🎤\s*Áudio/i.test(s)) return '🎤 Áudio';
+  if(/^\[IMG:[^\]]+\]/i.test(s) || /^\[Imagem enviada:/i.test(s)) return '📷 Imagem';
+  if(/^\[DOC:[^\]]+\]/i.test(s) || /^\[Documento enviado:/i.test(s)) return '📄 Documento';
+  return s.replace(/\*/g,'');
+}
+
+function getSeenMap(){
+  try { return JSON.parse(localStorage.getItem('admin_seen_convs')||'{}') || {}; } catch(e){ return {}; }
+}
+function markConvSeen(phone, ts){
+  if(!phone) return;
+  try {
+    var map=getSeenMap();
+    map[String(phone)] = ts || new Date().toISOString();
+    localStorage.setItem('admin_seen_convs', JSON.stringify(map));
+  } catch(e){}
+}
+function isConvUnread(c){
+  if(!c || !c.phone_number || !c.last_message_at) return false;
+  if(currentConversation && c.phone_number===currentConversation && $('view-conversations') && $('view-conversations').classList.contains('active')) return false;
+  var seen=getSeenMap();
+  var seenTs=seen[String(c.phone_number)];
+  if(!seenTs) return true;
+  return new Date(c.last_message_at).getTime() > new Date(seenTs).getTime();
+}
+function updateUnreadBadge(items){
+  var list=items||convState.items||[];
+  var unread=list.filter(isConvUnread).length;
+  var badge=$('nav-handoff-badge');
+  if(badge){
+    badge.textContent=String(unread);
+    badge.classList.toggle('show', unread>0);
+  }
+  return unread;
+}
+
 function waAvatarInner(phone){
   var clean=String(phone||'').replace(/\D/g,'');
   var fallback='<span>'+initials(phone)+'</span>';
@@ -1805,7 +1840,7 @@ function renderHomeQueue(){
   pending.slice(0,5).forEach(function(c){
     var el=document.createElement('div'); el.className='queue-item';
     el.innerHTML='<div class="queue-av has-wa-av">'+waAvatarInner(c.phone_number)+'</div>'+
-      '<div class="queue-info"><div class="queue-phone">'+prettyPhone(c.phone_number)+'</div><div class="queue-msg">'+esc(c.last_message||'')+'</div></div>'+
+      '<div class="queue-info"><div class="queue-phone">'+prettyPhone(c.phone_number)+'</div><div class="queue-msg">'+esc(formatPreviewText(c.last_message||''))+'</div></div>'+
       '<span class="pill pill-warn">Assumir →</span>';
     el.addEventListener('click', function(){
       showScreen('conversations');
@@ -1828,12 +1863,13 @@ function renderConvList(){
   if(!items.length){ list.innerHTML='<div class="empty-note">Nenhum atendimento neste filtro.</div>'; return; }
   items.forEach(function(c){
     var div=document.createElement('div');
-    div.className='conv-row'+(currentConversation===c.phone_number?' active':'')+(c.humanTakeover?' is-human':'');
+    var unread=isConvUnread(c);
+    div.className='conv-row'+(currentConversation===c.phone_number?' active':'')+(c.humanTakeover?' is-human':'')+(unread?' is-unread':'');
     var tm=c.last_message_at?new Date(c.last_message_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
     div.innerHTML='<div class="conv-av has-wa-av">'+waAvatarInner(c.phone_number)+'</div>'+
       '<div class="conv-body">'+
-      '<div class="conv-top"><span class="conv-phone-txt">'+prettyPhone(c.phone_number)+'</span><span class="conv-time-txt">'+tm+'</span></div>'+
-      '<div class="conv-prev">'+esc(c.last_message||'')+'</div>'+
+      '<div class="conv-top"><span class="conv-phone-txt">'+prettyPhone(c.phone_number)+'</span><span class="conv-time-txt">'+(unread?'<span class="conv-unread-dot" title="Nova mensagem"></span>':'')+tm+'</span></div>'+
+      '<div class="conv-prev">'+esc(formatPreviewText(c.last_message||''))+'</div>'+
       '<div class="conv-tags"><span class="pill '+(c.humanTakeover?'pill-warn':'pill-ok')+'">'+(c.humanTakeover?'👤 Atendimento humano':'IA atendendo')+'</span></div>'+
       '</div>';
     div.addEventListener('click', function(){
@@ -1855,8 +1891,7 @@ function loadConversations(restoreSaved){
     $('tab-cnt-all').textContent=String(convState.items.length);
     $('tab-cnt-hum').textContent=String(pending);
     $('tab-cnt-ia').textContent=String(iaCount);
-    var badge=$('nav-handoff-badge');
-    badge.textContent=String(pending); badge.classList.toggle('show', pending>0);
+    updateUnreadBadge(convState.items);
     renderHomeQueue();
     renderConvList();
     if(restoreSaved && !currentConversation){
@@ -1931,7 +1966,18 @@ function renderFolio(state, humanTakeover){
   var pill=$('res-funnel-pill');
   if(pill){
     pill.setAttribute('data-stage', funnel.id);
-    pill.textContent=stageLabel+(funnel.manual?' · Manual':' · Auto');
+    pill.textContent=stageLabel;
+  }
+  var sThumb=$('res-suite-thumb');
+  if(sThumb){
+    if(room && room!=='—'){
+      var slug=String(room).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/suite\s*/,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+      sThumb.src='/catalog-image/'+encodeURIComponent(slug)+'.jpg';
+      sThumb.style.display='block';
+      sThumb.onerror=function(){ sThumb.style.display='none'; };
+    } else {
+      sThumb.style.display='none';
+    }
   }
   var bar=$('res-funnel-bar');
   if(bar){
@@ -2043,6 +2089,9 @@ function appendChatContent(parent, rawText){
 
 function showConversation(phone, humanTakeover){
   currentConversation=phone; currentHumanTakeover=!!humanTakeover;
+  var matchItem=convState.items.find(function(x){ return x.phone_number===phone; });
+  markConvSeen(phone, (matchItem&&matchItem.last_message_at)||new Date().toISOString());
+  updateUnreadBadge(convState.items);
   try { localStorage.setItem('admin_last_conv', phone); } catch(e){}
   $('conv-detail-empty').style.display='none';
   $('conv-header').style.display='flex';
@@ -3248,8 +3297,7 @@ setInterval(function(){
       }
       lastKnownPendingCount=pending;
       convState.items=d.conversations;
-      var badge=$('nav-handoff-badge');
-      badge.textContent=String(pending); badge.classList.toggle('show', pending>0);
+      updateUnreadBadge(convState.items);
       $('tab-cnt-all').textContent=String(d.conversations.length);
       $('tab-cnt-hum').textContent=String(pending);
       $('tab-cnt-ia').textContent=String(d.conversations.length-pending);
