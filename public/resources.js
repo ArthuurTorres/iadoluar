@@ -443,7 +443,17 @@
         var b = this;
         b.disabled = true;
         b.textContent = 'Enviando...';
-        bridge().sendReplyText(txt).finally(function () {
+        var quoteMeta = {
+          source: 'humano',
+          checkIn: rec.checkIn,
+          checkOut: rec.checkOut,
+          adults: rec.adults,
+          childrenAges: rec.childrenAges || [],
+          roomName: activeSuite.name,
+          total: activeSuite.quote && activeSuite.quote.ok ? activeSuite.quote.total : null,
+          nights: rec.nights,
+        };
+        bridge().sendReplyText(txt, quoteMeta).finally(function () {
           b.disabled = false;
           b.innerHTML = '<svg class="ico ico-sm"><use href="#i-send"/></svg> Enviar no WhatsApp';
         });
@@ -729,6 +739,36 @@
       bridge().showScreen('calendar');
     });
     if ($('fq-btn-run')) $('fq-btn-run').addEventListener('click', runInlineFolioQuote);
+
+    // Custom Funnel Stage Picker popover events
+    var fsTrig = $('fs-trigger');
+    var fsMenu = $('fs-menu');
+    var fsSel = $('folio-stage-select');
+    if (fsTrig && fsMenu) {
+      fsTrig.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var open = fsMenu.style.display === 'block';
+        fsMenu.style.display = open ? 'none' : 'block';
+        fsTrig.setAttribute('aria-expanded', open ? 'false' : 'true');
+      });
+      fsMenu.querySelectorAll('.fs-opt').forEach(function (opt) {
+        opt.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          fsMenu.style.display = 'none';
+          fsTrig.setAttribute('aria-expanded', 'false');
+          if (fsSel) {
+            fsSel.value = opt.dataset.val;
+            fsSel.dispatchEvent(new Event('change'));
+          }
+        });
+      });
+      document.addEventListener('click', function () {
+        if (fsMenu.style.display === 'block') {
+          fsMenu.style.display = 'none';
+          fsTrig.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
 
     // Chat picker triggers
     if ($('btn-chat-resources')) $('btn-chat-resources').addEventListener('click', function () { switchFolioTab('recursos'); });

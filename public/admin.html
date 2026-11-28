@@ -514,6 +514,7 @@
                     <div class="folio-price-inline" id="res-quote-box" style="display:none">
                       <span class="folio-price-val" id="res-quote-val">—</span>
                       <span class="folio-price-sub" id="res-quote-sub"></span>
+                      <span class="folio-origin-pill" id="res-quote-origin" style="display:none"></span>
                     </div>
                   </div>
                 </div>
@@ -529,17 +530,41 @@
               <span id="res-status" style="display:none">—</span>
 
               <div class="folio-actions folio-actions-light">
-                <select id="folio-stage-select" class="select" style="height:34px;font-size:12px" aria-label="Mover etapa no Funil">
-                  <option value="" id="folio-stage-auto-opt">Etapa: Automático (IA)</option>
-                  <option value="novo">Novo Lead · IA ativa</option>
-                  <option value="qualificacao">Em Qualificação · IA ativa</option>
-                  <option value="cotacao">Cotação Enviada · IA ativa</option>
-                  <option value="fechamento">Fechamento (Equipe) · Pausa IA</option>
-                  <option value="revisao_ia">Revisão IA (Alerta) · Pausa IA</option>
-                  <option value="sem_contato">Sem Contato (Follow-up) · IA ativa</option>
-                  <option value="confirmada">Reserva Confirmada · Pausa IA</option>
-                  <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
-                </select>
+                <!-- Custom Linear-style Funnel Stage Selector -->
+                <div class="fs-wrap" id="folio-stage-picker">
+                  <select id="folio-stage-select" style="display:none" aria-hidden="true">
+                    <option value="" id="folio-stage-auto-opt">Automático</option>
+                    <option value="novo">Novo Lead</option>
+                    <option value="qualificacao">Em Qualificação</option>
+                    <option value="cotacao">Cotação Enviada</option>
+                    <option value="fechamento">Fechamento (Equipe)</option>
+                    <option value="revisao_ia">Revisão IA</option>
+                    <option value="sem_contato">Sem Contato</option>
+                    <option value="confirmada">Reserva Confirmada</option>
+                    <option value="perdida">Perdida</option>
+                  </select>
+                  <button type="button" class="fs-trigger" id="fs-trigger" aria-expanded="false">
+                    <span class="fs-dot" id="fs-cur-dot"></span>
+                    <span class="fs-cur-label" id="fs-cur-label">Etapa do funil</span>
+                    <span class="fs-cur-mode" id="fs-cur-mode">IA</span>
+                    <svg class="ico ico-sm fs-chev"><use href="#i-chevron"/></svg>
+                  </button>
+                  <div class="fs-menu" id="fs-menu" style="display:none">
+                    <div class="fs-group-lbl">Fluxo automático · IA ativa</div>
+                    <button type="button" class="fs-opt" data-val="novo"><span class="fs-dot st-novo"></span><span class="fs-opt-name">Novo Lead</span><span class="fs-tag ia">IA ativa</span></button>
+                    <button type="button" class="fs-opt" data-val="qualificacao"><span class="fs-dot st-qualificacao"></span><span class="fs-opt-name">Em Qualificação</span><span class="fs-tag ia">IA ativa</span></button>
+                    <button type="button" class="fs-opt" data-val="cotacao"><span class="fs-dot st-cotacao"></span><span class="fs-opt-name">Cotação Enviada</span><span class="fs-tag ia">IA ativa</span></button>
+                    <button type="button" class="fs-opt" data-val="sem_contato"><span class="fs-dot st-sem_contato"></span><span class="fs-opt-name">Sem Contato</span><span class="fs-tag ia">Follow-up</span></button>
+                    <div class="fs-sep"></div>
+                    <div class="fs-group-lbl">Atendimento humano · Pausa IA</div>
+                    <button type="button" class="fs-opt" data-val="fechamento"><span class="fs-dot st-fechamento"></span><span class="fs-opt-name">Fechamento (Equipe)</span><span class="fs-tag hum">Pausa IA</span></button>
+                    <button type="button" class="fs-opt" data-val="confirmada"><span class="fs-dot st-confirmada"></span><span class="fs-opt-name">Reserva Confirmada</span><span class="fs-tag ok">Fechada</span></button>
+                    <button type="button" class="fs-opt" data-val="revisao_ia"><span class="fs-dot st-revisao_ia"></span><span class="fs-opt-name">Revisão IA (Alerta)</span><span class="fs-tag warn">Alerta</span></button>
+                    <button type="button" class="fs-opt" data-val="perdida"><span class="fs-dot st-perdida"></span><span class="fs-opt-name">Perdida / Sem Vaga</span><span class="fs-tag mut">Encerrada</span></button>
+                    <div class="fs-sep"></div>
+                    <button type="button" class="fs-opt fs-opt-auto" data-val=""><span class="fs-opt-name">↺ Voltar para Automático (IA decide)</span></button>
+                  </div>
+                </div>
                 <div class="folio-act-row">
                   <button class="btn btn-sale btn-sm" id="btn-close-sale" style="flex:1"><svg class="ico ico-sm"><use href="#i-check"/></svg> Confirmar</button>
                   <button class="btn btn-ghost btn-sm" id="btn-copy-resume" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar</button>
@@ -1955,7 +1980,17 @@ function renderFolio(state, humanTakeover){
       if(quote.nights) sub.push(quote.nights+(quote.nights===1?' noite':' noites'));
       if(state.quotePresented) sub.push('enviada');
       $('res-quote-sub').textContent=sub.join(' · ');
+      var org=$('res-quote-origin');
+      if(org){
+        var src=(state.lastQuote && state.lastQuote.source==='humano') ? 'humano' : 'ia';
+        org.style.display='inline-flex';
+        org.className='folio-origin-pill '+(src==='humano'?'is-human':'is-ia');
+        org.textContent=src==='humano'?'👤 Equipe':'🤖 IA';
+        org.title=src==='humano'?'Cotação enviada pela equipe humana':'Cotação gerada automaticamente pela IA';
+      }
       if(room==='—'&&(quote.room||qParams.room)) room='Suíte '+(quote.room||qParams.room);
+    } else if($('res-quote-origin')){
+      $('res-quote-origin').style.display='none';
     }
   }
 
@@ -1967,6 +2002,21 @@ function renderFolio(state, humanTakeover){
   if(pill){
     pill.setAttribute('data-stage', funnel.id);
     pill.textContent=stageLabel;
+  }
+  // Sync custom Linear-style stage picker
+  var fsLbl=$('fs-cur-label'), fsDot=$('fs-cur-dot'), fsMode=$('fs-cur-mode'), fsMenu=$('fs-menu');
+  if(fsLbl) fsLbl.textContent=stageLabel;
+  if(fsDot) fsDot.className='fs-dot st-'+funnel.id;
+  if(fsMode){
+    var pauses=['fechamento','revisao_ia','confirmada','perdida'].indexOf(funnel.id)!==-1;
+    fsMode.textContent=pauses?'Pausa IA':'IA ativa';
+    fsMode.className='fs-cur-mode '+(pauses?'hum':'ia');
+  }
+  if(fsMenu){
+    var selVal=(state&&state.kanbanStage)||'';
+    fsMenu.querySelectorAll('.fs-opt').forEach(function(b){
+      b.classList.toggle('active', b.dataset.val===funnel.id && selVal!=='');
+    });
   }
   var sThumb=$('res-suite-thumb');
   if(sThumb){
@@ -3255,11 +3305,13 @@ window.__adminBridge = {
     inp.value = inp.value ? (inp.value + ' ' + txt) : txt;
     inp.focus();
   },
-  sendReplyText: function(txt){
+  sendReplyText: function(txt, quoteMeta){
     if(!currentConversation || !txt) return Promise.resolve(false);
+    var body={ text: txt };
+    if(quoteMeta) body.quoteMeta=quoteMeta;
     return api('/admin/reply/'+encodeURIComponent(currentConversation), {
       method: 'POST',
-      body: { text: txt }
+      body: body
     }).then(function(d){
       if(d && (d.ok || d.success)){
         showToast('Cotação enviada no WhatsApp!', 'ok');

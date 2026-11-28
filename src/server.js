@@ -23,6 +23,7 @@ const {
   listConversations,
   getConversationMessages,
   getState,
+  updateState,
   appendMessage,
   markQuotePresented,
   KANBAN_STAGES,
@@ -803,7 +804,7 @@ app.post('/admin/reply/:phone', async (req, res) => {
   if (!/^\d{10,15}$/.test(phone)) {
     return res.status(400).json({ error: 'phoneNumber inválido.' });
   }
-  const { text } = req.body || {};
+  const { text, quoteMeta } = req.body || {};
   const msg = String(text || '').trim();
   if (!msg) {
     return res.status(400).json({ error: 'text é obrigatório.' });
@@ -820,6 +821,35 @@ app.post('/admin/reply/:phone', async (req, res) => {
     // Persiste a mensagem do humano com timestamp ISO via singleton WAL
     try {
       appendMessage(phone, 'assistant', msg);
+      if (quoteMeta && typeof quoteMeta === 'object' && quoteMeta.total != null) {
+        const ages = Array.isArray(quoteMeta.childrenAges) ? quoteMeta.childrenAges : [];
+        updateState(phone, {
+          checkIn: quoteMeta.checkIn || undefined,
+          checkOut: quoteMeta.checkOut || undefined,
+          adults: quoteMeta.adults != null ? Number(quoteMeta.adults) : undefined,
+          children: ages.length,
+          childrenAges: ages,
+          selectedRoom: quoteMeta.roomName || undefined,
+          lastQuote: {
+            source: 'humano',
+            createdAt: new Date().toISOString(),
+            params: {
+              checkIn: quoteMeta.checkIn,
+              checkOut: quoteMeta.checkOut,
+              adults: quoteMeta.adults,
+              childrenAges: ages,
+              room: quoteMeta.roomName,
+            },
+            result: {
+              ok: true,
+              total: Number(quoteMeta.total),
+              nights: Number(quoteMeta.nights || 1),
+              room: quoteMeta.roomName,
+            },
+          },
+        });
+        markQuotePresented(phone);
+      }
     } catch (dbErr) {
       logWarn('[admin-reply] Falha ao persistir mensagem humana', dbErr.message);
     }
