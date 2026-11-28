@@ -3085,16 +3085,16 @@ window.__adminBridge = {
   },
   sendReplyText: function(txt){
     if(!currentConversation || !txt) return Promise.resolve(false);
-    return api('/admin/conversations/'+encodeURIComponent(currentConversation)+'/reply', {
+    return api('/admin/reply/'+encodeURIComponent(currentConversation), {
       method: 'POST',
       body: { text: txt }
     }).then(function(d){
       if(d && (d.ok || d.success)){
-        showToast('Mensagem enviada!', 'ok');
+        showToast('Cotação enviada no WhatsApp!', 'ok');
         showConversation(currentConversation, true);
         return true;
       }
-      showToast((d && d.error) || 'Erro ao enviar', 'error');
+      showToast((d && d.error) || 'Erro ao enviar no WhatsApp', 'error');
       return false;
     });
   },

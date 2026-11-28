@@ -401,7 +401,7 @@
           '</div>' +
         '</div>' +
         '<div class="fq-wa-wrap">' +
-          '<textarea id="fq-wa-textarea" class="fq-wa-textarea" rows="8" spellcheck="false">' + escHtml(msgText) + '</textarea>' +
+          '<textarea id="fq-wa-textarea" class="fq-wa-textarea" rows="12" spellcheck="false">' + escHtml(msgText) + '</textarea>' +
         '</div>' +
         '<div class="fq-si-acts">' +
           '<button type="button" class="btn btn-ghost btn-sm" id="fq-btn-copy"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar</button>' +
