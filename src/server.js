@@ -1450,6 +1450,10 @@ app.get('/logo-casarao-white.png', (_req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'logo-casarao-white.png'));
 });
 
+app.get('/logo-casarao-black.png', (_req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'logo-casarao-black.png'));
+});
+
 app.get('/favicon.svg', (_req, res) => {
   res.type('image/svg+xml').sendFile(path.join(__dirname, '..', 'public', 'favicon.svg'));
 });
