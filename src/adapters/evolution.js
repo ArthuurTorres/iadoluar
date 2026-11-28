@@ -156,6 +156,73 @@ async function sendMedia(phoneNumber, filePath, caption) {
   }
 }
 
+async function sendMediaBase64(phoneNumber, { base64, mimetype, mediatype, fileName, caption }) {
+  try {
+    const cleanBase64 = String(base64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+    if (!cleanBase64) return { success: false, error: 'base64 vazio' };
+    const safeMime = mimetype || 'application/octet-stream';
+    const inferredType = mediatype || (safeMime.startsWith('image/') ? 'image' : (safeMime.startsWith('video/') ? 'video' : 'document'));
+    const safeName = fileName || (inferredType === 'image' ? 'imagem.jpg' : 'documento.pdf');
+
+    const response = await axios.post(
+      `${getBaseUrl()}/sendMedia/${getInstanceName()}`,
+      {
+        number: phoneNumber,
+        mediatype: inferredType,
+        mimetype: safeMime,
+        caption: caption || '',
+        media: cleanBase64,
+        fileName: safeName,
+      },
+      {
+        headers: getHeaders(),
+        timeout: Math.max(getTimeout(), 25000),
+      }
+    );
+    const msgId = response.data?.key?.id || null;
+    recordBotSent(phoneNumber, msgId, caption || `[${inferredType}] ${safeName}`);
+    console.log(`[evolution] sendMediaBase64 success`, JSON.stringify({ phoneNumber, inferredType, safeName, status: response.status }));
+    return { success: true, data: response.data };
+  } catch (error) {
+    const message = error.response
+      ? `HTTP ${error.response.status}: ${JSON.stringify(error.response.data)}`
+      : error.message;
+    console.error(`[evolution] sendMediaBase64 failed`, JSON.stringify({ phoneNumber, error: message }));
+    logError(`sendMediaBase64 failed for ${phoneNumber}: ${message}`, { phoneNumber, fileName });
+    return { success: false, error: message };
+  }
+}
+
+async function sendWhatsAppAudio(phoneNumber, base64Audio) {
+  try {
+    const cleanBase64 = String(base64Audio || '').replace(/^data:[^;]+;base64,/, '').trim();
+    if (!cleanBase64) return { success: false, error: 'audio base64 vazio' };
+
+    const response = await axios.post(
+      `${getBaseUrl()}/sendWhatsAppAudio/${getInstanceName()}`,
+      {
+        number: phoneNumber,
+        audio: cleanBase64,
+      },
+      {
+        headers: getHeaders(),
+        timeout: Math.max(getTimeout(), 25000),
+      }
+    );
+    const msgId = response.data?.key?.id || null;
+    recordBotSent(phoneNumber, msgId, '[audio]');
+    console.log(`[evolution] sendWhatsAppAudio success`, JSON.stringify({ phoneNumber, status: response.status }));
+    return { success: true, data: response.data };
+  } catch (error) {
+    const message = error.response
+      ? `HTTP ${error.response.status}: ${JSON.stringify(error.response.data)}`
+      : error.message;
+    console.error(`[evolution] sendWhatsAppAudio failed`, JSON.stringify({ phoneNumber, error: message }));
+    logError(`sendWhatsAppAudio failed for ${phoneNumber}: ${message}`, { phoneNumber });
+    return { success: false, error: message };
+  }
+}
+
 async function sendTyping(phoneNumber) {
   try {
     const baseUrl = process.env.EVOLUTION_API_URL || 'http://localhost:8080';
@@ -214,4 +281,4 @@ async function sendLocation(phoneNumber, latitude, longitude, name, address) {
   }
 }
 
-module.exports = { sendText, sendMedia, sendTyping, sendLocation, recordBotSent, isBotSentMessage };
+module.exports = { sendText, sendMedia, sendMediaBase64, sendWhatsAppAudio, sendTyping, sendLocation, recordBotSent, isBotSentMessage };

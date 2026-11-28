@@ -125,6 +125,7 @@
     <nav class="rail-nav" aria-label="Operação">
       <button class="nav-item active" data-screen="conversations"><svg class="ico"><use href="#i-chat"/></svg> Atendimentos <span id="nav-handoff-badge" class="nav-badge">0</span></button>
       <button class="nav-item" data-screen="kanban"><svg class="ico"><use href="#i-kanban"/></svg> Funil Kanban</button>
+      <button class="nav-item" id="nav-open-catalog"><svg class="ico"><use href="#i-grid"/></svg> Catálogo WhatsApp</button>
       <button class="nav-item" data-screen="panel"><svg class="ico"><use href="#i-home"/></svg> Visão Geral &amp; KPIs</button>
     </nav>
 
@@ -428,8 +429,32 @@
               <button class="mode-btn active" data-mode="ia">IA atende</button>
               <button class="mode-btn" data-mode="humano">Eu atendo</button>
             </div>
+            <div id="chat-attach-bar" class="chat-subbar">
+              <span id="chat-attach-label">Arquivo selecionado</span>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-attach">Cancelar</button>
+                <button type="button" class="btn btn-brand btn-sm" id="btn-send-attach">Enviar anexo</button>
+              </div>
+            </div>
+            <div id="chat-record-bar" class="chat-subbar rec">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="status-dot off"></span>
+                <span>Gravando áudio...</span>
+                <span id="chat-rec-timer" class="rec-timer">0:00</span>
+              </div>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-rec">Cancelar</button>
+                <button type="button" class="btn btn-brand btn-sm" id="btn-stop-send-rec">Enviar áudio</button>
+              </div>
+            </div>
             <div class="composer-input-wrap">
-              <input type="text" id="conv-reply" class="input" placeholder="Escreva uma resposta...">
+              <div class="composer-tools">
+                <input type="file" id="chat-file-input" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" style="display:none">
+                <button type="button" class="btn-tool" id="btn-attach-media" title="Anexar foto ou documento (PDF, imagem...)">📎</button>
+                <button type="button" class="btn-tool" id="btn-record-audio" title="Gravar e enviar áudio de voz">🎤</button>
+                <button type="button" class="btn-tool" id="btn-open-catalog" title="Abrir Catálogo de Suítes do WhatsApp">🏡</button>
+              </div>
+              <input type="text" id="conv-reply" class="input" placeholder="Escreva uma resposta ou legenda...">
               <button class="btn btn-brand btn-icon" id="btn-send-reply" title="Enviar"><svg class="ico ico-sm"><use href="#i-send"/></svg></button>
             </div>
           </div>
@@ -787,6 +812,21 @@
   </div>
 </div>
 
+<!-- MODAL CATÁLOGO DE SUÍTES DO WHATSAPP -->
+<div id="catalog-modal" class="overlay" role="dialog" aria-modal="true" aria-label="Catálogo de Suítes">
+  <div class="modal catalog-modal" style="padding:0;overflow:hidden">
+    <div style="padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--surface)">
+      <div>
+        <h2 style="font-size:1.25rem">🏡 Catálogo de Suítes · Casarão do Luar</h2>
+        <p class="stage-sub" style="margin-top:2px" id="catalog-modal-sub">Envie fotos + link oficial do catálogo do WhatsApp direto para o hóspede ou atualize as imagens.</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-close-catalog">✕ Fechar</button>
+    </div>
+    <input type="file" id="catalog-photo-input" accept="image/*" style="display:none">
+    <div id="catalog-grid" class="catalog-grid">Carregando catálogo...</div>
+  </div>
+</div>
+
 <!-- COMMAND PALETTE (Ctrl K) -->
 <div id="cmd-overlay" class="overlay cmd-overlay" role="dialog" aria-modal="true" aria-label="Comandos rápidos">
   <div class="cmd-box">
@@ -868,7 +908,7 @@ function showScreen(name){
   if(name==='functions') loadFunctions();
   if(name==='llm-config') loadLlmConfig();
 }
-document.querySelectorAll('.nav-item').forEach(function(n){ n.addEventListener('click', function(){ showScreen(this.dataset.screen); }); });
+document.querySelectorAll('.nav-item[data-screen]').forEach(function(n){ n.addEventListener('click', function(){ showScreen(this.dataset.screen); }); });
 $('btn-open-inbox').addEventListener('click', function(){ showScreen('conversations'); });
 if($('btn-open-kanban')) $('btn-open-kanban').addEventListener('click', function(){ showScreen('kanban'); });
 $('btn-queue-all').addEventListener('click', function(){ convState.filter='humano'; showScreen('conversations'); syncInboxTabs(); });
@@ -2050,6 +2090,196 @@ if($('btn-save-notes')) $('btn-save-notes').addEventListener('click', function()
     else{ showToast('Falha ao salvar anotação','error'); }
   }).finally(function(){ btn.disabled=false; });
 });
+
+// ANEXOS, ÁUDIO DE VOZ E CATÁLOGO WHATSAPP NO CHAT
+var pendingAttachment = null;
+var mediaRecorder = null;
+var recChunks = [];
+var recInterval = null;
+var recStartMs = 0;
+var recCancelFlag = false;
+var catalogPhotoTargetId = null;
+
+if($('btn-attach-media') && $('chat-file-input')){
+  $('btn-attach-media').addEventListener('click', function(){
+    if(!currentConversation){ showToast('Selecione uma conversa primeiro','error'); return; }
+    $('chat-file-input').click();
+  });
+  $('chat-file-input').addEventListener('change', function(){
+    var f=this.files && this.files[0];
+    if(!f) return;
+    if(f.size > 10 * 1024 * 1024){ showToast('Arquivo maior que 10 MB','error'); this.value=''; return; }
+    var reader=new FileReader();
+    reader.onload=function(){
+      pendingAttachment={ base64: reader.result, mimetype: f.type || 'application/octet-stream', fileName: f.name, size: f.size };
+      var kb=Math.max(1, Math.round(f.size/1024));
+      $('chat-attach-label').textContent='📎 '+f.name+' ('+kb+' KB)';
+      $('chat-attach-bar').classList.add('active');
+    };
+    reader.readAsDataURL(f);
+  });
+}
+if($('btn-cancel-attach')) $('btn-cancel-attach').addEventListener('click', function(){
+  pendingAttachment=null;
+  if($('chat-file-input')) $('chat-file-input').value='';
+  $('chat-attach-bar').classList.remove('active');
+});
+if($('btn-send-attach')) $('btn-send-attach').addEventListener('click', function(){
+  if(!currentConversation || !pendingAttachment) return;
+  var btn=this; btn.disabled=true;
+  var caption=($('conv-reply')?$('conv-reply').value.trim():'');
+  api('/admin/conversations/'+encodeURIComponent(currentConversation)+'/media', {
+    method:'POST',
+    body:{ base64: pendingAttachment.base64, mimetype: pendingAttachment.mimetype, fileName: pendingAttachment.fileName, caption: caption }
+  }).then(function(r){
+    if(r&&r.ok){
+      showToast('Anexo enviado no WhatsApp!','ok');
+      pendingAttachment=null;
+      if($('chat-file-input')) $('chat-file-input').value='';
+      if($('conv-reply')) $('conv-reply').value='';
+      $('chat-attach-bar').classList.remove('active');
+      showConversation(currentConversation, true);
+      loadConversations();
+    }else{ showToast((r&&r.error)||'Falha ao enviar anexo','error'); }
+  }).catch(function(e){ showToast('Erro: '+e.message,'error'); })
+  .finally(function(){ btn.disabled=false; });
+});
+
+function stopRecTimer(){
+  if(recInterval){ clearInterval(recInterval); recInterval=null; }
+  if($('chat-record-bar')) $('chat-record-bar').classList.remove('active');
+  if($('btn-record-audio')) $('btn-record-audio').classList.remove('recording');
+}
+function startAudioRecording(){
+  if(!currentConversation){ showToast('Selecione uma conversa primeiro','error'); return; }
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    showToast('Microfone não suportado ou requer HTTPS','error'); return;
+  }
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream){
+    recChunks=[]; recCancelFlag=false;
+    var mime=MediaRecorder.isTypeSupported('audio/ogg; codecs=opus') ? 'audio/ogg; codecs=opus' : (MediaRecorder.isTypeSupported('audio/webm; codecs=opus') ? 'audio/webm; codecs=opus' : '');
+    mediaRecorder=mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    mediaRecorder.ondataavailable=function(ev){ if(ev.data && ev.data.size>0) recChunks.push(ev.data); };
+    mediaRecorder.onstop=function(){
+      stream.getTracks().forEach(function(t){ t.stop(); });
+      stopRecTimer();
+      if(recCancelFlag || !recChunks.length) return;
+      var durationSec=Math.max(1, Math.round((Date.now()-recStartMs)/1000));
+      var blob=new Blob(recChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+      var reader=new FileReader();
+      reader.onload=function(){
+        showToast('Enviando áudio...','ok');
+        api('/admin/conversations/'+encodeURIComponent(currentConversation)+'/audio', {
+          method:'POST',
+          body:{ base64: reader.result, mimetype: blob.type, durationSec: durationSec }
+        }).then(function(r){
+          if(r&&r.ok){
+            showToast('Áudio enviado no WhatsApp!','ok');
+            showConversation(currentConversation, true);
+            loadConversations();
+          }else{ showToast((r&&r.error)||'Falha ao enviar áudio','error'); }
+        }).catch(function(e){ showToast('Erro ao enviar áudio: '+e.message,'error'); });
+      };
+      reader.readAsDataURL(blob);
+    };
+    mediaRecorder.start();
+    recStartMs=Date.now();
+    $('chat-rec-timer').textContent='0:00';
+    $('chat-record-bar').classList.add('active');
+    $('btn-record-audio').classList.add('recording');
+    recInterval=setInterval(function(){
+      var s=Math.floor((Date.now()-recStartMs)/1000);
+      $('chat-rec-timer').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+    }, 300);
+  }).catch(function(err){ showToast('Permissão de microfone negada: '+err.message,'error'); });
+}
+if($('btn-record-audio')) $('btn-record-audio').addEventListener('click', function(){
+  if(mediaRecorder && mediaRecorder.state==='recording'){ mediaRecorder.stop(); }
+  else { startAudioRecording(); }
+});
+if($('btn-cancel-rec')) $('btn-cancel-rec').addEventListener('click', function(){
+  recCancelFlag=true;
+  if(mediaRecorder && mediaRecorder.state==='recording') mediaRecorder.stop();
+  else stopRecTimer();
+});
+if($('btn-stop-send-rec')) $('btn-stop-send-rec').addEventListener('click', function(){
+  recCancelFlag=false;
+  if(mediaRecorder && mediaRecorder.state==='recording') mediaRecorder.stop();
+});
+
+function openCatalogModal(){
+  var modal=$('catalog-modal'); if(!modal) return;
+  modal.classList.add('open');
+  $('catalog-modal-sub').textContent=currentConversation
+    ? ('Clique em "Enviar no chat" para mandar direto para '+prettyPhone(currentConversation)+' ou suba a foto de cada suíte.')
+    : 'Visualize os links oficiais do WhatsApp e suba a foto de cada suíte. Abra uma conversa para enviar direto ao hóspede.';
+  loadCatalogModal();
+}
+function loadCatalogModal(){
+  var grid=$('catalog-grid'); if(!grid) return;
+  grid.innerHTML='<div class="empty-note">Carregando catálogo...</div>';
+  api('/admin/catalog').then(function(d){
+    var items=(d&&d.items)||[];
+    grid.innerHTML='';
+    items.forEach(function(it){
+      var card=document.createElement('div');
+      card.className='cat-card';
+      var thumbHtml=it.imageUrl
+        ? '<img src="'+it.imageUrl+'" alt="Suíte '+esc(it.name)+'">'
+        : '<span style="font-size:24px">🏡</span><span>Sem foto salva</span>';
+      var sendBtn=currentConversation
+        ? '<button type="button" class="btn btn-brand btn-sm cat-send-btn" style="flex:1">Enviar no chat →</button>'
+        : '';
+      card.innerHTML='<div class="cat-thumb">'+thumbHtml+'<span class="cat-cap">até '+it.capacity+' pess.</span></div>'+
+        '<div class="cat-body">'+
+        '<div class="cat-title">Suíte '+esc(it.name)+'</div>'+
+        '<div class="cat-desc">'+esc(it.description||'')+'</div>'+
+        '<a href="'+esc(it.link)+'" target="_blank" rel="noopener" style="font-size:11.5px;color:var(--brand);font-weight:600;text-decoration:none">🔗 Abrir no WhatsApp Catalog ↗</a>'+
+        '<div class="cat-actions">'+
+        '<button type="button" class="btn btn-ghost btn-sm cat-photo-btn">📷 Foto</button>'+
+        sendBtn+
+        '</div></div>';
+      card.querySelector('.cat-photo-btn').addEventListener('click', function(){
+        catalogPhotoTargetId=it.id;
+        $('catalog-photo-input').click();
+      });
+      var sBtn=card.querySelector('.cat-send-btn');
+      if(sBtn) sBtn.addEventListener('click', function(){
+        sBtn.disabled=true;
+        api('/admin/conversations/'+encodeURIComponent(currentConversation)+'/catalog', {method:'POST', body:{roomId:it.id}}).then(function(r){
+          if(r&&r.ok){
+            showToast('Suíte '+it.name+' enviada no WhatsApp!','ok');
+            $('catalog-modal').classList.remove('open');
+            showConversation(currentConversation, currentHumanTakeover);
+          }else{ showToast((r&&r.error)||'Falha ao enviar suíte','error'); }
+        }).catch(function(e){ showToast('Erro: '+e.message,'error'); })
+        .finally(function(){ sBtn.disabled=false; });
+      });
+      grid.appendChild(card);
+    });
+  }).catch(function(){ grid.innerHTML='<div class="empty-note">Falha ao carregar catálogo.</div>'; });
+}
+if($('catalog-photo-input')) $('catalog-photo-input').addEventListener('change', function(){
+  var f=this.files && this.files[0];
+  if(!f || !catalogPhotoTargetId) return;
+  if(f.size > 8 * 1024 * 1024){ showToast('Imagem maior que 8 MB','error'); this.value=''; return; }
+  var reader=new FileReader();
+  reader.onload=function(){
+    api('/admin/catalog/'+encodeURIComponent(catalogPhotoTargetId), {
+      method:'PUT',
+      body:{ imageBase64: reader.result, imageMime: f.type || 'image/jpeg' }
+    }).then(function(r){
+      if(r&&r.ok){ showToast('Foto salva no catálogo!','ok'); loadCatalogModal(); }
+      else showToast('Falha ao salvar foto','error');
+    }).catch(function(e){ showToast('Erro: '+e.message,'error'); });
+  };
+  reader.readAsDataURL(f);
+  this.value='';
+});
+if($('btn-open-catalog')) $('btn-open-catalog').addEventListener('click', openCatalogModal);
+if($('nav-open-catalog')) $('nav-open-catalog').addEventListener('click', openCatalogModal);
+if($('btn-close-catalog')) $('btn-close-catalog').addEventListener('click', function(){ $('catalog-modal').classList.remove('open'); });
+if($('catalog-modal')) $('catalog-modal').addEventListener('click', function(e){ if(e.target===this) this.classList.remove('open'); });
 
 // MODAL DE DETALHES DO LEAD NO KANBAN
 var modalLeadPhone = null;

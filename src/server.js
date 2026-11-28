@@ -6,7 +6,8 @@ const crypto = require('crypto');
 const { exec, execSync } = require('child_process');
 const express = require('express');
 const { processMessage } = require('./orchestrator');
-const { sendText, sendTyping, sendLocation, isBotSentMessage } = require('./adapters/evolution');
+const { sendText, sendMediaBase64, sendWhatsAppAudio, sendTyping, sendLocation, isBotSentMessage } = require('./adapters/evolution');
+const { getCatalog, updateCatalogItem, getCatalogImagePath } = require('./utils/catalog');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const iaSwitch = require('./utils/switch');
 const { getSettings, updateSettings } = require('./utils/settings');
@@ -204,7 +205,7 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '15mb' }));
 
 const PORT = parseInt(process.env.PORT || '4000', 10);
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
@@ -1288,6 +1289,113 @@ app.post('/admin/followup/run', requireAdmin, async (req, res) => {
     logError('[admin] Falha ao executar follow-up', err.message);
     res.status(500).json({ error: 'Falha ao executar follow-up' });
   }
+});
+
+// GET /admin/catalog — catálogo oficial de suítes do WhatsApp (com fotos opcionais)
+app.get('/admin/catalog', requireAdmin, (_req, res) => {
+  try {
+    const items = getCatalog().map(it => ({
+      ...it,
+      imageUrl: it.imageFile ? `/catalog-image/${it.imageFile}` : null,
+    }));
+    res.json({ ok: true, items });
+  } catch (err) {
+    logError('[admin] Falha ao carregar catálogo', err.message);
+    res.status(500).json({ error: 'Falha ao carregar catálogo' });
+  }
+});
+
+// PUT /admin/catalog/:id — atualiza descrição, link, capacidade ou faz upload da foto da suíte
+app.put('/admin/catalog/:id', requireAdmin, (req, res) => {
+  try {
+    const updated = updateCatalogItem(req.params.id, req.body || {});
+    if (!updated) return res.status(404).json({ error: 'Suíte não encontrada no catálogo' });
+    res.json({
+      ok: true,
+      item: { ...updated, imageUrl: updated.imageFile ? `/catalog-image/${updated.imageFile}?t=${Date.now()}` : null },
+    });
+  } catch (err) {
+    logError('[admin] Falha ao atualizar catálogo', err.message);
+    res.status(500).json({ error: 'Falha ao atualizar catálogo' });
+  }
+});
+
+// POST /admin/conversations/:phone/media — envia imagem ou documento anexado pelo painel
+app.post('/admin/conversations/:phone/media', requireAdmin, async (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) return res.status(400).json({ error: 'phone inválido' });
+  const { base64, mimetype, fileName, caption } = req.body || {};
+  if (!base64) return res.status(400).json({ error: 'Arquivo base64 é obrigatório' });
+  try {
+    const result = await sendMediaBase64(phone, { base64, mimetype, fileName, caption });
+    if (!result.success) return res.status(502).json({ error: result.error || 'Falha ao enviar mídia via WhatsApp' });
+    const isImg = String(mimetype || '').startsWith('image/');
+    const label = isImg ? `[Imagem enviada: ${fileName || 'imagem'}]` : `[Documento enviado: ${fileName || 'arquivo'}]`;
+    const histContent = caption ? `${label} ${caption}` : label;
+    appendMessage(phone, 'assistant', histContent);
+    triggerHandoff(phone, 'admin_media_reply');
+    logInfo('[admin] Mídia enviada pelo painel', { phone, fileName, mimetype });
+    res.json({ ok: true });
+  } catch (err) {
+    logError('[admin] Erro ao enviar mídia', err.message);
+    res.status(500).json({ error: 'Erro ao enviar mídia' });
+  }
+});
+
+// POST /admin/conversations/:phone/audio — envia áudio gravado (PTT) pelo painel
+app.post('/admin/conversations/:phone/audio', requireAdmin, async (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) return res.status(400).json({ error: 'phone inválido' });
+  const { base64, durationSec } = req.body || {};
+  if (!base64) return res.status(400).json({ error: 'Áudio base64 é obrigatório' });
+  try {
+    const result = await sendWhatsAppAudio(phone, base64);
+    if (!result.success) return res.status(502).json({ error: result.error || 'Falha ao enviar áudio via WhatsApp' });
+    const dur = durationSec ? ` (${Math.round(Number(durationSec))}s)` : '';
+    appendMessage(phone, 'assistant', `[🎤 Áudio enviado pela equipe${dur}]`);
+    triggerHandoff(phone, 'admin_audio_reply');
+    logInfo('[admin] Áudio enviado pelo painel', { phone, durationSec });
+    res.json({ ok: true });
+  } catch (err) {
+    logError('[admin] Erro ao enviar áudio', err.message);
+    res.status(500).json({ error: 'Erro ao enviar áudio' });
+  }
+});
+
+// POST /admin/conversations/:phone/catalog — envia uma suíte do catálogo (foto + link ou texto + link)
+app.post('/admin/conversations/:phone/catalog', requireAdmin, async (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) return res.status(400).json({ error: 'phone inválido' });
+  const { roomId } = req.body || {};
+  const item = getCatalog().find(i => i.id === roomId || i.name.toLowerCase() === String(roomId || '').toLowerCase());
+  if (!item) return res.status(404).json({ error: 'Suíte não encontrada no catálogo' });
+  const caption = `🏡 *Suíte ${item.name}* (até ${item.capacity} pessoas)\n${item.description}\n\n🔗 Ver fotos e detalhes no catálogo: ${item.link}`;
+  try {
+    const imgPath = item.imageFile ? getCatalogImagePath(item.imageFile) : null;
+    let result;
+    if (imgPath) {
+      const b64 = fs.readFileSync(imgPath).toString('base64');
+      const ext = path.extname(imgPath).toLowerCase();
+      const mime = ext === '.png' ? 'image/png' : (ext === '.webp' ? 'image/webp' : 'image/jpeg');
+      result = await sendMediaBase64(phone, { base64: b64, mimetype: mime, mediatype: 'image', fileName: item.imageFile, caption });
+    } else {
+      result = await sendText(phone, caption);
+    }
+    if (!result.success) return res.status(502).json({ error: result.error || 'Falha ao enviar suíte do catálogo' });
+    appendMessage(phone, 'assistant', caption);
+    logInfo('[admin] Suíte do catálogo enviada pelo painel', { phone, room: item.name, withPhoto: !!imgPath });
+    res.json({ ok: true, withPhoto: !!imgPath });
+  } catch (err) {
+    logError('[admin] Erro ao enviar catálogo', err.message);
+    res.status(500).json({ error: 'Erro ao enviar catálogo' });
+  }
+});
+
+// Serve fotos salvas do catálogo de suítes
+app.get('/catalog-image/:file', (req, res) => {
+  const imgPath = getCatalogImagePath(req.params.file);
+  if (!imgPath) return res.status(404).end();
+  res.sendFile(imgPath);
 });
 
 // Admin panel (public page; endpoints still require token)
