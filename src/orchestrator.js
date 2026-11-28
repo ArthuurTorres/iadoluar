@@ -425,7 +425,7 @@ function extractDates(text) {
   // O mês/ano vem de outro ponto da conversa ("seria para dezembro"). Sem isso a IA volta a
   // perguntar as datas que o cliente já disse — o erro relatado no atendimento.
   const monthMentionRegex = /\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/g;
-  const daysRangeRegex = /(?<![\d/])(\d{1,2})(?![\d/])\s*(?:ate|a)\s*(?:o\s+)?(?:dia\s+)?(\d{1,2})(?![\d/])/g;
+  const daysRangeRegex = /(?<![\d/])(\d{1,2})(?![\d/])\s*(?:ate|ao|a)\s*(?:o\s+)?(?:dia\s+)?(\d{1,2})(?![\d/])/g;
   let daysRange;
   while ((daysRange = daysRangeRegex.exec(normalized)) !== null) {
     const dayIn = daysRange[1].padStart(2, '0');
@@ -866,18 +866,51 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   const conversationState = getState(phoneNumber);
   let hasDates = extractDates(cleanText);
   const isConfirmation = CONFIRMATION_PATTERN.test(cleanText.trim());
-  // Resolve datas curtas com o mês já citado nesta conversa antes de pedir qualquer esclarecimento.
-  const shortRangeInput = cleanText.trim().match(/^(?:dia\s+)?(\d{1,2})\s+(?:a|ate|até|-|–)\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})$/i);
-  if (shortRangeInput && !extractDates(cleanText)) {
-    const conversationText = historyForRegion.map(m => m.content).join(' ');
-    const monthMatch = normalizeForMatch(conversationText).match(/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/);
-    if (monthMatch) {
-      hasDates = buildRangeFromDaysAndMonth(shortRangeInput[1], shortRangeInput[2], MONTH_MAP[monthMatch[1]]);
-      logInfo('[orchestrator] Short date range resolved using month from conversation', { phoneNumber, checkIn: hasDates.checkIn, checkOut: hasDates.checkOut });
-    } else {
-      const reply = 'Perfeito! Para quais datas completas você está pensando?';
-      appendMessage(phoneNumber, 'assistant', reply);
-      return { type: 'reply', content: reply };
+  // Resolve datas curtas ("12 a 14", "pode ser então do dia 12 ao 14") usando o mês já citado
+  // na conversa ou no checkIn anterior do estado, antes de cair nas datas antigas.
+  const shortRangeInput = !hasDates && cleanText.trim().match(/(?:^|\b(?:do|de|dia|entre|para|pra|em|ent[aã]o)\s+)(?:do\s+)?(?:dia\s+)?(\d{1,2})\s+(?:ao|a|ate|até|-|–)\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})(?!\s*(?:anos?|adultos?|pessoas?|crian[cç]as?|reais|h|horas?))\b/i);
+  if (shortRangeInput) {
+    const dIn = parseInt(shortRangeInput[1], 10);
+    const dOut = parseInt(shortRangeInput[2], 10);
+    if (dIn >= 1 && dIn <= 31 && dOut >= 1 && dOut <= 31) {
+      const conversationText = historyForRegion.map(m => m.content).join(' ');
+      const monthMatch = normalizeForMatch(conversationText).match(/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/);
+      const stateMonth = (conversationState && conversationState.checkIn && /^\d{4}-(\d{2})-\d{2}$/.test(conversationState.checkIn))
+        ? conversationState.checkIn.slice(5, 7)
+        : null;
+      const resolvedMonth = monthMatch ? MONTH_MAP[monthMatch[1]] : stateMonth;
+      if (resolvedMonth) {
+        const candidateRange = buildRangeFromDaysAndMonth(shortRangeInput[1], shortRangeInput[2], resolvedMonth);
+        const validatedShort = validateDates(candidateRange.checkIn, candidateRange.checkOut);
+        hasDates = validatedShort.valid
+          ? { checkIn: validatedShort.checkIn, checkOut: validatedShort.checkOut }
+          : candidateRange;
+        try { updateState(phoneNumber, { checkIn: hasDates.checkIn, checkOut: hasDates.checkOut }); } catch (_) {}
+        logInfo('[orchestrator] Short date range resolved using conversation/state month', { phoneNumber, checkIn: hasDates.checkIn, checkOut: hasDates.checkOut });
+      } else {
+        const reply = 'Perfeito! Para quais datas completas você está pensando?';
+        appendMessage(phoneNumber, 'assistant', reply);
+        return { type: 'reply', content: reply };
+      }
+    }
+  }
+
+  // Aceite de data alternativa sugerida após lotação máxima:
+  // se a última mensagem da IA ofereceu datas alternativas ("🗓️ DD/MM/AAAA a DD/MM/AAAA")
+  // e o cliente respondeu "sim" / "pode ser" / "funciona", adota a alternativa e consulta!
+  const lastAssistantMsgForAlt = [...historyForRegion].reverse().find(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]');
+  const altDateAccepted = !hasDates && lastAssistantMsgForAlt &&
+    /datas pr[oó]ximas|alguma dessas op[cç][oõ]es funciona/i.test(lastAssistantMsgForAlt.content) &&
+    (isConfirmation || /^(?:pode\s+ser|funciona|serve|sim|quero|essa|fechado|bora|vamos)\b/i.test(cleanText.trim()));
+  if (altDateAccepted) {
+    const altMatch = lastAssistantMsgForAlt.content.match(/(\d{2})\/(\d{2})\/(\d{4})\s+a\s+(\d{2})\/(\d{2})\/(\d{4})/);
+    if (altMatch) {
+      hasDates = {
+        checkIn: `${altMatch[3]}-${altMatch[2]}-${altMatch[1]}`,
+        checkOut: `${altMatch[6]}-${altMatch[5]}-${altMatch[4]}`,
+      };
+      try { updateState(phoneNumber, { checkIn: hasDates.checkIn, checkOut: hasDates.checkOut }); } catch (_) {}
+      logInfo('[orchestrator] Client accepted suggested alternative dates', { phoneNumber, checkIn: hasDates.checkIn, checkOut: hasDates.checkOut });
     }
   }
   // Se a mensagem atual é apenas o nome de um mês (resposta a "qual mês?" ou interesse espontâneo), trata como informação parcial
@@ -1204,7 +1237,7 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
     logInfo('[orchestrator] Availability intent detected', { phoneNumber, hasDates: !!hasDates, isConfirmation });
     if (!hasDates) {
       // Verifica se já houve consulta anterior — confirmação curta não deve pedir datas de novo
-      const alreadyChecked = historyForRegion.some(m => m.role === 'assistant' && /quartos? dispon[ií]vel|lot[aã]o m[aá]xima|ótima not[ií]cia/i.test(m.content));
+      const alreadyChecked = historyForRegion.some(m => m.role === 'assistant' && /quartos? dispon[ií]vel|lota[cç][aã]o m[aá]xima|ótima not[ií]cia/i.test(m.content));
       // Se já prometeu consultar e agora recebeu confirmação curta COM datas no histórico, executa consulta ANTES de gerar resumo
       const promisedCheck = historyForRegion.some(m => m.role === 'assistant' && /vou consultar|um momento|verificando|posso verificar/i.test(m.content));
       // Usa estado estruturado como fonte primária para hóspedes em confirmações
