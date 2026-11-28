@@ -1209,13 +1209,13 @@ async function processMessage(phoneNumber, incomingText, pushName) {
 
   logInfo('[orchestrator] processMessage called', { phoneNumber, text: cleanText.substring(0, 100), pushName });
 
+  // Registra a mensagem do usuário SEMPRE (mesmo em modo Equipe/handoff) para que apareça ao vivo no painel!
+  appendMessage(phoneNumber, 'user', cleanText);
+
   if (shouldSilence(phoneNumber)) {
-    logInfo('[orchestrator] Number is silenced', { phoneNumber });
+    logInfo('[orchestrator] Number is silenced (human mode) — user message saved to inbox', { phoneNumber });
     return { type: 'silence' };
   }
-
-  // Registra a mensagem do usuário ANTES de qualquer verificação de estado para garantir que o histórico esteja atualizado
-  appendMessage(phoneNumber, 'user', cleanText);
 
   // PEDIDO EXPLÍCITO DE ATENDIMENTO HUMANO: prioridade ABSOLUTA sobre qualquer fluxo.
   // Responde e passa o contato para o humano imediatamente, sem coletar dados antes.

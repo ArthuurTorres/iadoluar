@@ -323,13 +323,8 @@ const evolutionWebhookHandler = async (req, res) => {
     }
   }
 
-  // Kill switch: if IA is disabled, ack silently without processing
-  if (!iaSwitch.isEnabled()) {
-    return res.status(200).json({ received: true, ia_disabled: true });
-  }
-
   // Always ack quickly so Evolution API doesn't retry
-  res.status(200).json({ received: true });
+  res.status(200).json({ received: true, ia_enabled: iaSwitch.isEnabled() });
 
   try {
     const body = req.body;
@@ -527,6 +522,14 @@ const evolutionWebhookHandler = async (req, res) => {
     // Extract pushName (contact display name from Evolution API)
     const pushName = data.pushName || '';
     logInfo('[webhook] Extracted pushName', { phoneNumber, pushName });
+
+    // Se a IA global estiver desligada, salva a mensagem do cliente direto no banco
+    // para que o atendimento humano pelo painel continue recebendo tudo ao vivo!
+    if (!iaSwitch.isEnabled()) {
+      appendMessage(phoneNumber, 'user', text);
+      logInfo('[webhook] IA global desligada — mensagem salva para atendimento humano', { phoneNumber });
+      return;
+    }
 
     // Debounce: acumula as mensagens rápidas do mesmo número e processa uma única vez,
     // depois que o cliente parar de digitar (evita a IA responder no meio da digitação).
