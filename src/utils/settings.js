@@ -14,6 +14,7 @@ const LIMITS = {
   followupIdleHours: { min: 1, max: 72 },
   followupSecondDelayHours: { min: 2, max: 120 },
   followupMaxAttempts: { min: 1, max: 3 },
+  followupMoveOnlyDays: { min: 1, max: 30 },
   followupStartHour: { min: 0, max: 23 },
   followupEndHour: { min: 1, max: 24 },
 };
@@ -30,6 +31,8 @@ const DEFAULTS = {
   humanDelayMs: parseInt(process.env.HUMAN_DELAY_MS || '4500', 10),
   interMessageDelayMs: parseInt(process.env.INTER_MESSAGE_DELAY_MS || '2500', 10),
   followupEnabled: process.env.FOLLOWUP_ENABLED !== 'false',
+  followupSendMessages: process.env.FOLLOWUP_SEND_MESSAGES === 'true',
+  followupMoveOnlyDays: parseInt(process.env.FOLLOWUP_MOVE_ONLY_DAYS || '2', 10),
   followupIdleHours: parseInt(process.env.FOLLOWUP_IDLE_HOURS || '4', 10),
   followupSecondDelayHours: parseInt(process.env.FOLLOWUP_SECOND_DELAY_HOURS || '24', 10),
   followupMaxAttempts: parseInt(process.env.FOLLOWUP_MAX_ATTEMPTS || '2', 10),
@@ -66,6 +69,9 @@ function getSettings() {
   }
   if (typeof stored.followupEnabled === 'boolean') {
     result.followupEnabled = stored.followupEnabled;
+  }
+  if (typeof stored.followupSendMessages === 'boolean') {
+    result.followupSendMessages = stored.followupSendMessages;
   }
   if (typeof stored.followupMessage === 'string' && stored.followupMessage.trim()) {
     result.followupMessage = stored.followupMessage.trim().slice(0, 600);

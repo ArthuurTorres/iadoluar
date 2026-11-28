@@ -1802,8 +1802,8 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
   flex-shrink: 0;
   letter-spacing: .01em;
 }
-.k-mode.auto { background: var(--info-soft); color: var(--info); }
-.k-mode.manual { background: var(--brand-soft); color: var(--brand); }
+.k-mode.auto, .k-mode.is-ia-badge { background: rgba(21, 128, 61, 0.12); color: #15803d; }
+.k-mode.manual, .k-mode.is-human-badge { background: var(--warn-soft, #fef3c7); color: #b45309; }
 .k-auto-reset {
   border: 0;
   background: none;
@@ -2140,8 +2140,11 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
   .lm-chat { min-height: 320px; border-right: 0; border-bottom: 1px solid var(--line); }
 }
 
-/* Revisão IA & Sem Contato Kanban columns */
-.kanban-board { grid-template-columns: repeat(8, minmax(336px, 360px)); }
+/* Revisão IA, Sem Contato & Colaboradores Kanban columns */
+.kanban-board { grid-template-columns: repeat(9, minmax(336px, 360px)); }
+.k-col[data-stage="colaboradores"] .k-col-head { border-top-color: #475569; background: #f4f6f8; }
+.k-col[data-stage="colaboradores"] { background: #eef1f5; border-color: rgba(71, 85, 105, 0.24); }
+.fs-dot.st-colaboradores { background: #475569; }
 .k-col[data-stage="revisao_ia"] .k-col-head { border-top-color: #9b2c5c; background: #fff6f9; }
 .k-col[data-stage="revisao_ia"] { background: #f8eff2; border-color: rgba(155, 44, 92, 0.22); }
 .k-col[data-stage="sem_contato"] .k-col-head { border-top-color: #7c6f64; background: #f7f4f0; }

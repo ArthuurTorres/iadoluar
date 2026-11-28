@@ -1064,7 +1064,7 @@ app.get('/admin/kanban', (req, res) => {
 });
 
 // Etapas do Kanban que pausam a IA automaticamente para o hóspede
-const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'revisao_ia', 'confirmada', 'perdida']);
+const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'revisao_ia', 'confirmada', 'perdida', 'colaboradores']);
 
 // Admin: move guest card on Kanban (stage = null returns to automatic AI tracking)
 app.post('/admin/conversations/:phone/stage', (req, res) => {

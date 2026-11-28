@@ -32,6 +32,12 @@ const REQUEST_HUMAN_PATTERN = /(?:falar|conversar)\s+com\s+(?:um\s+|uma\s+)?(?:h
 const EXISTING_GUEST_OR_RESERVATION_PATTERN = /(?:j[aá]\s+(?:tenho|fiz|possuo|estou\s+com)\s+(?:uma\s+)?reserva|tenho\s+(?:uma\s+)?reserva\s+(?:confirmada|feita|marcada|paga|para|pro|pra|a[ií]|com\s+voc[eê]s|no\s+casar[aã]o)|minha\s+reserva\b|reserva\s+(?:j[aá]\s+)?(?:confirmada|feita|paga)|j[aá]\s+reservei|reservei\s+(?:pelo|pela|no|na)\s+(?:booking|airbnb|site|decolar|expedia|hospedinn|ag[eê]ncia)|(?:j[aá]\s+)?(?:sou|estou)\s+h[oó]spede|estou\s+hospedad[oa]|estamos\s+hospedad[oa]s|(?:alterar|mudar|remarcar|cancelar|trocar)\s+(?:a\s+|minha\s+)?reserva)/i;
 const EXISTING_GUEST_NEGATION_PATTERN = /\bn[aã]o\s+(?:tenho|fiz|possuo|sou|estou)\s+(?:uma\s+)?(?:reserva|h[oó]spede|hospedad[oa])\b|\bainda\s+n[aã]o\s+(?:tenho|fiz|reservei)\b/i;
 
+// Excursões, grupos fechados, eventos ou assuntos fora do contexto de reserva (fornecedores, emprego, parcerias, entregas, etc.)
+const EXCURSION_OR_EVENT_PATTERN = /\b(?:excurs[aã]o|excurs[oõ]es|fretamento|fretado|caravana|grupo\s+de\s+viagem|ag[eê]ncia\s+de\s+(?:viag|turismo)|[oô]nibus\s+de\s+turismo|van\s+de\s+turismo|fechar\s+a\s+pousada|alugar\s+a\s+pousada\s+(?:inteira|toda)|casamento|confraterniza[cç][aã]o|retiro\s+espiritual|day\s*use)\b/i;
+const OFF_TOPIC_NON_RESERVATION_PATTERN = /\b(?:fornecedor|fornecimento|curr[ií]culo|vaga\s+de\s+emprego|trabalhar\s+(?:com\s+voc[eê]s|na\s+pousada|a[ií])|entregar?\s+(?:mercadoria|pedido|encomenda)|nota\s+fiscal|boleto\s+(?:de\s+)?(?:fornecedor|cobran[cç]a)|parceria|divulga[cç][aã]o|influenciador|influencer|permuta|achados\s+e\s+perdidos|esqueci\s+(?:um|uma|meu|minha)|manuten[cç][aã]o|conserto|or[cç]amento\s+de\s+(?:servi[cç]o|obra|reforma)|vender\s+(?:produto|servi[cç]o)|representante\s+comercial)\b/i;
+
+const POUSADA_LOCAL_PHOTOS_URL = 'https://wa.me/p/25855416837480380/5522992659153';
+
 // Resposta da IA que encerra o atendimento passando a conversa para o especialista
 const HANDOFF_SENT_PATTERN = /(?:estou|vou)\s+encaminhando|encaminhando\s+(?:agora|sua reserva|seu atendimento|para)|transferindo\s+(?:voc[eê]|sua conversa)|(?:especialista|atendente|equipe)\s+(?:vai|ir[aá])\s+(?:te\s+)?(?:confirmar|entrar em contato)/i;
 
@@ -1252,8 +1258,37 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     return { type: 'reply', content: reply };
   }
 
-  // PEDIDO DE FOTOS / CATÁLOGO DOS QUARTOS: envia links reais do catálogo WhatsApp (nunca deixa LLM inventar URL)
+  // EXCURSÃO, EVENTOS OU ASSUNTOS FORA DO CONTEXTO DE RESERVA: direciona direto para humano
+  if (EXCURSION_OR_EVENT_PATTERN.test(cleanText)) {
+    logInfo('[orchestrator] Excursion/group/event inquiry detected — routing to human', { phoneNumber });
+    const reply = 'Que legal! Para tratarmos sobre excursões, grupos ou eventos especiais com todo carinho, já estou direcionando seu atendimento diretamente para a nossa equipe. Só um instante! 😊';
+    appendMessage(phoneNumber, 'assistant', reply);
+    await humanDelay();
+    triggerHandoff(phoneNumber, 'excursao_ou_evento');
+    return { type: 'reply', content: reply };
+  }
+  if (OFF_TOPIC_NON_RESERVATION_PATTERN.test(cleanText)) {
+    logInfo('[orchestrator] Off-topic non-reservation subject detected — routing to human', { phoneNumber });
+    const reply = 'Obrigado pelo contato! Como esse assunto é tratado diretamente pela nossa administração/equipe, já estou encaminhando sua mensagem para um responsável falar com você. Um momento, por favor! 😊';
+    appendMessage(phoneNumber, 'assistant', reply);
+    await humanDelay();
+    triggerHandoff(phoneNumber, 'fora_contexto_reserva');
+    return { type: 'reply', content: reply };
+  }
+
+  // PEDIDO DE FOTOS DO LOCAL / POUSADA EM SI OU DOS QUARTOS: envia links oficiais do catálogo WhatsApp
+  const LOCAL_PHOTOS_PATTERN = /(?:fotos?|imagens?|v[ií]deos?|ver|mostra[r]?)\s+(?:do\s+|da\s+|de\s+)?(?:local|pousada|casar[aã]o|espa[cç]o|estrutura|ambiente|[aá]rea\s+comum|[aá]reas\s+comuns|lugar|recep[cç][aã]o|jardim)/i;
   const ROOM_PHOTOS_PATTERN = /(?:fotos?|imagens?|v[ií]deos?|ver\s+(?:os\s+|as\s+)?(?:quartos?|su[ií]tes?|acomoda[cç][oõ]es?)|cat[aá]logo|mostra[r]?\s+(?:os\s+|as\s+)?(?:quartos?|su[ií]tes?))/i;
+  const EXPLICIT_ROOM_WORD = /\b(?:quartos?|su[ií]tes?|acomoda[cç][oõ]es?)\b/i;
+
+  if (LOCAL_PHOTOS_PATTERN.test(cleanText) && !EXPLICIT_ROOM_WORD.test(cleanText)) {
+    const localReply = `Claro! Vai ser um prazer te mostrar um pouquinho do nosso cantinho aqui em Cabo Frio 😊🏡\n\nVocê pode ver as fotos do *Casarão do Luar* direto por este link:\n${POUSADA_LOCAL_PHOTOS_URL}\n\nSe quiser, também posso te mostrar nossas suítes ou já consultar a disponibilidade para as datas que você está planejando! ✨`;
+    logInfo('[orchestrator] Pousada/local photos requested — sending official local catalog link', { phoneNumber });
+    appendMessage(phoneNumber, 'assistant', localReply);
+    await humanDelay();
+    return { type: 'reply', content: localReply };
+  }
+
   if (ROOM_PHOTOS_PATTERN.test(cleanText)) {
     const stPhoto = getState(phoneNumber);
     const totalGuestsPhoto = (stPhoto && stPhoto.adults != null)
@@ -1261,7 +1296,7 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
       : null;
     const roomsToShow = recommendRooms(totalGuestsPhoto).slice(0, 4);
     const listLines = roomsToShow.map(r => `• *${r.name}* (até ${r.capacity} pessoas): ${r.link}`).join('\n');
-    const photoReply = `Claro! Você pode ver as fotos e todos os detalhes das nossas suítes direto pelo nosso catálogo oficial aqui no WhatsApp:\n\n🏡 *Suítes recomendadas:*\n${listLines}\n\nQual dessas combina mais com o que você procura?`;
+    const photoReply = `Claro! Vai ser um prazer te mostrar nosso espaço e nossas suítes 😊🏡\n\n✨ *Fotos do Casarão do Luar:*\n${POUSADA_LOCAL_PHOTOS_URL}\n\n🛏️ *Suítes recomendadas:*\n${listLines}\n\nQual dessas combina mais com o que você procura?`;
     logInfo('[orchestrator] Room photos/catalog requested — sending official WhatsApp catalog links', { phoneNumber, totalGuests: totalGuestsPhoto, rooms: roomsToShow.map(r => r.name) });
     appendMessage(phoneNumber, 'assistant', photoReply);
     await humanDelay();

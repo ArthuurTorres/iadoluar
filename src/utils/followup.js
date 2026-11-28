@@ -1,4 +1,4 @@
-const { getFollowupCandidates, markFollowupSent, setKanbanStage, appendMessage } = require('./context');
+const { getFollowupCandidates, getInactiveLeadsForNoContact, markFollowupSent, setKanbanStage, appendMessage } = require('./context');
 const { getSettings } = require('./settings');
 const { shouldSilence } = require('./handoff');
 const iaSwitch = require('./switch');
@@ -23,16 +23,38 @@ function isWithinBusinessHours(settings, date = new Date()) {
 }
 
 /**
- * Processa um ciclo estruturado de follow-up:
- * - Atua SOMENTE nas etapas iniciais (novo, qualificacao, cotacao)
- * - Envia tentativa 1 após followupIdleHours (padrão 4h)
- * - Envia tentativa 2 (se followupMaxAttempts >= 2) após followupSecondDelayHours (padrão 24h)
- * - Após esgotar tentativas e passar followupSecondDelayHours sem resposta, move automaticamente
- *   o lead para a etapa do Kanban 'sem_contato' ("Sem Contato (Follow-up)")
+ * Processa o ciclo de inatividade / follow-up:
+ * - Modo padrão (followupSendMessages = false): NÃO envia nenhuma mensagem automática no WhatsApp.
+ *   Apenas move para a etapa 'sem_contato' leads nas etapas iniciais sem interação há >= followupMoveOnlyDays dias.
  */
 async function runFollowupCycle({ dryRun = false, now = new Date() } = {}) {
   const settings = getSettings();
   if (!settings.followupEnabled) return { sent: 0, movedToNoContact: 0, skipped: 'disabled' };
+
+  // Modo somente organização no Kanban (sem enviar nenhuma mensagem automática)
+  if (!settings.followupSendMessages) {
+    const idleDays = Number(settings.followupMoveOnlyDays || 2);
+    const inactive = getInactiveLeadsForNoContact(idleDays, now).filter(c => !shouldSilence(c.phone_number));
+    if (dryRun) {
+      return { sent: 0, movedToNoContact: 0, eligibleCount: inactive.length, eligible: inactive };
+    }
+    let movedToNoContact = 0;
+    for (const lead of inactive) {
+      try {
+        setKanbanStage(lead.phone_number, 'sem_contato');
+        movedToNoContact++;
+        logInfo('[followup] Lead inativo movido automaticamente para Sem Contato (sem envio de mensagem)', {
+          phoneNumber: lead.phone_number,
+          idleDays,
+          previousStage: lead.kanbanStage,
+        });
+      } catch (err) {
+        logWarn('[followup] Erro ao mover lead inativo', { phoneNumber: lead.phone_number, error: err.message });
+      }
+    }
+    return { sent: 0, movedToNoContact, eligibleCount: inactive.length };
+  }
+
   if (!iaSwitch.isEnabled()) return { sent: 0, movedToNoContact: 0, skipped: 'ia_disabled' };
   if (!isWithinBusinessHours(settings, now)) return { sent: 0, movedToNoContact: 0, skipped: 'outside_business_hours' };
 

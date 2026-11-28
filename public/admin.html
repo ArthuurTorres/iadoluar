@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/admin.css?v=20261128h">
+<link rel="stylesheet" href="/admin.css?v=20261128i">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js" defer></script>
 </head>
 <body>
@@ -624,6 +624,7 @@
                     <option value="sem_contato">Sem Contato</option>
                     <option value="confirmada">Reserva Confirmada</option>
                     <option value="perdida">Perdida</option>
+                    <option value="colaboradores">Colaboradores / Fornecedores</option>
                   </select>
                   <button type="button" class="fs-trigger" id="fs-trigger" aria-expanded="false">
                     <span class="fs-dot" id="fs-cur-dot"></span>
@@ -643,6 +644,7 @@
                     <button type="button" class="fs-opt" data-val="confirmada"><span class="fs-dot st-confirmada"></span><span class="fs-opt-name">Reserva Confirmada</span><span class="fs-tag ok">Fechada</span></button>
                     <button type="button" class="fs-opt" data-val="revisao_ia"><span class="fs-dot st-revisao_ia"></span><span class="fs-opt-name">Revisão IA (Alerta)</span><span class="fs-tag warn">Alerta</span></button>
                     <button type="button" class="fs-opt" data-val="perdida"><span class="fs-dot st-perdida"></span><span class="fs-opt-name">Perdida / Sem Vaga</span><span class="fs-tag mut">Encerrada</span></button>
+                    <button type="button" class="fs-opt" data-val="colaboradores"><span class="fs-dot st-colaboradores"></span><span class="fs-opt-name">Colaboradores / Fornecedores</span><span class="fs-tag mut">Pausa IA</span></button>
                     <div class="fs-sep"></div>
                     <button type="button" class="fs-opt fs-opt-auto" data-val=""><span class="fs-opt-name">↺ Voltar para Automático (IA decide)</span></button>
                   </div>
@@ -1345,6 +1347,7 @@
                 <option value="confirmada">● Reserva Confirmada · Fechada</option>
                 <option value="revisao_ia">● Revisão IA (Alerta) · Pausa IA</option>
                 <option value="perdida">● Perdida / Sem Vaga · Encerrada</option>
+                <option value="colaboradores">● Colaboradores / Fornecedores · Pausa IA</option>
               </select>
             </div>
             <div class="folio-act-row">
@@ -3083,7 +3086,8 @@ var KANBAN_COLS=[
   {id:'revisao_ia', label:'Revisão IA (Alerta)', pausesAi:true},
   {id:'sem_contato', label:'Sem Contato (Follow-up)', pausesAi:false},
   {id:'confirmada', label:'Reserva Confirmada', pausesAi:true},
-  {id:'perdida', label:'Perdida / Sem Vaga', pausesAi:true}
+  {id:'perdida', label:'Perdida / Sem Vaga', pausesAi:true},
+  {id:'colaboradores', label:'Colaboradores / Fornecedores', pausesAi:true}
 ];
 var kanbanData={items:[], kpis:null, search:'', dragging:false};
 
@@ -3167,9 +3171,19 @@ function renderKanbanBoard(){
 
     var colEl=document.createElement('div');
     colEl.className='k-col'; colEl.dataset.stage=col.id;
-    var aiBadge=col.pausesAi
-      ? '<span class="k-ai-tag off">IA pausada</span>'
-      : '<span class="k-ai-tag on">IA ativa</span>';
+    var humCnt = colItems.filter(function(i){ return !!i.humanTakeover; }).length;
+    var iaCnt = colItems.length - humCnt;
+    var aiBadge;
+    if(colItems.length > 0){
+      var parts = [];
+      if(iaCnt > 0) parts.push('<span class="k-ai-tag on">🤖 ' + iaCnt + ' IA</span>');
+      if(humCnt > 0) parts.push('<span class="k-ai-tag off">👤 ' + humCnt + ' Hum</span>');
+      aiBadge = '<span style="display:inline-flex;gap:4px">' + parts.join('') + '</span>';
+    } else {
+      aiBadge = col.pausesAi
+        ? '<span class="k-ai-tag off">Pausa IA</span>'
+        : '<span class="k-ai-tag on">IA ativa</span>';
+    }
     colEl.innerHTML='<div class="k-col-head"><div class="k-col-top"><span class="k-col-title">'+col.label+'</span><span class="k-col-count">'+colItems.length+'</span></div><div class="k-col-sub"><span class="k-col-val">'+(colSum>0?fmtBRL(colSum):'—')+'</span>'+aiBadge+'</div></div><div class="k-cards"></div>';
 
     colEl.addEventListener('dragover', function(e){ e.preventDefault(); e.dataTransfer.dropEffect='move'; colEl.classList.add('drag-over'); });
@@ -3210,9 +3224,10 @@ function renderKanbanBoard(){
           board.querySelectorAll('.k-col.drag-over').forEach(function(c){ c.classList.remove('drag-over'); });
         });
 
-        var modeHtml=it.kanbanManual
-          ? '<span class="k-mode manual">Manual <button class="k-auto-reset" title="Voltar para automático da IA">↺</button></span>'
-          : '<span class="k-mode auto">Auto IA</span>';
+        var resetBtn = it.kanbanManual ? ' <button class="k-auto-reset" title="Etapa fixa — clique para voltar ao automático">↺</button>' : '';
+        var modeHtml = it.humanTakeover
+          ? '<span class="k-mode is-human-badge" title="Atendimento humano ativo (IA pausada)">👤 Humano' + resetBtn + '</span>'
+          : '<span class="k-mode is-ia-badge" title="Atendimento automático pela IA">🤖 IA' + resetBtn + '</span>';
 
         var chips=[];
         if(it.checkIn&&it.checkOut) chips.push('📅 '+fmtISODate(it.checkIn).slice(0,5)+' → '+fmtISODate(it.checkOut).slice(0,5)+(it.nights?' · '+it.nights+'n':''));
@@ -3248,7 +3263,7 @@ function renderKanbanBoard(){
         }
         var msgCountHtml = it.message_count ? '<span class="k-meta-sep">·</span><span>'+it.message_count+' msgs</span>' : '';
         var subPhone = it.push_name ? '<div class="k-sub-phone">'+prettyPhone(it.phone_number)+'</div>' : '';
-        var winBtnHtml=(col.id!=='confirmada'&&col.id!=='perdida')?'<button type="button" class="k-act-pill win k-win-btn" title="Marcar venda fechada e confirmar reserva">✓ Venda</button>':'';
+        var winBtnHtml=(col.id!=='confirmada'&&col.id!=='perdida'&&col.id!=='colaboradores')?'<button type="button" class="k-act-pill win k-win-btn" title="Marcar venda fechada e confirmar reserva">✓ Venda</button>':'';
         var previewTxt = formatPreviewText(it.last_message || '').trim();
         var senderLbl = it.last_role === 'user' ? 'Hóspede' : 'Equipe / IA';
         var msgBoxHtml = previewTxt

@@ -314,7 +314,7 @@ function clearHistory(phoneNumber) {
 // --- Structured state management ---
 
 const STAGES = ['greeting', 'collecting', 'quoting', 'confirming', 'handed_off'];
-const KANBAN_STAGES = ['novo', 'qualificacao', 'cotacao', 'fechamento', 'revisao_ia', 'sem_contato', 'confirmada', 'perdida'];
+const KANBAN_STAGES = ['novo', 'qualificacao', 'cotacao', 'fechamento', 'revisao_ia', 'sem_contato', 'confirmada', 'perdida', 'colaboradores'];
 
 const stmtGetState = () => getDb().prepare(`
   SELECT phone_number, stage, check_in, check_out, adults, children,
@@ -1235,8 +1235,8 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
   `).all();
   const stateMap = new Map(stateRows.map(r => [r.phone_number, { ...rowToState(r), followupAttempts: Number(r.followup_attempts || 0), followupSentAt: r.followup_sent_at || null }]));
 
-  const stageCounts = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0 };
-  const stageValues = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0 };
+  const stageCounts = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
+  const stageValues = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
   const roomStats = {};
 
   let totalQuotedValue = 0;
@@ -1488,6 +1488,32 @@ function getAiSpentSince(sinceIso) {
  * - action: 'send' (tentativa 1 após firstDelayHours; tentativa 2..maxAttempts após secondDelayHours)
  * - action: 'move_no_contact' (após esgotar tentativas e aguardar secondDelayHours sem resposta)
  */
+function getInactiveLeadsForNoContact(idleDays = 2, now = new Date()) {
+  const days = Math.max(1, Number(idleDays) || 2);
+  const cutoffIso = new Date(now.getTime() - days * 24 * 3600 * 1000).toISOString();
+  const rows = getDb().prepare(`
+    SELECT phone_number, MAX(timestamp) AS last_message_at
+    FROM conversations
+    GROUP BY phone_number
+    HAVING MAX(timestamp) <= ?
+  `).all(cutoffIso);
+
+  const INITIAL_STAGES = new Set(['novo', 'qualificacao', 'cotacao']);
+  const out = [];
+  for (const r of rows) {
+    const state = getState(r.phone_number);
+    const derived = deriveKanbanStage(state, false);
+    if (!INITIAL_STAGES.has(derived.stage)) continue;
+    out.push({
+      phone_number: r.phone_number,
+      last_message_at: r.last_message_at,
+      kanbanStage: derived.stage,
+      action: 'move_no_contact',
+    });
+  }
+  return out;
+}
+
 function getFollowupCandidates(opts = 4, legacyMaxAgeHours = 48, legacyNow = new Date()) {
   const cfg = typeof opts === 'object' && opts !== null
     ? opts
@@ -1721,6 +1747,7 @@ module.exports = {
   getAiMetrics,
   getAiSpentSince,
   getFollowupCandidates,
+  getInactiveLeadsForNoContact,
   markFollowupSent,
   listPendingQuoteFollowups,
   getMonthlyReport,
