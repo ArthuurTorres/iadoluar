@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/admin.css">
+<link rel="stylesheet" href="/admin.css?v=20261128b">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
@@ -3766,6 +3766,9 @@ function silentRefreshChat(){
   var box=$('conv-messages');
   var atBottom = box ? (box.scrollHeight - box.scrollTop - box.clientHeight < 60) : true;
   api('/admin/conversations/'+encodeURIComponent(currentConversation)).then(function(d){
+    if(window.AdminTags && window.AdminTags.renderLeadTags && d && Array.isArray(d.tags)){
+      window.AdminTags.renderLeadTags($('folio-tags-box'), currentConversation, d.tags);
+    }
     var msgs=(d&&d.messages)||[];
     if(msgs.length === lastKnownMsgCount) return;
     lastKnownMsgCount = msgs.length;
@@ -4194,6 +4197,6 @@ setInterval(function(){
 <script src="/calendar.js"></script>
 <script src="/resources.js"></script>
 <script src="/pricing.js"></script>
-<script src="/tags.js"></script>
+<script src="/tags.js?v=20261128b"></script>
 </body>
 </html>

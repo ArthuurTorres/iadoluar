@@ -13,6 +13,7 @@
 
   var state = {
     tags: [],
+    loaded: false,
     inboxFilterId: null,
     kanbanFilterId: null,
     editingId: null,
@@ -57,13 +58,24 @@
   }
 
   document.addEventListener('click', function (e) {
-    if (state.openPopover && !state.openPopover.contains(e.target) && !e.target.closest('.tag-add-btn')) {
-      closePopover();
-    }
+    if (!state.openPopover) return;
+    if (state.openPopover.contains(e.target)) return;
+    if (e.target && e.target.closest && e.target.closest('.tag-add-btn')) return;
+    closePopover();
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closePopover();
   });
+
+  function syncPhoneTagBoxes(phone, updatedTags) {
+    if (!phone) return;
+    ['folio-tags-box', 'lm-tags-box'].forEach(function (boxId) {
+      var el = $(boxId);
+      if (el && el.dataset.phone === phone) {
+        renderLeadTags(el, phone, updatedTags);
+      }
+    });
+  }
 
   function renderInboxFilterBar() {
     var bar = $('inbox-tag-filter-bar');
@@ -124,7 +136,9 @@
       : api('/admin/conversations/' + encodeURIComponent(phone) + '/tags', { method: 'POST', body: { tagId: tagId } });
     req.then(function (r) {
       if (r && r.ok) {
-        if (onDone) onDone(r.tags || []);
+        var nextTags = r.tags || [];
+        syncPhoneTagBoxes(phone, nextTags);
+        if (onDone) onDone(nextTags);
         load();
         if (bridge().loadConversations) bridge().loadConversations();
         if (bridge().loadKanban) bridge().loadKanban();
@@ -136,11 +150,12 @@
     });
   }
 
-  function openTagPopover(anchorBtn, phone, currentTags, containerEl) {
+  function openTagPopover(anchorBtn, phone, currentTags) {
     closePopover();
     var attachedSet = new Set((currentTags || []).map(function (t) { return Number(t.id); }));
     var pop = document.createElement('div');
     pop.className = 'tag-popover';
+    pop.addEventListener('click', function (e) { e.stopPropagation(); });
 
     function renderPopBody(query) {
       var q = String(query || '').trim().toLowerCase();
@@ -160,7 +175,7 @@
       }).join('');
 
       if (!rowsHtml && !q) {
-        rowsHtml = '<div class="tag-pop-empty">Nenhuma tag cadastrada ainda.</div>';
+        rowsHtml = '<div class="tag-pop-empty">' + (state.loaded ? 'Nenhuma tag cadastrada ainda.' : 'Carregando tags...') + '</div>';
       }
       if (q && !exact) {
         var randColor = PALETTE[state.tags.length % PALETTE.length];
@@ -171,34 +186,38 @@
       if (listEl) {
         listEl.innerHTML = rowsHtml;
         listEl.querySelectorAll('.tag-pop-opt').forEach(function (btn) {
-          btn.addEventListener('click', function () {
+          btn.addEventListener('click', function (e) {
+            e.stopPropagation();
             var tid = Number(btn.dataset.tid);
             var wasOn = attachedSet.has(tid);
+            btn.disabled = true;
             toggleTagOnPhone(phone, tid, wasOn, function (updatedTags) {
               attachedSet = new Set(updatedTags.map(function (t) { return Number(t.id); }));
-              renderLeadTags(containerEl, phone, updatedTags);
-              renderPopBody(pop.querySelector('.tag-pop-search').value);
+              var inp = pop.querySelector('.tag-pop-search');
+              renderPopBody(inp ? inp.value : '');
             });
           });
         });
         var createBtn = listEl.querySelector('.tag-pop-create');
         if (createBtn) {
-          createBtn.addEventListener('click', function () {
+          createBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
             var newName = createBtn.dataset.create;
             var newColor = createBtn.dataset.color || PALETTE[0];
             createBtn.disabled = true;
             bridge().api('/admin/tags', { method: 'POST', body: { name: newName, color: newColor, category: 'geral' } }).then(function (r) {
               if (r && r.ok && r.tag) {
                 state.tags = r.tags || state.tags.concat([r.tag]);
+                state.loaded = true;
                 toggleTagOnPhone(phone, r.tag.id, false, function (updatedTags) {
                   attachedSet = new Set(updatedTags.map(function (t) { return Number(t.id); }));
-                  renderLeadTags(containerEl, phone, updatedTags);
                   var inp = pop.querySelector('.tag-pop-search');
                   if (inp) inp.value = '';
                   renderPopBody('');
                   if (bridge().showToast) bridge().showToast('Tag "' + r.tag.name + '" criada e aplicada', 'ok');
                 });
               } else {
+                createBtn.disabled = false;
                 if (bridge().showToast) bridge().showToast((r && r.error) || 'Falha ao criar tag', 'error');
               }
             });
@@ -218,23 +237,29 @@
     state.openPopover = pop;
 
     var rect = anchorBtn.getBoundingClientRect();
-    var popW = 248;
+    var popW = 256;
     var left = Math.min(window.innerWidth - popW - 12, Math.max(12, rect.left));
     var top = rect.bottom + 6;
-    if (top + 260 > window.innerHeight) {
-      top = Math.max(12, rect.top - 266);
+    if (top + 270 > window.innerHeight) {
+      top = Math.max(12, rect.top - 276);
     }
     pop.style.left = left + 'px';
     pop.style.top = top + 'px';
 
     var searchInp = pop.querySelector('.tag-pop-search');
     searchInp.addEventListener('input', function () { renderPopBody(searchInp.value); });
-    pop.querySelector('.tag-pop-mgr').addEventListener('click', function () {
+    pop.querySelector('.tag-pop-mgr').addEventListener('click', function (e) {
+      e.stopPropagation();
       closePopover();
       openManagerModal();
     });
 
-    renderPopBody('');
+    if (!state.loaded) {
+      renderPopBody('');
+      load().then(function () { renderPopBody(searchInp.value); });
+    } else {
+      renderPopBody('');
+    }
     setTimeout(function () { try { searchInp.focus(); } catch (e) {} }, 10);
   }
 
@@ -260,16 +285,14 @@
     containerEl.querySelectorAll('.lead-tag-x').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
-        toggleTagOnPhone(phone, Number(btn.dataset.tid), true, function (updatedTags) {
-          renderLeadTags(containerEl, phone, updatedTags);
-        });
+        toggleTagOnPhone(phone, Number(btn.dataset.tid), true);
       });
     });
     var addBtn = containerEl.querySelector('.tag-add-btn');
     if (addBtn) {
       addBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        openTagPopover(addBtn, phone, list, containerEl);
+        openTagPopover(addBtn, phone, list);
       });
     }
   }
@@ -388,19 +411,22 @@
           if (bridge().showToast) bridge().showToast('Digite um nome para a tag', 'error');
           return;
         }
+        var wasEditing = !!state.editingId;
+        var editTargetId = state.editingId;
         var btn = $('tag-mgr-submit');
         btn.disabled = true;
-        var req = state.editingId
-          ? bridge().api('/admin/tags/' + state.editingId, { method: 'PUT', body: { name: name, color: state.selectedColor, category: category } })
+        var req = wasEditing
+          ? bridge().api('/admin/tags/' + editTargetId, { method: 'PUT', body: { name: name, color: state.selectedColor, category: category } })
           : bridge().api('/admin/tags', { method: 'POST', body: { name: name, color: state.selectedColor, category: category } });
         req.then(function (r) {
           if (r && r.ok) {
             state.tags = r.tags || state.tags;
+            state.loaded = true;
             resetManagerForm();
             renderManagerList();
             renderInboxFilterBar();
             renderKanbanFilterSelect();
-            if (bridge().showToast) bridge().showToast(state.editingId ? 'Tag atualizada' : 'Tag salva!', 'ok');
+            if (bridge().showToast) bridge().showToast(wasEditing ? 'Tag atualizada!' : 'Tag criada!', 'ok');
             if (bridge().loadConversations) bridge().loadConversations();
             if (bridge().loadKanban) bridge().loadKanban();
           } else {
@@ -417,6 +443,7 @@
     return api('/admin/tags').then(function (d) {
       if (d && d.ok && Array.isArray(d.tags)) {
         state.tags = d.tags;
+        state.loaded = true;
         renderInboxFilterBar();
         renderKanbanFilterSelect();
       }
@@ -433,4 +460,11 @@
     renderLeadTags: renderLeadTags,
     openManagerModal: openManagerModal
   };
+
+  // Carrega automaticamente assim que /tags.js termina de executar (caso o usuário já esteja logado)
+  try {
+    if (localStorage.getItem('admin_token')) {
+      load();
+    }
+  } catch (e) {}
 })();
