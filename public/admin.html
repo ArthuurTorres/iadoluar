@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/admin.css?v=20261128c">
+<link rel="stylesheet" href="/admin.css?v=20261128d">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
@@ -3012,10 +3012,12 @@ function renderKanbanBoard(){
       : '<span class="k-ai-tag on">IA ativa</span>';
     colEl.innerHTML='<div class="k-col-head"><div class="k-col-top"><span class="k-col-title">'+col.label+'</span><span class="k-col-count">'+colItems.length+'</span></div><div class="k-col-sub"><span class="k-col-val">'+(colSum>0?fmtBRL(colSum):'—')+'</span>'+aiBadge+'</div></div><div class="k-cards"></div>';
 
-    colEl.addEventListener('dragover', function(e){ e.preventDefault(); colEl.classList.add('drag-over'); });
-    colEl.addEventListener('dragleave', function(){ colEl.classList.remove('drag-over'); });
+    colEl.addEventListener('dragover', function(e){ e.preventDefault(); e.dataTransfer.dropEffect='move'; colEl.classList.add('drag-over'); });
+    colEl.addEventListener('dragleave', function(e){ if(!colEl.contains(e.relatedTarget)) colEl.classList.remove('drag-over'); });
     colEl.addEventListener('drop', function(e){
-      e.preventDefault(); colEl.classList.remove('drag-over');
+      e.preventDefault();
+      board.classList.remove('is-dragging');
+      colEl.classList.remove('drag-over');
       var phone=e.dataTransfer.getData('text/plain');
       if(phone) moveKanbanCard(phone, col.id);
     });
@@ -3026,9 +3028,27 @@ function renderKanbanBoard(){
     }else{
       colItems.forEach(function(it){
         var card=document.createElement('div');
-        card.className='k-card'+(it.humanTakeover?' is-human':''); card.draggable=true;
-        card.addEventListener('dragstart', function(e){ kanbanData.dragging=true; card.classList.add('dragging'); e.dataTransfer.setData('text/plain', it.phone_number); });
-        card.addEventListener('dragend', function(){ kanbanData.dragging=false; card.classList.remove('dragging'); });
+        var primaryTag = (Array.isArray(it.tags) && it.tags.length) ? it.tags[0] : null;
+        card.className='k-card'+(it.humanTakeover && !primaryTag ? ' is-human' : '')+(primaryTag ? ' has-tag-color' : '');
+        card.draggable=true;
+        if(primaryTag && /^#[0-9a-fA-F]{6}$/.test(primaryTag.color||'')){
+          card.style.setProperty('--k-tag-color', primaryTag.color);
+          card.style.borderLeftColor = primaryTag.color;
+          card.style.background = 'linear-gradient(135deg, ' + primaryTag.color + '10 0%, var(--surface) 52%)';
+        }
+        card.addEventListener('dragstart', function(e){
+          kanbanData.dragging=true;
+          card.classList.add('dragging');
+          e.dataTransfer.effectAllowed='move';
+          e.dataTransfer.setData('text/plain', it.phone_number);
+          setTimeout(function(){ board.classList.add('is-dragging'); }, 0);
+        });
+        card.addEventListener('dragend', function(){
+          kanbanData.dragging=false;
+          card.classList.remove('dragging');
+          board.classList.remove('is-dragging');
+          board.querySelectorAll('.k-col.drag-over').forEach(function(c){ c.classList.remove('drag-over'); });
+        });
 
         var modeHtml=it.kanbanManual
           ? '<span class="k-mode manual">Manual <button class="k-auto-reset" title="Voltar para automático da IA">↺</button></span>'
@@ -3069,6 +3089,11 @@ function renderKanbanBoard(){
         var msgCountHtml = it.message_count ? '<span class="k-meta-sep">·</span><span>'+it.message_count+' msgs</span>' : '';
         var subPhone = it.push_name ? '<div class="k-sub-phone">'+prettyPhone(it.phone_number)+'</div>' : '';
         var winBtnHtml=(col.id!=='confirmada'&&col.id!=='perdida')?'<button type="button" class="k-act-pill win k-win-btn" title="Marcar venda fechada e confirmar reserva">✓ Venda</button>':'';
+        var previewTxt = formatPreviewText(it.last_message || '').trim();
+        var senderLbl = it.last_role === 'user' ? 'Hóspede' : 'Equipe / IA';
+        var msgBoxHtml = previewTxt
+          ? '<div class="k-msg-box"><span class="k-msg-who '+(it.last_role==='user'?'is-user':'is-bot')+'">'+senderLbl+'</span><span class="k-msg">'+esc(previewTxt)+'</span></div>'
+          : '';
 
         card.innerHTML=
           '<div class="k-card-top">'+
@@ -3083,13 +3108,12 @@ function renderKanbanBoard(){
           '</div>'+
           dealHtml+
           kbTagsHtml+
-          '<div class="k-msg">'+esc(formatPreviewText(it.last_message||''))+'</div>'+
+          msgBoxHtml+
           noteHtml+
           '<div class="k-foot">'+
             '<span class="k-time">'+tm+msgCountHtml+'</span>'+
             '<div class="k-foot-acts">'+
               winBtnHtml+
-              '<button type="button" class="k-act-icon del k-del-btn" title="Apagar lead e memória" aria-label="Apagar lead"><svg class="ico ico-sm"><use href="#i-trash"/></svg></button>'+
               '<button type="button" class="k-act-pill open k-chat-btn">Abrir →</button>'+
             '</div>'+
           '</div>';
@@ -3100,10 +3124,6 @@ function renderKanbanBoard(){
         if(winBtn) winBtn.addEventListener('click', function(e){
           e.stopPropagation();
           markSaleClosed(it.phone_number);
-        });
-        card.querySelector('.k-del-btn').addEventListener('click', function(e){
-          e.stopPropagation();
-          deleteLead(it.phone_number);
         });
         card.querySelector('.k-chat-btn').addEventListener('click', function(e){
           e.stopPropagation();
