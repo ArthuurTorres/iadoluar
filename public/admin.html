@@ -272,10 +272,22 @@
           <!-- Live Activity -->
           <section class="card">
             <div class="card-title-row">
-              <h2><svg class="ico" style="color:var(--info)"><use href="#i-activity"/></svg> Atividade ao vivo</h2>
-              <button class="btn btn-ghost btn-sm" id="btn-refresh-logs"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <h2><svg class="ico" style="color:var(--info)"><use href="#i-activity"/></svg> Atividade ao vivo</h2>
+                <span class="pill pill-ok" style="font-size:10.5px;height:21px"><span class="status-dot on" style="width:6px;height:6px"></span> Ao vivo</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <select id="log-since" class="select" style="height:30px;padding:0 28px 0 10px;font-size:12px;width:auto" aria-label="Período da atividade">
+                  <option value="today" selected>Hoje</option>
+                  <option value="1h">Última 1h</option>
+                  <option value="24h">Últimas 24h</option>
+                  <option value="all">Todo histórico</option>
+                </select>
+                <button class="btn btn-ghost btn-sm" id="btn-refresh-logs"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
+                <button class="btn btn-ghost btn-sm" id="btn-clear-logs" style="color:var(--danger)" title="Arquiva o log antigo e zera a atividade ao vivo"><svg class="ico ico-sm"><use href="#i-trash"/></svg> Limpar</button>
+              </div>
             </div>
-            <p class="card-desc">Eventos do WhatsApp, HospedInn e orquestrador em tempo real.</p>
+            <p class="card-desc">Eventos mais recentes primeiro — WhatsApp, HospedInn e orquestrador atualizados automaticamente.</p>
             <div class="toolbar">
               <div id="log-filters" style="display:flex;gap:5px;flex-wrap:wrap"></div>
               <div class="search-box"><svg class="ico ico-sm"><use href="#i-search"/></svg><input type="text" id="log-search" placeholder="Filtrar eventos..."></div>
@@ -1095,9 +1107,11 @@ function renderLogEntries(){
     return [e.title,e.scopeLabel,e.contact&&e.contact.name,e.contact&&e.contact.phone,e.raw].join(' ').toLowerCase().indexOf(q)!==-1;
   });
   box.innerHTML='';
-  if(!list.length){ box.innerHTML='<div class="empty-note">Nenhum registro encontrado.</div>'; return; }
+  if(!list.length){ box.innerHTML='<div class="empty-note">Nenhuma atividade registrada neste período.</div>'; return; }
+  // Mais recentes primeiro para leitura real em tempo vivo
+  var ordered=list.slice().reverse();
   var lastDay=null;
-  list.forEach(function(e){
+  ordered.forEach(function(e){
     var day=dayLabel(e.timestamp);
     if(day!==lastDay){ lastDay=day; var sep=document.createElement('div'); sep.className='log-day'; sep.textContent=day; box.appendChild(sep); }
     var row=document.createElement('div'); row.className='log-row';
@@ -1118,21 +1132,37 @@ function renderLogEntries(){
   });
 }
 function loadLogs(){
-  api('/admin/logs').then(function(d){
+  var since=$('log-since')?$('log-since').value:'today';
+  api('/admin/logs?since='+encodeURIComponent(since)).then(function(d){
     logState.entries=(d&&d.entries)?d.entries:[];
     if(d&&d.summary){
       var s=d.summary;
       $('count-passos').textContent=fmtNum(s.counts&&s.counts.ia||0);
       $('count-respostas').textContent=fmtNum(s.counts&&s.counts.resposta||0);
       var last=null; for(var i=logState.entries.length-1;i>=0;i--){ if(logState.entries[i].category==='resposta'){ last=logState.entries[i]; break; } }
-      $('sys-last-ai').textContent=last?('Última resposta às '+last.time):'Sem respostas recentes';
+      $('sys-last-ai').textContent=last?('Última resposta às '+last.time):'Sem respostas neste período';
       $('log-summary').textContent=(s.total||0)+' eventos · '+(s.counts&&s.counts.erro||0)+' erro(s)';
     }
     renderLogFilters(); renderLogEntries();
   }).catch(function(){ $('log-box').innerHTML='<div class="empty-note">Falha ao carregar registros.</div>'; });
 }
 $('log-search').addEventListener('input', function(){ logState.search=this.value; renderLogEntries(); });
+if($('log-since')) $('log-since').addEventListener('change', function(){ loadLogs(); });
 $('btn-refresh-logs').addEventListener('click', function(){ logState.search=''; $('log-search').value=''; loadLogs(); });
+if($('btn-clear-logs')) $('btn-clear-logs').addEventListener('click', function(){
+  if(!confirm('Limpar todo o histórico da Atividade ao vivo? O log anterior será arquivado no servidor.')) return;
+  var btn=this; btn.disabled=true;
+  api('/admin/logs/clear', {method:'POST'}).then(function(r){
+    if(r&&r.ok){ showToast('Atividade ao vivo limpa!', 'ok'); loadLogs(); }
+    else showToast('Falha ao limpar logs', 'error');
+  }).catch(function(){ showToast('Erro ao limpar logs', 'error'); })
+  .finally(function(){ btn.disabled=false; });
+});
+setInterval(function(){
+  if($('view-panel') && $('view-panel').classList.contains('active') && getToken()){
+    loadLogs();
+  }
+}, 8000);
 
 // REBUILD & CLEAR MEMORY
 $('btn-rebuild').addEventListener('click', function(){

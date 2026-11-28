@@ -980,27 +980,68 @@ app.post('/admin/functions', (req, res) => {
   }
 });
 
-// Admin: get recent logs
+// Admin: get recent logs (suporta ?since=1h|today|24h|all)
 app.get('/admin/logs', (req, res) => {
   try {
     const logPath = path.join(__dirname, '..', 'logs', 'app.log');
-    if (!require('fs').existsSync(logPath)) {
-      return res.json({ logs: [] });
+    if (!fs.existsSync(logPath)) {
+      return res.json({ logs: [], entries: [], summary: summarizeLogs([]), categories: LOG_CATEGORIES });
     }
-    const content = require('fs').readFileSync(logPath, 'utf-8');
+    const content = fs.readFileSync(logPath, 'utf-8');
     const lines = content.trim().split('\n').filter(l => l.trim());
-    // Return last 400 lines, sanitized
-    const recent = lines.slice(-400).map(line => {
-      // Mask phone numbers and tokens in logs for security
+    // Return last 500 lines, sanitized
+    const recent = lines.slice(-500).map(line => {
       return line.replace(/(\d{2})\d+(\d{4})/g, '$1*****$2')
                  .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer ***REDACTED***');
     });
-    // Eventos legíveis para o painel (o campo `logs` continua para compatibilidade)
-    const entries = parseLogLines(recent).slice(-300);
-    res.json({ logs: recent, entries, summary: summarizeLogs(entries), categories: LOG_CATEGORIES });
+    let entries = parseLogLines(recent);
+    const since = String(req.query.since || 'all').toLowerCase();
+    if (since !== 'all') {
+      const now = new Date();
+      let cutoffMs = 0;
+      if (since === '1h') cutoffMs = now.getTime() - 3600 * 1000;
+      else if (since === '24h') cutoffMs = now.getTime() - 24 * 3600 * 1000;
+      else if (since === 'today') {
+        const startOfDay = new Date(now);
+        startOfDay.setHours(0, 0, 0, 0);
+        cutoffMs = startOfDay.getTime();
+      }
+      if (cutoffMs > 0) {
+        entries = entries.filter(e => {
+          const ts = e.timestamp ? new Date(e.timestamp).getTime() : 0;
+          return ts >= cutoffMs;
+        });
+      }
+    }
+    entries = entries.slice(-300);
+    res.json({ logs: recent, entries, summary: summarizeLogs(entries), categories: LOG_CATEGORIES, since });
   } catch (err) {
     logError('[admin] Failed to read logs', err.message);
     res.status(500).json({ error: 'Falha ao ler logs' });
+  }
+});
+
+// Admin: arquiva e limpa o histórico de logs de atividade ao vivo
+app.post('/admin/logs/clear', (req, res) => {
+  try {
+    const logsDir = path.join(__dirname, '..', 'logs');
+    const logPath = path.join(logsDir, 'app.log');
+    let archived = null;
+    if (fs.existsSync(logPath)) {
+      const stat = fs.statSync(logPath);
+      if (stat.size > 0) {
+        const archiveDir = path.join(logsDir, 'archive');
+        fs.mkdirSync(archiveDir, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        archived = `app-${stamp}.log`;
+        fs.copyFileSync(logPath, path.join(archiveDir, archived));
+      }
+      fs.writeFileSync(logPath, '', 'utf-8');
+    }
+    res.json({ ok: true, archived });
+  } catch (err) {
+    logError('[admin] Failed to clear logs', err.message);
+    res.status(500).json({ error: 'Falha ao limpar logs' });
   }
 });
 
