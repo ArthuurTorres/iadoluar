@@ -9,7 +9,7 @@ const path = require('path');
 process.chdir(path.join(__dirname, '..'));
 process.env.HUMAN_DELAY_MS = '0';
 
-const { formatAvailabilityReply, validateDates } = require('../src/orchestrator');
+const { formatAvailabilityReply, validateDates, LLM_TOOLS, executeLlmTool } = require('../src/orchestrator');
 const { toISO } = require('../src/utils/pricing');
 const context = require('../src/utils/context');
 const llmConfig = require('../src/utils/llmConfig');
@@ -141,5 +141,46 @@ test('handoff.clearAllHandoffs clears both handoffs and overrides', () => {
   assert.strictEqual(handoff.isOverrideActive(phone), false);
 });
 
-console.log(`\nResultados: ${passed} passaram, ${failed} falharam\n`);
-process.exit(failed > 0 ? 1 : 0);
+test('LLM_TOOLS exposes the 4 hybrid tool schemas', () => {
+  assert.ok(Array.isArray(LLM_TOOLS) && LLM_TOOLS.length === 4);
+  const names = LLM_TOOLS.map(t => t.function.name);
+  assert.deepStrictEqual(names, ['check_availability', 'calculate_quote', 'send_location_pin', 'handoff_to_human']);
+});
+
+(async () => {
+  const phone = '5522999998809';
+  context.clearHistory(phone);
+  handoff.clearHandoff(phone);
+
+  try {
+    const toolState = { sendLocationPin: false, quoteGenerated: false, availabilityChecked: false, available: false, handoffTriggered: false };
+    const locRes = await executeLlmTool('send_location_pin', {}, { phoneNumber: phone, pushName: 'Teste', toolState });
+    assert.strictEqual(locRes.ok, true);
+    assert.ok(locRes.address.includes('Praça Bandeira, 10'));
+    assert.strictEqual(toolState.sendLocationPin, true);
+    passed++;
+    console.log('  ✅ executeLlmTool(send_location_pin) returns official address and flags pin');
+  } catch (err) {
+    failed++;
+    console.error(`  ❌ executeLlmTool(send_location_pin): ${err.message}`);
+  }
+
+  try {
+    const toolState = { sendLocationPin: false, quoteGenerated: false, availabilityChecked: false, available: false, handoffTriggered: false };
+    const hoRes = await executeLlmTool('handoff_to_human', { reason: 'teste_hybrid' }, { phoneNumber: phone, pushName: 'Teste', toolState });
+    assert.strictEqual(hoRes.ok, true);
+    assert.strictEqual(toolState.handoffTriggered, true);
+    assert.strictEqual(handoff.shouldSilence(phone), true);
+    passed++;
+    console.log('  ✅ executeLlmTool(handoff_to_human) silences AI and flags handoff');
+  } catch (err) {
+    failed++;
+    console.error(`  ❌ executeLlmTool(handoff_to_human): ${err.message}`);
+  }
+
+  context.clearHistory(phone);
+  handoff.clearHandoff(phone);
+
+  console.log(`\nResultados: ${passed} passaram, ${failed} falharam\n`);
+  process.exit(failed > 0 ? 1 : 0);
+})();

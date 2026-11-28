@@ -233,6 +233,329 @@ const MONTH_MAP = {
   jul: '07', ago: '08', set: '09', out: '10', nov: '11', dez: '12',
 };
 
+// Definição das ferramentas nativas (OpenAI Function Calling) para o modo híbrido.
+// Permite que a LLM entenda contexto natural e consulte dados reais sem alucinar.
+const LLM_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'check_availability',
+      description: 'Consulta disponibilidade real na HospedInn para um período e grupo de hóspedes. Se estiver lotado, busca datas alternativas próximas automaticamente. Sempre chame antes de afirmar se há ou não vaga.',
+      parameters: {
+        type: 'object',
+        properties: {
+          checkIn: { type: 'string', description: 'Data de entrada no formato YYYY-MM-DD' },
+          checkOut: { type: 'string', description: 'Data de saída no formato YYYY-MM-DD' },
+          adults: { type: 'integer', description: 'Quantidade de adultos' },
+          children: { type: 'integer', description: 'Quantidade de crianças (0 se apenas adultos)' },
+          childrenAges: { type: 'array', items: { type: 'integer' }, description: 'Idades das crianças, se informadas' },
+          room: { type: 'string', description: 'Nome da suíte de preferência, se o cliente citou (ex: Conchas, Dunas, Peró, Foguete)' },
+        },
+        required: ['checkIn', 'checkOut', 'adults'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'calculate_quote',
+      description: 'Calcula o valor exato oficial pela tabela de diárias da pousada para uma suíte específica após disponibilidade confirmada. Nunca informe valores em R$ sem chamar esta ferramenta.',
+      parameters: {
+        type: 'object',
+        properties: {
+          checkIn: { type: 'string', description: 'Data de entrada YYYY-MM-DD' },
+          checkOut: { type: 'string', description: 'Data de saída YYYY-MM-DD' },
+          room: { type: 'string', description: 'Nome da suíte (Conchas, Dunas, Japonês, Brava, Peró, Foguete, Siqueira, Forte)' },
+          adults: { type: 'integer', description: 'Quantidade de adultos' },
+          children: { type: 'integer', description: 'Quantidade de crianças' },
+          childrenAges: { type: 'array', items: { type: 'integer' }, description: 'Idades das crianças' },
+        },
+        required: ['checkIn', 'checkOut', 'room', 'adults'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'send_location_pin',
+      description: 'Retorna o endereço oficial exato do Casarão do Luar e agenda o envio do pin de localização no WhatsApp. Use sempre que o hóspede pedir endereço, localização ou pin.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'handoff_to_human',
+      description: 'Encaminha a conversa para a equipe humana (especialista de reservas) e silencia a IA para este hóspede. Use quando o cliente confirmar que quer fechar/reservar após ver o valor ou pedir explicitamente para falar com um atendente.',
+      parameters: {
+        type: 'object',
+        properties: {
+          reason: { type: 'string', description: 'Motivo curto do encaminhamento (ex: fechamento_reserva, pedido_atendente)' },
+        },
+        required: ['reason'],
+      },
+    },
+  },
+];
+
+async function executeLlmTool(name, args, ctx) {
+  const { phoneNumber, pushName, toolState } = ctx;
+  try {
+    if (name === 'send_location_pin') {
+      toolState.sendLocationPin = true;
+      return {
+        ok: true,
+        address: 'Praça Bandeira, 10 - Passagem, Cabo Frio - RJ, 28906-320',
+        neighborhood: 'Bairro da Passagem (a 500m da Praia do Forte, ao lado do polo gastronômico)',
+        note: 'O pin oficial no WhatsApp será enviado automaticamente logo após sua resposta textual. Use exatamente o endereço acima.',
+      };
+    }
+
+    if (name === 'check_availability') {
+      const validation = validateDates(args.checkIn, args.checkOut);
+      if (!validation.valid) {
+        return { ok: false, error: validation.reason };
+      }
+      const adults = Math.max(0, parseInt(args.adults, 10) || 0);
+      const children = Math.max(0, parseInt(args.children, 10) || 0);
+      const childrenAges = Array.isArray(args.childrenAges) ? args.childrenAges.map(n => parseInt(n, 10)).filter(n => !isNaN(n) && n >= 0 && n <= 17) : [];
+      const totalGuests = adults + children;
+      if (totalGuests <= 0) {
+        return { ok: false, error: 'Informe quantas pessoas vão se hospedar (adultos e crianças).' };
+      }
+      const chosenRoom = args.room ? roomByName(args.room) : null;
+      const statePatch = { checkIn: validation.checkIn, checkOut: validation.checkOut, adults, children };
+      if (childrenAges.length) statePatch.childrenAges = childrenAges;
+      if (chosenRoom) statePatch.selectedRoom = chosenRoom.name;
+      try { updateState(phoneNumber, statePatch); } catch (_) {}
+
+      const result = await checkAvailability(validation.checkIn, validation.checkOut, totalGuests);
+      if (!result || result.error || result.available == null) {
+        return { ok: false, error: 'Não foi possível consultar a HospedInn no momento. Peça um momento e encaminhe para um atendente via handoff_to_human.' };
+      }
+      const availRooms = Array.isArray(result.availableRooms) ? result.availableRooms : [];
+      persistResult(phoneNumber, 'availability', {
+        checkIn: validation.checkIn,
+        checkOut: validation.checkOut,
+        guests: totalGuests,
+        room: chosenRoom ? chosenRoom.name : null,
+        ages: childrenAges.join(','),
+      }, { available: result.available === true, roomCount: availRooms.length });
+
+      toolState.availabilityChecked = true;
+      toolState.available = result.available === true;
+
+      const alternatives = result.available === false
+        ? await findAlternativeDates(validation.checkIn, validation.checkOut, totalGuests)
+        : [];
+      const formatted = formatAvailabilityReply(result, validation.checkIn, validation.checkOut, totalGuests, chosenRoom, alternatives);
+
+      return {
+        ok: true,
+        available: result.available === true,
+        checkIn: validation.checkIn,
+        checkOut: validation.checkOut,
+        totalGuests,
+        availableRooms: availRooms.map(r => r.name || r).slice(0, 8),
+        alternatives,
+        suggestedReply: formatted,
+      };
+    }
+
+    if (name === 'calculate_quote') {
+      const validation = validateDates(args.checkIn, args.checkOut);
+      if (!validation.valid) {
+        return { ok: false, error: validation.reason };
+      }
+      const chosenRoom = roomByName(args.room);
+      if (!chosenRoom) {
+        return { ok: false, error: `Suíte "${args.room}" não encontrada no catálogo. Suítes válidas: ${ROOM_CATALOG.map(r => r.name).join(', ')}.` };
+      }
+      const adults = Math.max(0, parseInt(args.adults, 10) || 0);
+      const children = Math.max(0, parseInt(args.children, 10) || 0);
+      const childrenAges = Array.isArray(args.childrenAges) ? args.childrenAges.map(n => parseInt(n, 10)).filter(n => !isNaN(n) && n >= 0 && n <= 17) : [];
+      const totalGuests = adults + children;
+      if (children > 0 && childrenAges.length < children) {
+        return { ok: false, error: 'Preciso saber a idade das crianças antes de calcular o valor exato.' };
+      }
+      if (totalGuests > chosenRoom.capacity) {
+        return { ok: false, error: `A suíte ${chosenRoom.name} comporta no máximo ${chosenRoom.capacity} hóspedes.` };
+      }
+
+      const statePatch = { checkIn: validation.checkIn, checkOut: validation.checkOut, adults, children, selectedRoom: chosenRoom.name };
+      if (childrenAges.length) statePatch.childrenAges = childrenAges;
+      try { updateState(phoneNumber, statePatch); } catch (_) {}
+
+      // Garante disponibilidade antes de cotar
+      const curState = getState(phoneNumber);
+      const alreadyAvail = curState && curState.lastAvailability && curState.lastAvailability.result &&
+        curState.lastAvailability.result.available === true &&
+        curState.lastAvailability.params &&
+        curState.lastAvailability.params.checkIn === validation.checkIn &&
+        curState.lastAvailability.params.checkOut === validation.checkOut;
+
+      if (!alreadyAvail) {
+        const availRes = await checkAvailability(validation.checkIn, validation.checkOut, totalGuests);
+        if (!availRes || availRes.error || availRes.available == null) {
+          return { ok: false, error: 'Falha ao confirmar disponibilidade antes da cotação.' };
+        }
+        persistResult(phoneNumber, 'availability', {
+          checkIn: validation.checkIn,
+          checkOut: validation.checkOut,
+          guests: totalGuests,
+          room: chosenRoom.name,
+          ages: childrenAges.join(','),
+        }, { available: availRes.available === true, roomCount: availRes.availableRooms ? availRes.availableRooms.length : null });
+        if (availRes.available === false) {
+          const alts = await findAlternativeDates(validation.checkIn, validation.checkOut, totalGuests);
+          return { ok: false, available: false, error: 'Sem disponibilidade para este período.', alternatives: alts };
+        }
+      }
+
+      const updatedState = getState(phoneNumber);
+      const quote = buildQuoteReply({ history: getHistory(phoneNumber), checkIn: validation.checkIn, checkOut: validation.checkOut, room: chosenRoom, state: updatedState });
+      if (!quote) {
+        return { ok: false, error: 'Período fora da tabela de preços automática. Encaminhe para um atendente via handoff_to_human.' };
+      }
+      persistResult(phoneNumber, 'quote', {
+        checkIn: validation.checkIn,
+        checkOut: validation.checkOut,
+        adults,
+        childrenAges,
+        room: chosenRoom.name,
+      }, { total: quote.total, nights: quote.nights, room: chosenRoom.name });
+
+      toolState.quoteGenerated = true;
+      toolState.availabilityChecked = true;
+      toolState.available = true;
+
+      return {
+        ok: true,
+        room: chosenRoom.name,
+        checkIn: validation.checkIn,
+        checkOut: validation.checkOut,
+        nights: quote.nights,
+        total: quote.total,
+        totalFormatted: formatBRL(quote.total),
+        formattedQuote: quote.content,
+      };
+    }
+
+    if (name === 'handoff_to_human') {
+      const reason = String(args.reason || 'llm_tool_handoff').slice(0, 60);
+      const curState = getState(phoneNumber);
+      let summary = null;
+      if (curState && curState.checkIn && curState.checkOut) {
+        summary = buildHandoffSummary({ phoneNumber, pushName, history: getHistory(phoneNumber), checkIn: curState.checkIn, checkOut: curState.checkOut });
+      }
+      if (summary) markHandoffConfirmed(phoneNumber);
+      triggerHandoff(phoneNumber, reason);
+      toolState.handoffTriggered = true;
+      return {
+        ok: true,
+        handedOff: true,
+        summary: summary || 'Conversa encaminhada para nossa equipe humana.',
+      };
+    }
+
+    return { ok: false, error: `Ferramenta desconhecida: ${name}` };
+  } catch (err) {
+    logError(`[orchestrator] Tool ${name} failed: ${err.message}`);
+    return { ok: false, error: err.message };
+  }
+}
+
+async function callLLMWithTools(messages, ctx) {
+  const toolsEnabled = process.env.ENABLE_LLM_TOOLS !== 'false';
+  const apiKey = process.env.LLM_API_KEY;
+  if (!toolsEnabled || !apiKey) {
+    return await callLLM(messages);
+  }
+
+  const { getLlmConfig, getApiStyle } = require('./utils/llmConfig');
+  let config;
+  try {
+    config = getLlmConfig();
+  } catch (err) {
+    config = { provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', temperature: 0.7, maxTokens: 500 };
+  }
+
+  // Anthropic usa outro protocolo; cai no callLLM padrão sem quebrar
+  if (getApiStyle(config.provider) === 'anthropic') {
+    return await callLLM(messages);
+  }
+
+  const { baseUrl, model, temperature, maxTokens } = config;
+  const convo = [...messages];
+
+  try {
+    for (let round = 0; round < 3; round++) {
+      const response = await axios.post(
+        `${baseUrl}/chat/completions`,
+        {
+          model,
+          messages: convo,
+          tools: LLM_TOOLS,
+          tool_choice: 'auto',
+          max_tokens: maxTokens,
+          temperature,
+        },
+        {
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          timeout: 30000,
+        }
+      );
+
+      const msg = response.data.choices?.[0]?.message;
+      if (!msg) return null;
+
+      const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+      if (!toolCalls.length) {
+        return msg.content || null;
+      }
+
+      convo.push({
+        role: 'assistant',
+        content: msg.content || null,
+        tool_calls: toolCalls,
+      });
+
+      for (const tc of toolCalls) {
+        const fnName = tc.function?.name;
+        let fnArgs = {};
+        try {
+          fnArgs = tc.function?.arguments ? JSON.parse(tc.function.arguments) : {};
+        } catch (_) {
+          fnArgs = {};
+        }
+        logInfo('[orchestrator] LLM tool call', { phoneNumber: ctx.phoneNumber, tool: fnName, args: fnArgs });
+        const toolResult = await executeLlmTool(fnName, fnArgs, ctx);
+        convo.push({
+          role: 'tool',
+          tool_call_id: tc.id,
+          content: JSON.stringify(toolResult),
+        });
+      }
+    }
+
+    // Última rodada sem tools para fechar a resposta em texto natural
+    const finalResp = await axios.post(
+      `${baseUrl}/chat/completions`,
+      { model, messages: convo, max_tokens: maxTokens, temperature },
+      {
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        timeout: 30000,
+      }
+    );
+    return finalResp.data.choices?.[0]?.message?.content || null;
+  } catch (error) {
+    const status = error.response ? error.response.status : null;
+    logWarn(`[orchestrator] callLLMWithTools fallback to plain callLLM (${model}, HTTP ${status || error.message})`);
+    // Fallback seguro para chamada sem tools (ex.: provedor/modelo que não suporta tools)
+    return await callLLM(messages);
+  }
+}
+
 async function callLLM(messages) {
   const apiKey = process.env.LLM_API_KEY;
 
@@ -1556,24 +1879,40 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
     return { type: 'reply', content: safeReply };
   }
 
-  // Default: use LLM
-  logInfo('[orchestrator] Falling through to LLM path', { phoneNumber });
+  // Default: use LLM (Modo Híbrido: contexto natural + ferramentas determinísticas)
+  logInfo('[orchestrator] Falling through to LLM path (hybrid tools)', { phoneNumber });
   const history = getHistory(phoneNumber);
+  const llmCurrentState = getState(phoneNumber);
+  const todayIso = toISO(new Date());
+  const stateSummaryParts = [];
+  if (llmCurrentState.checkIn && llmCurrentState.checkOut) stateSummaryParts.push(`Datas: ${llmCurrentState.checkIn} a ${llmCurrentState.checkOut}`);
+  if (llmCurrentState.adults != null) stateSummaryParts.push(`Adultos: ${llmCurrentState.adults}`);
+  if (llmCurrentState.children > 0) stateSummaryParts.push(`Crianças: ${llmCurrentState.children} (idades: ${(llmCurrentState.childrenAges || []).join(', ') || 'não informadas'})`);
+  if (llmCurrentState.selectedRoom) stateSummaryParts.push(`Suíte: ${llmCurrentState.selectedRoom}`);
+  if (llmCurrentState.lastQuote && (llmCurrentState.lastQuote.result || llmCurrentState.lastQuote).total != null) {
+    stateSummaryParts.push(`Última cotação: ${formatBRL((llmCurrentState.lastQuote.result || llmCurrentState.lastQuote).total)} (apresentada: ${llmCurrentState.quotePresented ? 'sim' : 'não'})`);
+  }
+
   const nameContext = pushName ? `[Nome do cliente: ${pushName}]` : '[Nome do cliente: desconhecido]';
   const phoneContext = `[Telefone/WhatsApp do cliente: ${phoneNumber}] — este dado já está disponível automaticamente, NUNCA pergunte.`;
+  const hybridContext = `[Contexto em tempo real | Hoje: ${todayIso}] ${stateSummaryParts.length ? stateSummaryParts.join(' | ') : 'Nenhum dado de reserva coletado ainda'}. ` +
+    'REGRAS DE FERRAMENTAS: Use check_availability para consultar vagas reais (inclusive se o cliente trocar datas ou aceitar alternativa); use calculate_quote para valores exatos em R$ (NUNCA invente preço); use send_location_pin para endereço/pin oficial (NUNCA invente endereço); use handoff_to_human quando o cliente confirmar fechamento ou pedir atendente.';
+
   const messages = [
     { role: 'system', content: loadSystemPrompt() },
     { role: 'system', content: nameContext },
     { role: 'system', content: phoneContext },
+    { role: 'system', content: hybridContext },
     ...(saidOnlyAdults ? [{ role: 'system', content: '[REGRA OBRIGATÓRIA] O cliente já informou que são APENAS ADULTOS. NUNCA pergunte sobre crianças, idades de crianças ou quantidade de crianças. Pule essa etapa completamente e siga para o próximo passo do fluxo.' }] : []),
     ...history
       .filter((m) => !/^\[AVAILABILITY_CHECK:/.test(m.content))
       .map((m) => ({ role: m.role, content: m.content })),
   ];
 
+  const toolState = { sendLocationPin: false, quoteGenerated: false, availabilityChecked: false, available: false, handoffTriggered: false };
   logInfo('[orchestrator] Calling LLM API', { phoneNumber, messageCount: messages.length });
-  const llmReply = await callLLM(messages);
-  logInfo('[orchestrator] LLM API returned', { phoneNumber, responseLength: llmReply?.length ?? 0, isFallback: !llmReply });
+  const llmReply = await callLLMWithTools(messages, { phoneNumber, pushName, toolState });
+  logInfo('[orchestrator] LLM API returned', { phoneNumber, responseLength: llmReply?.length ?? 0, isFallback: !llmReply, toolState });
   const reply = llmReply || FALLBACK_MESSAGE;
 
   // P4: Bloqueio de promessas vazias — se a LLM promete consultar mas não há dados suficientes,
@@ -1650,7 +1989,7 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
   // Endereço inline: só se o usuário pediu explicitamente E a resposta não tem contexto
   // E o pin NÃO vai ser enviado (evita duplicar o que já vem no pin).
   const firstBlockHasContext = LOCATION_CONTEXT_PATTERN.test(replyBlocks ? replyBlocks[0] : reply);
-  const sendLocationAfterReply = canOfferLocation && firstBlockHasContext;
+  const sendLocationAfterReply = toolState.sendLocationPin || (canOfferLocation && firstBlockHasContext);
 
   const userExplicitlyRequested = historyForRegion.length > 0 &&
     historyForRegion[historyForRegion.length - 1].role === 'user' &&
@@ -1697,10 +2036,12 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
   let whatsappSafeReply = safeBlocks.length > 1 ? safeBlocks.join('\n\n') : (safeBlocks[0] || '');
 
   // PROTEÇÃO FINAL CONTRA ALUCINAÇÃO: bloqueia apenas afirmação de vaga ou preço sem consulta validada
+  const freshStateAfterLlm = getState(phoneNumber);
   const HAS_PRICE_CLAIM = /R\$\s*\d/i.test(whatsappSafeReply);
   const HAS_AVAILABILITY_CLAIM = /(?:temos|h[aá]|est[aá])\s+(?:\d+\s+)?(?:vagas?|quartos?|su[ií]tes?|op[cç][oõ]es)\s+dispon[ií]ve|(?:su[ií]te|quarto)\s+(?:conchas|dunas|japon[eê]s|brava|per[oó]|foguete|siqueira|forte)\s+(?:est[aá]\s+)?dispon[ií]vel|dispon[ií]vel\s+para\s+(?:essas\s+datas|o\s+per[ií]odo)/i.test(whatsappSafeReply);
-  const hasValidAvailability = !!(state.lastAvailability && state.lastAvailability.result && state.lastAvailability.result.available === true);
-  if ((HAS_PRICE_CLAIM && !state.quotePresented) || (HAS_AVAILABILITY_CLAIM && !hasValidAvailability)) {
+  const hasValidAvailability = toolState.available || !!(freshStateAfterLlm.lastAvailability && freshStateAfterLlm.lastAvailability.result && freshStateAfterLlm.lastAvailability.result.available === true);
+  const hasValidQuote = toolState.quoteGenerated || !!(freshStateAfterLlm.quotePresented || freshStateAfterLlm.quoteGenerated);
+  if ((HAS_PRICE_CLAIM && !hasValidQuote) || (HAS_AVAILABILITY_CLAIM && !hasValidAvailability)) {
     logWarn('[orchestrator] Hallucination blocked: unverified price or availability claim', { phoneNumber, HAS_PRICE_CLAIM, HAS_AVAILABILITY_CLAIM });
     whatsappSafeReply = 'Para eu confirmar disponibilidade e valores certinhos, me informe as datas de entrada e saída e quantas pessoas vão se hospedar.';
     finalReplyBlocks = null;
@@ -1709,12 +2050,13 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
   // Aplica delay humano antes de retornar resposta da LLM
   await humanDelay();
   logInfo('[orchestrator] processMessage returning', { phoneNumber, resultType: finalReplyBlocks ? 'multi_reply' : 'reply', content: whatsappSafeReply.substring(0, 100) });
+  const quoteGenerated = !!toolState.quoteGenerated;
   if (finalReplyBlocks) {
     finalReplyBlocks.forEach((b) => appendMessage(phoneNumber, 'assistant', b));
-    return { type: 'multi_reply', contents: finalReplyBlocks, sendLocationAfterReply };
+    return { type: 'multi_reply', contents: finalReplyBlocks, sendLocationAfterReply, quoteGenerated };
   }
   appendMessage(phoneNumber, 'assistant', whatsappSafeReply);
-  return { type: 'reply', content: whatsappSafeReply, sendLocationAfterReply };
+  return { type: 'reply', content: whatsappSafeReply, sendLocationAfterReply, quoteGenerated };
 }
 
-module.exports = { processMessage, formatAvailabilityReply, findAlternativeDates, validateDates };
+module.exports = { processMessage, formatAvailabilityReply, findAlternativeDates, validateDates, LLM_TOOLS, executeLlmTool };
