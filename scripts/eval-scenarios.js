@@ -167,11 +167,13 @@ async function scenario(name, fn) {
     assert.strictEqual(isBotSentMessage('5522999998803', 'MSG_HUMAN_999', 'Oi, aqui é a recepção!'), false);
   });
 
-  // 14. Follow-up: elegibilidade e horário comercial
-  await scenario('14. Follow-up seleciona lead ocioso em qualificacao e evita duplicar após envio', () => {
+  // 14. Follow-up estruturado: 2 tentativas iniciais -> move para sem_contato -> reset se cliente voltar
+  await scenario('14. Follow-up executa 2 tentativas iniciais, move para sem_contato e reseta se cliente responder', () => {
+    const { setKanbanStage } = require('../src/utils/context');
     const phone = '5522999998804';
     clearHistory(phone);
     clearHandoff(phone);
+
     // Simula conversa parada há 6 horas em qualificacao
     const sixHoursAgo = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
     getDb().prepare('INSERT INTO conversations (phone_number, role, content, timestamp) VALUES (?, ?, ?, ?)').run(
@@ -179,17 +181,41 @@ async function scenario(name, fn) {
     );
     updateState(phone, { regionAsked: true, adults: 2 });
 
-    const cands1 = getFollowupCandidates(4, 48);
-    assert.ok(cands1.some(c => c.phone_number === phone), 'Lead deveria estar elegível');
+    // Tentativa 1 (após 4h)
+    const cands1 = getFollowupCandidates({ firstDelayHours: 4, secondDelayHours: 24, maxAttempts: 2 });
+    const hit1 = cands1.find(c => c.phone_number === phone);
+    assert.ok(hit1 && hit1.action === 'send' && hit1.nextAttempt === 1, 'Deveria agendar tentativa 1');
 
-    markFollowupSent(phone);
-    const cands2 = getFollowupCandidates(4, 48);
-    assert.ok(!cands2.some(c => c.phone_number === phone), 'Lead não deveria ser elegível após follow-up enviado');
+    markFollowupSent(phone, 1);
+    // Logo após tentativa 1, não deve disparar tentativa 2 ainda
+    const candsWait = getFollowupCandidates({ firstDelayHours: 4, secondDelayHours: 24, maxAttempts: 2 });
+    assert.ok(!candsWait.some(c => c.phone_number === phone), 'Não deveria disparar antes das 24h');
 
-    // Novo texto do usuário limpa followup_sent_at
-    appendMessage(phone, 'user', 'Oi, voltei!');
-    const row = getDb().prepare('SELECT followup_sent_at FROM conversation_state WHERE phone_number = ?').get(phone);
+    // Simula 25h após tentativa 1 -> deve disparar tentativa 2
+    const t25hAgo = new Date(Date.now() - 25 * 3600 * 1000).toISOString();
+    getDb().prepare('UPDATE conversation_state SET followup_sent_at = ? WHERE phone_number = ?').run(t25hAgo, phone);
+    const cands2 = getFollowupCandidates({ firstDelayHours: 4, secondDelayHours: 24, maxAttempts: 2 });
+    const hit2 = cands2.find(c => c.phone_number === phone);
+    assert.ok(hit2 && hit2.action === 'send' && hit2.nextAttempt === 2, 'Deveria agendar tentativa 2');
+
+    // Após tentativa 2 + 25h sem resposta -> deve mover para sem_contato
+    markFollowupSent(phone, 2);
+    getDb().prepare('UPDATE conversation_state SET followup_sent_at = ? WHERE phone_number = ?').run(t25hAgo, phone);
+    const cands3 = getFollowupCandidates({ firstDelayHours: 4, secondDelayHours: 24, maxAttempts: 2 });
+    const hit3 = cands3.find(c => c.phone_number === phone);
+    assert.ok(hit3 && hit3.action === 'move_no_contact', 'Deveria acionar move_no_contact');
+
+    // Move para sem_contato -> para de receber follow-up
+    setKanbanStage(phone, 'sem_contato');
+    const cands4 = getFollowupCandidates({ firstDelayHours: 4, secondDelayHours: 24, maxAttempts: 2 });
+    assert.ok(!cands4.some(c => c.phone_number === phone), 'Lead em sem_contato não recebe novos follow-ups');
+
+    // Se cliente responder, zera tentativas e sai de sem_contato automaticamente
+    appendMessage(phone, 'user', 'Oi, voltei! Quero reservar.');
+    const row = getDb().prepare('SELECT followup_sent_at, followup_attempts, kanban_stage FROM conversation_state WHERE phone_number = ?').get(phone);
     assert.strictEqual(row.followup_sent_at, null);
+    assert.strictEqual(row.followup_attempts, 0);
+    assert.strictEqual(row.kanban_stage, null);
 
     // Checa janela comercial
     assert.strictEqual(isWithinBusinessHours({ followupStartHour: 8, followupEndHour: 21 }, new Date('2026-11-28T15:00:00Z')), true);

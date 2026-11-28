@@ -156,6 +156,15 @@ function getDb() {
       }
       db.prepare('INSERT INTO schema_version (version) VALUES (8)').run();
     }
+    // Migration v9: contador de tentativas de follow-up (followup_attempts)
+    const hasVersion9 = db.prepare('SELECT version FROM schema_version WHERE version = 9').get();
+    if (!hasVersion9) {
+      const cols = db.prepare('PRAGMA table_info(conversation_state)').all();
+      if (!cols.some(c => c.name === 'followup_attempts')) {
+        db.exec('ALTER TABLE conversation_state ADD COLUMN followup_attempts INTEGER DEFAULT 0');
+      }
+      db.prepare('INSERT INTO schema_version (version) VALUES (9)').run();
+    }
   }
   return db;
 }
@@ -224,7 +233,14 @@ function appendMessage(phoneNumber, role, content) {
   stmtInsert().run(phoneNumber, role, content, timestamp);
   if (role === 'user') {
     try {
-      getDb().prepare('UPDATE conversation_state SET followup_sent_at = NULL WHERE phone_number = ?').run(phoneNumber);
+      // Se o cliente voltou a responder, zera o ciclo de follow-up e tira de 'sem_contato' automaticamente
+      getDb().prepare(`
+        UPDATE conversation_state
+        SET followup_sent_at = NULL,
+            followup_attempts = 0,
+            kanban_stage = CASE WHEN kanban_stage = 'sem_contato' THEN NULL ELSE kanban_stage END
+        WHERE phone_number = ?
+      `).run(phoneNumber);
     } catch (_) {}
   }
   return getHistory(phoneNumber);
@@ -244,7 +260,7 @@ function clearHistory(phoneNumber) {
 // --- Structured state management ---
 
 const STAGES = ['greeting', 'collecting', 'quoting', 'confirming', 'handed_off'];
-const KANBAN_STAGES = ['novo', 'qualificacao', 'cotacao', 'fechamento', 'revisao_ia', 'confirmada', 'perdida'];
+const KANBAN_STAGES = ['novo', 'qualificacao', 'cotacao', 'fechamento', 'revisao_ia', 'sem_contato', 'confirmada', 'perdida'];
 
 const stmtGetState = () => getDb().prepare(`
   SELECT phone_number, stage, check_in, check_out, adults, children,
@@ -977,13 +993,15 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
            COALESCE(quote_presented, 0) AS quote_presented,
            COALESCE(quote_generated, 0) AS quote_generated,
            COALESCE(handoff_confirmed, 0) AS handoff_confirmed,
-           kanban_stage, notes
+           kanban_stage, notes,
+           COALESCE(followup_attempts, 0) AS followup_attempts,
+           followup_sent_at
     FROM conversation_state
   `).all();
-  const stateMap = new Map(stateRows.map(r => [r.phone_number, rowToState(r)]));
+  const stateMap = new Map(stateRows.map(r => [r.phone_number, { ...rowToState(r), followupAttempts: Number(r.followup_attempts || 0), followupSentAt: r.followup_sent_at || null }]));
 
-  const stageCounts = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, confirmada: 0, perdida: 0 };
-  const stageValues = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, confirmada: 0, perdida: 0 };
+  const stageCounts = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0 };
+  const stageValues = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0 };
   const roomStats = {};
 
   let totalQuotedValue = 0;
@@ -1042,6 +1060,8 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
       last_role: r.last_role,
       humanTakeover,
       kanbanStage: derived.stage,
+      followupAttempts: st ? (st.followupAttempts || 0) : 0,
+      followupSentAt: st ? (st.followupSentAt || null) : null,
       kanbanManual: derived.manual,
       checkIn: st ? st.checkIn : null,
       checkOut: st ? st.checkOut : null,
@@ -1209,20 +1229,29 @@ function getAiMetrics() {
 }
 
 /**
- * Retorna leads elegíveis para follow-up automático:
- * - última mensagem é do assistant (cliente ficou em silêncio)
- * - ociosidade >= idleHours e <= maxAgeHours
- * - etapa Kanban atual é 'qualificacao' ou 'cotacao'
- * - ainda não recebeu follow-up neste ciclo (followup_sent_at IS NULL)
+ * Retorna ações estruturadas de follow-up para leads nas etapas iniciais
+ * ('novo', 'qualificacao', 'cotacao') cuja última mensagem foi da IA:
+ * - action: 'send' (tentativa 1 após firstDelayHours; tentativa 2..maxAttempts após secondDelayHours)
+ * - action: 'move_no_contact' (após esgotar tentativas e aguardar secondDelayHours sem resposta)
  */
-function getFollowupCandidates(idleHours = 4, maxAgeHours = 48, now = new Date()) {
+function getFollowupCandidates(opts = 4, legacyMaxAgeHours = 48, legacyNow = new Date()) {
+  const cfg = typeof opts === 'object' && opts !== null
+    ? opts
+    : { firstDelayHours: opts, secondDelayHours: 24, maxAttempts: 2, maxAgeHours: legacyMaxAgeHours, now: legacyNow };
+
+  const firstDelayHours = Number(cfg.firstDelayHours ?? 4);
+  const secondDelayHours = Number(cfg.secondDelayHours ?? 24);
+  const maxAttempts = Number(cfg.maxAttempts ?? 2);
+  const maxAgeHours = Number(cfg.maxAgeHours ?? 96);
+  const now = cfg.now instanceof Date ? cfg.now : new Date();
+
   const d = getDb();
   const nowMs = now.getTime();
-  const idleCutoff = new Date(nowMs - idleHours * 3600 * 1000).toISOString();
   const maxAgeCutoff = new Date(nowMs - maxAgeHours * 3600 * 1000).toISOString();
 
   const rows = d.prepare(`
-    SELECT c.phone_number, c.role AS last_role, c.timestamp AS last_message_at, cs.followup_sent_at
+    SELECT c.phone_number, c.role AS last_role, c.timestamp AS last_message_at,
+           cs.followup_sent_at, COALESCE(cs.followup_attempts, 0) AS followup_attempts
     FROM conversations c
     INNER JOIN (
       SELECT phone_number, MAX(id) AS max_id
@@ -1231,34 +1260,65 @@ function getFollowupCandidates(idleHours = 4, maxAgeHours = 48, now = new Date()
     ) latest ON latest.max_id = c.id
     LEFT JOIN conversation_state cs ON cs.phone_number = c.phone_number
     WHERE c.role = 'assistant'
-      AND c.timestamp <= ?
       AND c.timestamp >= ?
-      AND (cs.followup_sent_at IS NULL OR cs.followup_sent_at = '')
-  `).all(idleCutoff, maxAgeCutoff);
+  `).all(maxAgeCutoff);
 
+  const INITIAL_STAGES = new Set(['novo', 'qualificacao', 'cotacao']);
   const candidates = [];
+
   for (const r of rows) {
     const state = getState(r.phone_number);
     const derived = deriveKanbanStage(state, false);
     const stage = derived.stage;
-    if (stage === 'qualificacao' || stage === 'cotacao') {
+    if (!INITIAL_STAGES.has(stage)) continue;
+
+    const attempts = Number(r.followup_attempts || 0);
+    const lastActivityMs = new Date(r.followup_sent_at || r.last_message_at).getTime();
+    if (!Number.isFinite(lastActivityMs)) continue;
+    const idleHours = (nowMs - lastActivityMs) / (3600 * 1000);
+
+    if (attempts === 0 && idleHours >= firstDelayHours) {
       candidates.push({
         phone_number: r.phone_number,
         last_message_at: r.last_message_at,
         kanbanStage: stage,
+        attempts,
+        nextAttempt: 1,
+        action: 'send',
+      });
+    } else if (attempts > 0 && attempts < maxAttempts && idleHours >= secondDelayHours) {
+      candidates.push({
+        phone_number: r.phone_number,
+        last_message_at: r.last_message_at,
+        kanbanStage: stage,
+        attempts,
+        nextAttempt: attempts + 1,
+        action: 'send',
+      });
+    } else if (attempts >= maxAttempts && idleHours >= secondDelayHours) {
+      candidates.push({
+        phone_number: r.phone_number,
+        last_message_at: r.last_message_at,
+        kanbanStage: stage,
+        attempts,
+        nextAttempt: attempts,
+        action: 'move_no_contact',
       });
     }
   }
   return candidates;
 }
 
-function markFollowupSent(phoneNumber) {
+function markFollowupSent(phoneNumber, attemptsCount = 1) {
   const nowIso = new Date().toISOString();
+  const count = Math.max(1, Number(attemptsCount) || 1);
   const existing = getDb().prepare('SELECT phone_number FROM conversation_state WHERE phone_number = ?').get(phoneNumber);
   if (existing) {
-    getDb().prepare('UPDATE conversation_state SET followup_sent_at = ? WHERE phone_number = ?').run(nowIso, phoneNumber);
+    getDb().prepare('UPDATE conversation_state SET followup_sent_at = ?, followup_attempts = ? WHERE phone_number = ?')
+      .run(nowIso, count, phoneNumber);
   } else {
-    getDb().prepare('INSERT INTO conversation_state (phone_number, stage, followup_sent_at) VALUES (?, ?, ?)').run(phoneNumber, 'collecting', nowIso);
+    getDb().prepare('INSERT INTO conversation_state (phone_number, stage, followup_sent_at, followup_attempts) VALUES (?, ?, ?, ?)')
+      .run(phoneNumber, 'collecting', nowIso, count);
   }
 }
 

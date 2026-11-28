@@ -450,6 +450,7 @@
                   <option value="cotacao">Cotação Enviada · IA ativa</option>
                   <option value="fechamento">Fechamento (Equipe) · Pausa IA</option>
                   <option value="revisao_ia">Revisão IA (Alerta) · Pausa IA</option>
+                  <option value="sem_contato">Sem Contato (Follow-up) · IA ativa</option>
                   <option value="confirmada">Reserva Confirmada · Pausa IA</option>
                   <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
                 </select>
@@ -738,6 +739,7 @@
                 <option value="cotacao">Cotação Enviada · IA ativa</option>
                 <option value="fechamento">Fechamento (Equipe) · Pausa IA</option>
                 <option value="revisao_ia">Revisão IA (Alerta) · Pausa IA</option>
+                <option value="sem_contato">Sem Contato (Follow-up) · IA ativa</option>
                 <option value="confirmada">Reserva Confirmada · Pausa IA</option>
                 <option value="perdida">Perdida / Sem Vaga · Pausa IA</option>
               </select>
@@ -938,7 +940,7 @@ function loadAiMetrics(){
   api('/admin/settings').then(function(s){
     if(!s) return;
     currentFollowupEnabled = s.followupEnabled !== false;
-    if($('btn-toggle-followup')) $('btn-toggle-followup').textContent = currentFollowupEnabled ? 'Follow-up: ATIVO (' + (s.followupIdleHours || 4) + 'h)' : 'Follow-up: PAUSADO';
+    if($('btn-toggle-followup')) $('btn-toggle-followup').textContent = currentFollowupEnabled ? 'Follow-up: ATIVO (' + (s.followupIdleHours || 4) + 'h → ' + (s.followupSecondDelayHours || 24) + 'h → Sem Contato)' : 'Follow-up: PAUSADO';
   }).catch(function(){});
 }
 if($('btn-toggle-followup')) $('btn-toggle-followup').addEventListener('click', function(){
@@ -1668,6 +1670,7 @@ var KANBAN_COLS=[
   {id:'cotacao', label:'Cotação Enviada', pausesAi:false},
   {id:'fechamento', label:'Fechamento (Equipe)', pausesAi:true},
   {id:'revisao_ia', label:'Revisão IA (Alerta)', pausesAi:true},
+  {id:'sem_contato', label:'Sem Contato (Follow-up)', pausesAi:false},
   {id:'confirmada', label:'Reserva Confirmada', pausesAi:true},
   {id:'perdida', label:'Perdida / Sem Vaga', pausesAi:true}
 ];
@@ -1784,7 +1787,8 @@ function renderKanbanBoard(){
         var chips=[];
         if(it.checkIn&&it.checkOut) chips.push(fmtISODate(it.checkIn).slice(0,5)+' → '+fmtISODate(it.checkOut).slice(0,5)+(it.nights?' ('+it.nights+'n)':''));
         if(it.adults!=null) chips.push(it.adults+' ad'+(it.children>0?' · '+it.children+' cr':''));
-        var chipsHtml=chips.length?'<div class="k-chips">'+chips.map(function(c){return '<span class="k-chip">'+esc(c)+'</span>'}).join('')+'</div>':'';
+        var fuChip=(it.followupAttempts>0)?('<span class="k-chip followup">Follow-up '+it.followupAttempts+'x</span>'):'';
+        var chipsHtml=(chips.length||fuChip)?'<div class="k-chips">'+chips.map(function(c){return '<span class="k-chip">'+esc(c)+'</span>'}).join('')+fuChip+'</div>':'';
         var noteHtml=it.notes?'<div class="k-note">📝 '+esc(it.notes)+'</div>':'';
         var tm=it.last_message_at?new Date(it.last_message_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
 

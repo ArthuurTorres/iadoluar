@@ -1693,9 +1693,12 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 }
 
 /* Revisão IA Kanban column & Relatórios IA screen */
-.kanban-board { grid-template-columns: repeat(7, minmax(264px, 1fr)); }
+.kanban-board { grid-template-columns: repeat(8, minmax(260px, 1fr)); }
 .k-col[data-stage="revisao_ia"] .k-col-head { border-top-color: #9b2c5c; background: #fff6f9; }
 .k-col[data-stage="revisao_ia"] { background: #f8eff2; border-color: rgba(155, 44, 92, 0.22); }
+.k-col[data-stage="sem_contato"] .k-col-head { border-top-color: #7c6f64; background: #f7f4f0; }
+.k-col[data-stage="sem_contato"] { background: #f2eee9; border-color: rgba(124, 111, 100, 0.24); }
+.k-chip.followup { background: #fff4e5; color: #9a5b13; border: 1px solid rgba(154, 91, 19, 0.2); }
 
 .nav-badge.danger { background: var(--danger); color: #fff; }
 

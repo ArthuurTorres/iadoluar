@@ -12,12 +12,16 @@ const LIMITS = {
   humanDelayMs: { min: 0, max: 20000 },
   interMessageDelayMs: { min: 0, max: 20000 },
   followupIdleHours: { min: 1, max: 72 },
+  followupSecondDelayHours: { min: 2, max: 120 },
+  followupMaxAttempts: { min: 1, max: 3 },
   followupStartHour: { min: 0, max: 23 },
   followupEndHour: { min: 1, max: 24 },
 };
 
 const DEFAULT_FOLLOWUP_MESSAGE =
-  'Olá! Passando só para saber se ainda tem interesse na hospedagem no Casarão do Luar. Se quiser ajustar datas ou tirar qualquer dúvida, estou por aqui!';
+  'Olá! Passando só para saber se ficou alguma dúvida sobre as datas ou valores no Casarão do Luar. Se quiser ajustar alguma coisa, estou por aqui!';
+const DEFAULT_FOLLOWUP_MESSAGE_2 =
+  'Oi! Só dando um último toque caso ainda esteja planejando sua viagem para Cabo Frio. Sem pressa alguma — quando quiser retomar, é só me chamar por aqui!';
 
 // Padrão: respeita a variável de ambiente (se existir) para não quebrar deploys antigos.
 const DEFAULTS = {
@@ -27,9 +31,12 @@ const DEFAULTS = {
   interMessageDelayMs: parseInt(process.env.INTER_MESSAGE_DELAY_MS || '2500', 10),
   followupEnabled: process.env.FOLLOWUP_ENABLED !== 'false',
   followupIdleHours: parseInt(process.env.FOLLOWUP_IDLE_HOURS || '4', 10),
+  followupSecondDelayHours: parseInt(process.env.FOLLOWUP_SECOND_DELAY_HOURS || '24', 10),
+  followupMaxAttempts: parseInt(process.env.FOLLOWUP_MAX_ATTEMPTS || '2', 10),
   followupStartHour: parseInt(process.env.FOLLOWUP_START_HOUR || '8', 10),
   followupEndHour: parseInt(process.env.FOLLOWUP_END_HOUR || '21', 10),
   followupMessage: DEFAULT_FOLLOWUP_MESSAGE,
+  followupMessage2: DEFAULT_FOLLOWUP_MESSAGE_2,
 };
 
 function readJson() {
@@ -63,6 +70,9 @@ function getSettings() {
   if (typeof stored.followupMessage === 'string' && stored.followupMessage.trim()) {
     result.followupMessage = stored.followupMessage.trim().slice(0, 600);
   }
+  if (typeof stored.followupMessage2 === 'string' && stored.followupMessage2.trim()) {
+    result.followupMessage2 = stored.followupMessage2.trim().slice(0, 600);
+  }
   return result;
 }
 
@@ -78,9 +88,9 @@ function updateSettings(patch) {
       next.followupEnabled = raw;
       continue;
     }
-    if (key === 'followupMessage' && typeof raw === 'string') {
+    if ((key === 'followupMessage' || key === 'followupMessage2') && typeof raw === 'string') {
       const cleaned = raw.trim().slice(0, 600);
-      if (cleaned) next.followupMessage = cleaned;
+      if (cleaned) next[key] = cleaned;
       continue;
     }
     if (!LIMITS[key]) continue;

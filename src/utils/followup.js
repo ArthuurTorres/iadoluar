@@ -1,4 +1,4 @@
-const { getFollowupCandidates, markFollowupSent, appendMessage } = require('./context');
+const { getFollowupCandidates, markFollowupSent, setKanbanStage, appendMessage } = require('./context');
 const { getSettings } = require('./settings');
 const { shouldSilence } = require('./handoff');
 const iaSwitch = require('./switch');
@@ -23,40 +23,67 @@ function isWithinBusinessHours(settings, date = new Date()) {
 }
 
 /**
- * Processa um ciclo de follow-up para leads ociosos em qualificacao ou cotacao.
- * Respeita horário comercial (BRT), switch global da IA, handoff humano e limite de 1 envio por ciclo.
+ * Processa um ciclo estruturado de follow-up:
+ * - Atua SOMENTE nas etapas iniciais (novo, qualificacao, cotacao)
+ * - Envia tentativa 1 após followupIdleHours (padrão 4h)
+ * - Envia tentativa 2 (se followupMaxAttempts >= 2) após followupSecondDelayHours (padrão 24h)
+ * - Após esgotar tentativas e passar followupSecondDelayHours sem resposta, move automaticamente
+ *   o lead para a etapa do Kanban 'sem_contato' ("Sem Contato (Follow-up)")
  */
 async function runFollowupCycle({ dryRun = false, now = new Date() } = {}) {
   const settings = getSettings();
-  if (!settings.followupEnabled) return { sent: 0, skipped: 'disabled' };
-  if (!iaSwitch.isEnabled()) return { sent: 0, skipped: 'ia_disabled' };
-  if (!isWithinBusinessHours(settings, now)) return { sent: 0, skipped: 'outside_business_hours' };
+  if (!settings.followupEnabled) return { sent: 0, movedToNoContact: 0, skipped: 'disabled' };
+  if (!iaSwitch.isEnabled()) return { sent: 0, movedToNoContact: 0, skipped: 'ia_disabled' };
+  if (!isWithinBusinessHours(settings, now)) return { sent: 0, movedToNoContact: 0, skipped: 'outside_business_hours' };
 
-  const candidates = getFollowupCandidates(settings.followupIdleHours, 48, now);
+  const candidates = getFollowupCandidates({
+    firstDelayHours: settings.followupIdleHours,
+    secondDelayHours: settings.followupSecondDelayHours,
+    maxAttempts: settings.followupMaxAttempts,
+    maxAgeHours: 96,
+    now,
+  });
   const eligible = candidates.filter(c => !shouldSilence(c.phone_number));
   if (dryRun) {
-    return { sent: 0, eligibleCount: eligible.length, eligible };
+    return { sent: 0, movedToNoContact: 0, eligibleCount: eligible.length, eligible };
   }
 
   let sent = 0;
+  let movedToNoContact = 0;
+
   for (const lead of eligible) {
     try {
-      const msg = settings.followupMessage;
+      if (lead.action === 'move_no_contact') {
+        setKanbanStage(lead.phone_number, 'sem_contato');
+        movedToNoContact++;
+        logInfo('[followup] Lead movido automaticamente para Sem Contato (Follow-up)', {
+          phoneNumber: lead.phone_number,
+          attempts: lead.attempts,
+          previousStage: lead.kanbanStage,
+        });
+        continue;
+      }
+
+      const msg = lead.nextAttempt >= 2
+        ? (settings.followupMessage2 || settings.followupMessage)
+        : settings.followupMessage;
       const res = await sendText(lead.phone_number, msg);
       if (res && res.success) {
         appendMessage(lead.phone_number, 'assistant', msg);
-        markFollowupSent(lead.phone_number);
+        markFollowupSent(lead.phone_number, lead.nextAttempt);
         sent++;
         logInfo('[followup] Follow-up automático enviado', {
           phoneNumber: lead.phone_number,
+          attempt: lead.nextAttempt,
+          maxAttempts: settings.followupMaxAttempts,
           stage: lead.kanbanStage,
         });
       }
     } catch (err) {
-      logWarn('[followup] Erro ao enviar follow-up', { phoneNumber: lead.phone_number, error: err.message });
+      logWarn('[followup] Erro ao processar follow-up', { phoneNumber: lead.phone_number, error: err.message });
     }
   }
-  return { sent, eligibleCount: eligible.length };
+  return { sent, movedToNoContact, eligibleCount: eligible.length };
 }
 
 let followupTimer = null;
