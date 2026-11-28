@@ -1323,7 +1323,7 @@ app.put('/admin/catalog/:id', requireAdmin, (req, res) => {
 const CHAT_MEDIA_DIR = path.join(__dirname, '..', 'data', 'chat-media');
 
 function saveChatMediaFile(base64, mimetype, origName) {
-  const cleanB64 = String(base64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+  const cleanB64 = String(base64 || '').replace(/^data:[^,]+,/, '').trim();
   if (!cleanB64) return null;
   const mime = String(mimetype || '').toLowerCase();
   let ext = path.extname(String(origName || '')).replace(/[^a-z0-9.]/gi, '').toLowerCase();

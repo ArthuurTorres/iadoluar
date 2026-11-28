@@ -158,7 +158,7 @@ async function sendMedia(phoneNumber, filePath, caption) {
 
 async function sendMediaBase64(phoneNumber, { base64, mimetype, mediatype, fileName, caption }) {
   try {
-    const cleanBase64 = String(base64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+    const cleanBase64 = String(base64 || '').replace(/^data:[^,]+,/, '').trim();
     if (!cleanBase64) return { success: false, error: 'base64 vazio' };
     const safeMime = mimetype || 'application/octet-stream';
     const inferredType = mediatype || (safeMime.startsWith('image/') ? 'image' : (safeMime.startsWith('video/') ? 'video' : 'document'));
@@ -195,7 +195,7 @@ async function sendMediaBase64(phoneNumber, { base64, mimetype, mediatype, fileN
 
 async function sendWhatsAppAudio(phoneNumber, base64Audio) {
   try {
-    const cleanBase64 = String(base64Audio || '').replace(/^data:[^;]+;base64,/, '').trim();
+    const cleanBase64 = String(base64Audio || '').replace(/^data:[^,]+,/, '').trim();
     if (!cleanBase64) return { success: false, error: 'audio base64 vazio' };
 
     const response = await axios.post(
