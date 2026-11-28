@@ -2247,6 +2247,9 @@ app.get('/sw.js', (_req, res) => {
 app.get('/resources.js', (_req, res) => {
   res.type('application/javascript').sendFile(path.join(__dirname, '..', 'public', 'resources.js'));
 });
+app.get('/tags.js', (_req, res) => {
+  res.type('application/javascript').sendFile(path.join(__dirname, '..', 'public', 'tags.js'));
+});
 
 // Admin panel (public page; endpoints still require token)
 app.get('/admin.css', (_req, res) => {
