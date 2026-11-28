@@ -161,7 +161,7 @@
       <!-- KPI Strip -->
       <div class="kpi-strip">
         <div class="kpi-tile clickable" id="kpi-handoffs">
-          <div class="kpi-label"><span>Aguardando equipe</span><svg class="ico ico-sm" style="color:var(--brand)"><use href="#i-user"/></svg></div>
+          <div class="kpi-label"><span>Atendimento humano</span><svg class="ico ico-sm" style="color:var(--brand)"><use href="#i-user"/></svg></div>
           <div class="kpi-val" id="kpi-handoff-num">—</div>
           <div class="kpi-foot" id="kpi-handoff-foot">Ver fila prioritária</div>
         </div>
@@ -1313,7 +1313,7 @@ function renderConvList(){
       '<div class="conv-body">'+
       '<div class="conv-top"><span class="conv-phone-txt">'+prettyPhone(c.phone_number)+'</span><span class="conv-time-txt">'+tm+'</span></div>'+
       '<div class="conv-prev">'+esc(c.last_message||'')+'</div>'+
-      '<div class="conv-tags"><span class="pill '+(c.humanTakeover?'pill-warn':'pill-ok')+'">'+(c.humanTakeover?'Aguardando equipe':'IA atendendo')+'</span></div>'+
+      '<div class="conv-tags"><span class="pill '+(c.humanTakeover?'pill-warn':'pill-ok')+'">'+(c.humanTakeover?'👤 Atendimento humano':'IA atendendo')+'</span></div>'+
       '</div>';
     div.addEventListener('click', function(){
       document.querySelectorAll('.conv-row').forEach(function(x){ x.classList.remove('active'); });
@@ -1532,7 +1532,7 @@ function showConversation(phone, humanTakeover){
   $('conv-avatar').textContent=initials(phone);
   $('conv-name').textContent=prettyPhone(phone);
   $('conv-phone').textContent=phone;
-  $('conv-status').textContent=humanTakeover?'Aguardando equipe':'IA atendendo';
+  $('conv-status').textContent=humanTakeover?'👤 Atendimento humano':'IA atendendo';
   $('conv-status').className='pill '+(humanTakeover?'pill-warn':'pill-ok');
   $('conv-reply').placeholder='Responder para '+prettyPhone(phone)+'...';
   syncModeBtns(humanTakeover);
@@ -1605,7 +1605,7 @@ document.querySelectorAll('.mode-btn').forEach(function(b){
       api('/admin/handoffs',{method:'POST',body:{phoneNumber:currentConversation,action:'handoff'}}).then(function(d){
         if(d&&d.ok){
           currentHumanTakeover=true; $('handoff-bar').style.display='flex';
-          $('conv-status').textContent='Aguardando equipe'; $('conv-status').className='pill pill-warn';
+          $('conv-status').textContent='👤 Atendimento humano'; $('conv-status').className='pill pill-warn';
           syncModeBtns(true); showToast('Você assumiu este atendimento','ok'); loadConversations();
         }
       });
@@ -1953,7 +1953,7 @@ function moveKanbanCard(phone, stage){
       if(currentConversation===phone){
         currentHumanTakeover=!!r.aiPaused;
         $('handoff-bar').style.display=r.aiPaused?'flex':'none';
-        $('conv-status').textContent=r.aiPaused?'Aguardando equipe':'IA atendendo';
+        $('conv-status').textContent=r.aiPaused?'👤 Atendimento humano':'IA atendendo';
         $('conv-status').className='pill '+(r.aiPaused?'pill-warn':'pill-ok');
         syncModeBtns(!!r.aiPaused);
       }
@@ -2374,7 +2374,7 @@ function renderModalFolio(state, humanTakeover){
     var avail=state.lastAvailability&&(state.lastAvailability.result||state.lastAvailability);
     var quote=state.lastQuote&&(state.lastQuote.result||state.lastQuote);
     var qParams=state.lastQuote&&state.lastQuote.params?state.lastQuote.params:{};
-    if(humanTakeover||state.handoffConfirmed) stage='Aguardando equipe';
+    if(humanTakeover||state.handoffConfirmed) stage='Atendimento humano';
     else if(state.quotePresented) stage='Cotação enviada';
     else if(quote) stage='Cotação gerada';
     else if(avail) stage=avail.available?'Vaga confirmada':'Sem vaga';
@@ -2387,7 +2387,7 @@ function renderModalFolio(state, humanTakeover){
       $('lm-quote-sub').textContent=sub.join(' · ');
       if(room==='—'&&(quote.room||qParams.room)) room='Suíte '+(quote.room||qParams.room);
     }
-  } else if(humanTakeover){ stage='Aguardando equipe'; }
+  } else if(humanTakeover){ stage='Atendimento humano'; }
   $('lm-room-hero').textContent=room!=='—'?room:'Sem suíte definida';
   $('lm-dates').textContent=dates;
   $('lm-guests').textContent=guests;
@@ -2403,7 +2403,7 @@ function openLeadModal(phone, humanTakeover){
   $('lm-avatar').textContent = initials(phone);
   $('lm-name').textContent = prettyPhone(phone);
   $('lm-phone').textContent = phone;
-  $('lm-status').textContent = modalLeadHuman ? 'Aguardando equipe' : 'IA atendendo';
+  $('lm-status').textContent = modalLeadHuman ? '👤 Atendimento humano' : 'IA atendendo';
   $('lm-status').className = 'pill ' + (modalLeadHuman ? 'pill-warn' : 'pill-ok');
   $('lm-reply').value = '';
   $('lm-msgs').innerHTML = '<div class="empty-note">Carregando conversa...</div>';
@@ -2453,7 +2453,7 @@ $('lm-stage-select').addEventListener('change', function(){
   api('/admin/conversations/' + encodeURIComponent(modalLeadPhone) + '/stage', {method:'POST', body:{stage:st}}).then(function(r){
     if(r && r.ok){
       modalLeadHuman = !!r.aiPaused;
-      $('lm-status').textContent = modalLeadHuman ? 'Aguardando equipe' : 'IA atendendo';
+      $('lm-status').textContent = modalLeadHuman ? '👤 Atendimento humano' : 'IA atendendo';
       $('lm-status').className = 'pill ' + (modalLeadHuman ? 'pill-warn' : 'pill-ok');
       showToast(r.aiPaused ? 'Etapa atualizada · IA pausada' : 'Etapa atualizada · IA ativa', 'ok');
       loadKanban(); loadConversations();

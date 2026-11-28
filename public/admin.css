@@ -1099,18 +1099,7 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 }
 .chat-h-name { font-family: var(--f-mono); font-size: 14px; font-weight: 600; }
 .chat-h-sub { font-family: var(--f-mono); font-size: 11.5px; color: var(--ink-3); }
-.chat-takeover {
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 22px;
-  background: #fef6e7;
-  border-bottom: 1px solid var(--warn-line);
-  color: var(--warn);
-  font-size: 12.5px;
-  font-weight: 600;
-}
+.chat-takeover { display: none !important; }
 .chat-msgs {
   display: none;
   flex: 1;
