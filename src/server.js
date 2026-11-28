@@ -200,6 +200,7 @@ async function transcribeAudioBase64(base64Data, mimetype = 'audio/ogg', provide
 }
 
 const app = express();
+app.set('trust proxy', 1);
 
 // CORS middleware — restringe origem via CORS_ORIGIN quando configurado; sem CORS_ORIGIN, opera same-origin
 const CORS_ORIGIN = (process.env.CORS_ORIGIN || '').trim();

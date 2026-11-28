@@ -1585,7 +1585,8 @@ $('btn-login').addEventListener('click', function(){
       if(typeof connectAdminSse==='function') connectAdminSse();
       showScreen('conversations');
     }else{
-      $('login-feedback').textContent='Token inválido'; $('login-feedback').className='feedback error'; clearToken();
+      var errMsg = (d && d.error && d.error !== 'unauthorized') ? d.error : 'Token inválido';
+      $('login-feedback').textContent=errMsg; $('login-feedback').className='feedback error'; clearToken();
     }
   }).catch(function(){ $('login-feedback').textContent='Erro de conexão'; $('login-feedback').className='feedback error'; clearToken(); });
 });
