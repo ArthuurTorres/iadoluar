@@ -3399,3 +3399,346 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
   .cal-qs-grid { grid-template-columns: 1fr; }
   .cal-inline-kpis { display: none; }
 }
+
+/* ==========================================================================
+   FULL-HEIGHT DRAGGABLE CALENDAR + DEDICATED SIMULADOR & COTAÇÃO SCREEN
+   ========================================================================== */
+.cal-board-hero {
+  position: relative;
+  flex: 1;
+}
+
+.cal-go-sim {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  gap: 5px;
+}
+
+/* Wider day columns so grab-to-pan always has generous horizontal travel */
+.cal-row {
+  grid-template-columns: 224px repeat(var(--cal-days, 21), minmax(72px, 1fr));
+}
+
+.cal-matrix-scroll {
+  max-height: calc(100vh - 138px);
+  min-height: 580px;
+  cursor: grab;
+  touch-action: pan-y;
+}
+.cal-wrap.is-fullscreen .cal-matrix-scroll {
+  max-height: calc(100vh - 110px);
+}
+.cal-cell, .cal-room-row {
+  min-height: 66px;
+}
+
+.cal-pan-pill {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-6px);
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  background: rgba(17, 19, 24, 0.92);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 14px;
+  border-radius: var(--r-pill);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+.cal-pan-pill.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* ── SIMULADOR & COTAÇÃO (DEDICATED INTERACTIVE SCREEN) ── */
+.sim-wrap {
+  max-width: 1240px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.sim-control-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 18px 22px;
+  box-shadow: var(--sh-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sim-presets-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sim-presets-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-3);
+}
+.sim-preset-btn {
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.sim-preset-btn:hover {
+  border-color: var(--brand);
+  color: var(--ink);
+  background: var(--surface);
+}
+.sim-preset-btn.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #ffffff;
+}
+.sim-nights-badge {
+  margin-left: auto;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 11px;
+  border-radius: var(--r-pill);
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.sim-inputs-grid {
+  display: grid;
+  grid-template-columns: 160px 160px 132px 132px 1fr auto;
+  gap: 12px;
+  align-items: end;
+}
+.sim-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.sim-field label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-3);
+}
+.sim-field .input {
+  height: 40px;
+  font-size: 13px;
+}
+.sim-stepper {
+  display: grid;
+  grid-template-columns: 36px 1fr 36px;
+  align-items: center;
+  height: 40px;
+  border: 1px solid var(--line-hi);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+.sim-step-btn {
+  height: 100%;
+  border: none;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.sim-step-btn:hover { background: var(--surface-3); }
+.sim-step-val {
+  text-align: center;
+  font-family: var(--f-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.sim-go-btn {
+  height: 40px;
+  padding: 0 20px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.sim-ages-wrap {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sim-age-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 5px 8px 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.sim-age-seg {
+  display: inline-flex;
+  gap: 3px;
+}
+.sim-age-opt {
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.sim-age-opt.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #ffffff;
+}
+
+.sim-placeholder {
+  background: var(--surface);
+  border: 1px dashed var(--line-hi);
+  border-radius: var(--r-lg);
+  padding: 52px 24px;
+  text-align: center;
+  color: var(--ink-3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.sim-ph-ico {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sim-placeholder h3 { font-size: 17px; color: var(--ink); }
+.sim-placeholder p { max-width: 460px; font-size: 13.5px; }
+
+.sim-results-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.sim-suites-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sim-suites-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sim-suite-card {
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s var(--ease);
+}
+.sim-suite-card:hover {
+  border-color: var(--line-hi);
+  transform: translateY(-1px);
+  box-shadow: var(--sh-sm);
+}
+.sim-suite-card.active {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px rgba(17, 19, 24, 0.1);
+}
+.sim-suite-card.best {
+  border-color: #86efac;
+  background: linear-gradient(135deg, #f0fdf4 0%, #ffffff 100%);
+}
+.sim-suite-card.best.active {
+  border-color: #15803d;
+  box-shadow: 0 0 0 2px rgba(21, 128, 61, 0.16);
+}
+.sim-suite-card.over {
+  border-style: dashed;
+}
+.sim-sc-info { flex: 1; min-width: 0; }
+.sim-sc-name { font-family: var(--f-serif); font-size: 14px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sim-sc-meta { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; }
+.sim-sc-price { font-family: var(--f-mono); font-size: 13px; font-weight: 700; color: #15803d; flex: 0 0 auto; }
+
+.sim-msg-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 18px 20px;
+  box-shadow: var(--sh-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: sticky;
+  top: 16px;
+}
+
+.sim-wa-box {
+  background: #efeae2;
+  border-radius: 14px;
+  padding: 14px;
+  border: 1px solid rgba(17, 19, 24, 0.08);
+}
+.sim-wa-textarea {
+  width: 100%;
+  min-height: 230px;
+  border: none;
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #d9fdd3;
+  color: #111b21;
+  font-family: var(--f-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.sim-wa-textarea:focus { outline: 2px solid #15803d; }
+
+@media (max-width: 1080px) {
+  .sim-inputs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sim-results-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .sim-suites-cards { grid-template-columns: 1fr; }
+}

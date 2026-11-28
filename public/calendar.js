@@ -28,14 +28,29 @@
     loading: false,
     statusFilter: 'all',
     guestQuery: '',
-    // Smart Quote & Recommendation state
-    rec: null, // response from POST /admin/calendar/recommend
+    highlightWindow: null, // { checkIn, checkOut, bestName } when jumping from Simulator to Map
+    fullscreen: false,
+    pan: {
+      active: false,
+      moved: false,
+      pointerId: null,
+      startX: 0,
+      startY: 0,
+      scrollLeft: 0,
+      scrollTop: 0,
+      shiftDays: 0,
+    },
+  };
+
+  var sim = {
+    adults: 2,
+    children: 0,
+    childAges: [], // representative age per child: 1 (0-2), 6 (3-10), 12 (11+)
+    rec: null,
     selectedSuiteName: null,
     includeLink: true,
     includeGreeting: true,
-    fullscreen: false,
-    // Click-and-hold grab-to-pan state
-    pan: { active: false, moved: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 },
+    initialized: false,
   };
 
   function $(id) { return document.getElementById(id); }
@@ -53,6 +68,7 @@
         return fetch(window.location.origin + path, opts).then(function (r) { return r.json().catch(function () { return {}; }); });
       },
       showToast: function (msg) { console.log('[calendar]', msg); },
+      showScreen: function () {},
     };
   }
 
@@ -77,12 +93,6 @@
     if (!iso || iso.length < 10) return '—';
     var p = iso.slice(0, 10).split('-');
     return p[2] + '/' + p[1] + '/' + p[0];
-  }
-
-  function formatShortBR(iso) {
-    if (!iso || iso.length < 10) return '—';
-    var p = iso.slice(0, 10).split('-');
-    return p[2] + '/' + p[1];
   }
 
   function formatCentsBRL(cents) {
@@ -112,13 +122,6 @@
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   }
 
-  function parseChildrenAges(raw) {
-    return String(raw || '')
-      .split(/[\s,;e]+/i)
-      .map(function (t) { return parseInt(t, 10); })
-      .filter(function (n) { return Number.isFinite(n) && n >= 0 && n <= 17; });
-  }
-
   function buildDaysList() {
     var arr = [];
     var today = todayIso();
@@ -145,43 +148,9 @@
     return state.rooms.find(function (r) { return String(r.id) === String(placeId); }) || null;
   }
 
-  function hasBookingConflict(placeId, checkIn, checkOut) {
-    for (var i = 0; i < state.bookings.length; i++) {
-      var b = state.bookings[i];
-      if (String(b.placeId) !== String(placeId)) continue;
-      if (b.status === 'canceled') continue;
-      if (b.checkIn < checkOut && b.checkOut > checkIn) return b;
-    }
-    return null;
-  }
-
-  function isRoomAvailableLocal(room, checkIn, checkOut, totalGuests) {
-    if (totalGuests && room.capacity && totalGuests > room.capacity) return false;
-    if (hasBookingConflict(room.id, checkIn, checkOut)) return false;
-    var ptAvail = state.availabilities && state.availabilities[String(room.placeTypeId)];
-    if (ptAvail) {
-      var nights = diffDaysIso(checkIn, checkOut);
-      for (var i = 0; i < nights; i++) {
-        var dt = addDaysIso(checkIn, i);
-        if (typeof ptAvail[dt] === 'number' && ptAvail[dt] <= 0) return false;
-      }
-    }
-    return true;
-  }
-
-  function findNearestAvailableWindow(nights, totalGuests, afterIso) {
-    var maxShift = Math.max(14, state.daysCount - nights);
-    for (var offset = 1; offset <= maxShift; offset++) {
-      var candIn = addDaysIso(afterIso, offset);
-      var candOut = addDaysIso(candIn, nights);
-      var avail = state.rooms.filter(function (r) {
-        return isRoomAvailableLocal(r, candIn, candOut, totalGuests);
-      });
-      if (avail.length > 0) return { checkIn: candIn, checkOut: candOut, rooms: avail };
-    }
-    return null;
-  }
-
+  // =========================================================================
+  // 1. MAPA DE RESERVAS (CALENDÁRIO HOSPEDINN)
+  // =========================================================================
   function load(forceRefresh) {
     var endDate = addDaysIso(state.startDate, state.daysCount);
     var cacheKey = state.startDate + '|' + endDate;
@@ -354,219 +323,6 @@
     }
   }
 
-  // ── SMART QUOTE & BEST-SUITE RECOMMENDER ──
-  function buildReadyWhatsAppMessage(rec, suite) {
-    if (!rec || !suite) return '';
-    var parts = [];
-    if (state.includeGreeting) {
-      var greet = rec.guestName ? ('Olá, ' + rec.guestName + '! Tudo bem? 😊') : 'Olá! Tudo bem? 😊';
-      parts.push(greet);
-      parts.push('Temos disponibilidade para as datas solicitadas! A melhor opção para o seu grupo é a *Suíte ' + suite.name + '*:');
-      parts.push('');
-    }
-    if (suite.baseQuoteText) {
-      parts.push(suite.baseQuoteText);
-    } else {
-      parts.push('📅 Check-in: ' + rec.checkInBR + ' (a partir das 14h)');
-      parts.push('📅 Check-out: ' + rec.checkOutBR + ' (até as 12h)');
-      parts.push('✨ Suíte: ' + suite.name + ' (até ' + suite.capacity + ' pessoas)');
-      parts.push('⚠️ Período fora da tabela automática — confirmar valor com a recepção.');
-    }
-    if (state.includeLink && suite.link) {
-      parts.push('');
-      parts.push('📸 Ver fotos e detalhes da Suíte ' + suite.name + ':');
-      parts.push(suite.link);
-    }
-    if (state.includeGreeting) {
-      parts.push('');
-      parts.push('Ficou alguma dúvida ou podemos garantir essa reserva para você? 🏡✨');
-    }
-    return parts.join('\n');
-  }
-
-  function runRecommend(checkIn, checkOut, adults, childrenAges, guestName) {
-    if (!checkIn || !checkOut || checkOut <= checkIn) {
-      bridge().showToast('Informe check-in e check-out válidos', 'error');
-      return;
-    }
-
-    var btn = $('cal-find-btn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Consultando...'; }
-
-    // Jump calendar window if dates are outside current view
-    var needReload = checkIn < state.startDate || checkOut > addDaysIso(state.startDate, state.daysCount);
-    if (needReload) {
-      state.startDate = addDaysIso(checkIn, -2);
-      syncControls();
-      load(false);
-    }
-
-    bridge().api('/admin/calendar/recommend', {
-      method: 'POST',
-      body: { checkIn: checkIn, checkOut: checkOut, adults: adults, childrenAges: childrenAges, guestName: guestName },
-    }).then(function (d) {
-      if (btn) { btn.disabled = false; btn.innerHTML = '<svg class="ico ico-sm"><use href="#i-search"/></svg> Ver vagas &amp; cotar'; }
-      if (!d || !d.ok) {
-        bridge().showToast((d && d.error) || 'Não foi possível consultar o Hospedin', 'error');
-        return;
-      }
-      state.rec = d;
-      state.selectedSuiteName = d.bestSuite ? d.bestSuite.name : null;
-      renderAll();
-    }).catch(function () {
-      if (btn) { btn.disabled = false; btn.innerHTML = '<svg class="ico ico-sm"><use href="#i-search"/></svg> Ver vagas &amp; cotar'; }
-      bridge().showToast('Erro de conexão ao consultar vagas', 'error');
-    });
-  }
-
-  function renderQuoteStudio() {
-    var box = $('cal-finder-result');
-    var clearBtn = $('cal-find-clear');
-    if (!box) return;
-
-    if (!state.rec) {
-      box.style.display = 'none';
-      if (clearBtn) clearBtn.style.display = 'none';
-      return;
-    }
-    if (clearBtn) clearBtn.style.display = 'inline-flex';
-    box.style.display = 'block';
-
-    var rec = state.rec;
-    var allAvail = (rec.recommended || []).concat(rec.oversized || []);
-
-    if (!rec.available || allAvail.length === 0) {
-      var nearest = findNearestAvailableWindow(rec.nights, rec.totalGuests, rec.checkIn);
-      box.innerHTML =
-        '<div class="cal-qs-empty">' +
-          '<div>' +
-            '<strong>Nenhuma suíte disponível para ' + rec.checkInBR + ' → ' + rec.checkOutBR + '</strong>' +
-            '<div class="cal-qs-sub">' + rec.nights + ' ' + (rec.nights === 1 ? 'noite' : 'noites') + ' · ' + rec.totalGuests + ' ' + (rec.totalGuests === 1 ? 'pessoa' : 'pessoas') + '</div>' +
-            (nearest ? '<div class="cal-qs-alt">Próxima janela livre: <strong>' + formatDateBR(nearest.checkIn) + ' → ' + formatDateBR(nearest.checkOut) + '</strong> (' + nearest.rooms.length + ' suíte' + (nearest.rooms.length > 1 ? 's' : '') + ')</div>' : '') +
-          '</div>' +
-          (nearest ? '<button type="button" class="btn btn-brand btn-sm" id="cal-jump-nearest">Consultar ' + formatShortBR(nearest.checkIn) + ' → ' + formatShortBR(nearest.checkOut) + '</button>' : '') +
-        '</div>';
-
-      if (nearest && $('cal-jump-nearest')) {
-        $('cal-jump-nearest').addEventListener('click', function () {
-          $('cal-find-in').value = nearest.checkIn;
-          $('cal-find-out').value = nearest.checkOut;
-          runRecommend(nearest.checkIn, nearest.checkOut, rec.adults, rec.childrenAges, rec.guestName);
-        });
-      }
-      return;
-    }
-
-    var activeSuite = allAvail.find(function (s) { return s.name === state.selectedSuiteName; }) || rec.bestSuite || allAvail[0];
-    var isBest = rec.bestSuite && activeSuite.name === rec.bestSuite.name;
-    var msgText = buildReadyWhatsAppMessage(rec, activeSuite);
-
-    var bestPriceHtml = (activeSuite.quote && activeSuite.quote.ok)
-      ? '<div class="cal-qs-price"><strong>' + formatBRL(activeSuite.quote.total) + '</strong><span>' + formatBRL(activeSuite.quote.averageNightly) + '/noite · ' + rec.nights + 'n</span></div>'
-      : '<div class="cal-qs-price"><strong>Sob consulta</strong><span>Fora da tabela</span></div>';
-
-    var thumbHtml = activeSuite.imageUrl
-      ? '<img src="' + escHtml(activeSuite.imageUrl) + '" alt="Suíte ' + escHtml(activeSuite.name) + '" class="cal-qs-thumb">'
-      : '<div class="cal-qs-thumb-ph">' + escHtml(activeSuite.name.slice(0, 2).toUpperCase()) + '</div>';
-
-    var otherIdealHtml = (rec.recommended || []).map(function (s) {
-      var sel = s.name === activeSuite.name;
-      var bestTag = (rec.bestSuite && s.name === rec.bestSuite.name) ? '★ ' : '';
-      return '<button type="button" class="cal-qs-chip' + (sel ? ' active' : '') + '" data-suite="' + escHtml(s.name) + '">' +
-        bestTag + escHtml(s.name) + ' <small>' + s.capacity + 'p</small>' +
-      '</button>';
-    }).join('');
-
-    var oversizedHtml = (rec.oversized || []).length
-      ? '<div class="cal-qs-over"><span class="cal-qs-over-lbl">Suítes maiores (upgrade):</span>' +
-        rec.oversized.map(function (s) {
-          var sel = s.name === activeSuite.name;
-          return '<button type="button" class="cal-qs-chip over' + (sel ? ' active' : '') + '" data-suite="' + escHtml(s.name) + '">' +
-            escHtml(s.name) + ' <small>' + s.capacity + 'p</small>' +
-          '</button>';
-        }).join('') + '</div>'
-      : '';
-
-    box.innerHTML =
-      '<div class="cal-qs-grid">' +
-        '<!-- Left: Best Suite Hero + Available Chips -->' +
-        '<div class="cal-qs-left">' +
-          '<div class="cal-qs-hero">' +
-            thumbHtml +
-            '<div class="cal-qs-hero-info">' +
-              '<div class="cal-qs-badges">' +
-                (isBest ? '<span class="cal-qs-best-badge">★ Melhor para este grupo</span>' : '<span class="cal-qs-alt-badge">Suíte selecionada</span>') +
-                '<span class="cal-qs-fit">' + escHtml(activeSuite.fitReason) + '</span>' +
-              '</div>' +
-              '<div class="cal-qs-name">Suíte ' + escHtml(activeSuite.name) + ' <small>até ' + activeSuite.capacity + ' pax</small></div>' +
-              '<div class="cal-qs-dates">' + rec.checkInBR + ' → ' + rec.checkOutBR + ' · ' + rec.nights + ' ' + (rec.nights === 1 ? 'noite' : 'noites') + ' · ' + rec.totalGuests + ' ' + (rec.totalGuests === 1 ? 'pessoa' : 'pessoas') + '</div>' +
-            '</div>' +
-            bestPriceHtml +
-          '</div>' +
-
-          '<div class="cal-qs-list-block">' +
-            '<div class="cal-qs-list-lbl">Disponíveis (' + allAvail.length + ') — clique para trocar a suíte da cotação:</div>' +
-            '<div class="cal-qs-chips">' + otherIdealHtml + '</div>' +
-            oversizedHtml +
-          '</div>' +
-        '</div>' +
-
-        '<!-- Right: Ready-to-send WhatsApp Message -->' +
-        '<div class="cal-qs-right">' +
-          '<div class="cal-qs-msg-head">' +
-            '<span class="cal-qs-msg-title">Mensagem de cotação pronta</span>' +
-            '<div class="cal-qs-toggles">' +
-              '<label class="cal-qs-chk"><input type="checkbox" id="cal-qs-link"' + (state.includeLink ? ' checked' : '') + '> Link fotos</label>' +
-              '<label class="cal-qs-chk"><input type="checkbox" id="cal-qs-greet"' + (state.includeGreeting ? ' checked' : '') + '> Saudação</label>' +
-            '</div>' +
-          '</div>' +
-          '<textarea id="cal-qs-textarea" class="cal-qs-textarea" rows="8" spellcheck="false">' + escHtml(msgText) + '</textarea>' +
-          '<div class="cal-qs-msg-foot">' +
-            (activeSuite.link ? '<a href="' + escHtml(activeSuite.link) + '" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Ver catálogo ↗</a>' : '<span></span>') +
-            '<button type="button" class="btn btn-brand btn-sm" id="cal-qs-copy"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar mensagem pronta</button>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
-
-    // Bind suite selector chips
-    box.querySelectorAll('.cal-qs-chip').forEach(function (chip) {
-      chip.addEventListener('click', function () {
-        state.selectedSuiteName = chip.dataset.suite;
-        renderQuoteStudio();
-      });
-    });
-
-    if ($('cal-qs-link')) {
-      $('cal-qs-link').addEventListener('change', function () {
-        state.includeLink = this.checked;
-        if ($('cal-qs-textarea')) $('cal-qs-textarea').value = buildReadyWhatsAppMessage(rec, activeSuite);
-      });
-    }
-    if ($('cal-qs-greet')) {
-      $('cal-qs-greet').addEventListener('change', function () {
-        state.includeGreeting = this.checked;
-        if ($('cal-qs-textarea')) $('cal-qs-textarea').value = buildReadyWhatsAppMessage(rec, activeSuite);
-      });
-    }
-    if ($('cal-qs-copy')) {
-      $('cal-qs-copy').addEventListener('click', function () {
-        var txt = $('cal-qs-textarea') ? $('cal-qs-textarea').value : msgText;
-        navigator.clipboard.writeText(txt).then(function () {
-          var b = $('cal-qs-copy');
-          if (b) {
-            b.innerHTML = '<svg class="ico ico-sm"><use href="#i-check"/></svg> Copiada!';
-            setTimeout(function () {
-              if ($('cal-qs-copy')) $('cal-qs-copy').innerHTML = '<svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar mensagem pronta';
-            }, 1800);
-          }
-          bridge().showToast('Mensagem de cotação copiada!', 'ok');
-        }).catch(function () {
-          bridge().showToast('Não foi possível copiar', 'error');
-        });
-      });
-    }
-  }
-
   function bookingMatchesFilters(b) {
     if (state.statusFilter !== 'all' && b.status !== state.statusFilter) return false;
     if (state.guestQuery) {
@@ -580,7 +336,6 @@
   function renderAll() {
     var days = buildDaysList();
     renderKpis(days);
-    renderQuoteStudio();
 
     var matrix = $('cal-matrix');
     if (!matrix) return;
@@ -641,8 +396,8 @@
       var occRatio = state.rooms.length > 0 ? Math.round((busyCount / state.rooms.length) * 100) : 0;
 
       var hd = document.createElement('div');
-      var inSearch = state.rec && day.iso >= state.rec.checkIn && day.iso < state.rec.checkOut;
-      hd.className = 'cal-day-hd' + (day.isWeekend ? ' wknd' : '') + (day.isToday ? ' today' : '') + (inSearch ? ' in-search' : '');
+      var inHl = state.highlightWindow && day.iso >= state.highlightWindow.checkIn && day.iso < state.highlightWindow.checkOut;
+      hd.className = 'cal-day-hd' + (day.isWeekend ? ' wknd' : '') + (day.isToday ? ' today' : '') + (inHl ? ' in-search' : '');
       hd.dataset.dayIdx = String(dayIdx);
       var freeCls = freeCount === 0 ? ' zero' : (freeCount <= 2 ? ' low' : '');
       var barCls = occRatio >= 88 ? ' full' : (occRatio >= 50 ? ' mid' : '');
@@ -661,28 +416,11 @@
     var windowEnd = addDaysIso(days[days.length - 1].iso, 1);
     var hasActiveFilter = state.statusFilter !== 'all' || Boolean(state.guestQuery);
 
-    var recAvailSet = new Set();
-    var recBestNorm = state.rec && state.rec.bestSuite ? normName(state.rec.bestSuite.name) : '';
-    if (state.rec) {
-      (state.rec.recommended || []).concat(state.rec.oversized || []).forEach(function (s) {
-        recAvailSet.add(normName(s.name));
-      });
-    }
-
     state.rooms.forEach(function (room) {
       var cleanName = room.typeTitle || room.title.replace(/^Suite\s*\d+\s*-\s*/i, '').trim();
-      var roomNorm = normName(cleanName);
+      var isBestHl = state.highlightWindow && state.highlightWindow.bestName && normName(cleanName) === normName(state.highlightWindow.bestName);
       var row = document.createElement('div');
-      var matchCls = '';
-      var isAvailRec = false;
-      var isBestRoom = false;
-
-      if (state.rec) {
-        isAvailRec = recAvailSet.has(roomNorm);
-        isBestRoom = Boolean(recBestNorm && roomNorm === recBestNorm);
-        matchCls = isBestRoom ? ' match-best' : (isAvailRec ? ' match-avail' : ' match-unavail');
-      }
-      row.className = 'cal-row cal-room-row' + matchCls;
+      row.className = 'cal-row cal-room-row' + (isBestHl ? ' match-best' : '');
       row.dataset.placeId = String(room.id);
 
       var roomBusyDays = 0;
@@ -697,20 +435,13 @@
       var roomOccPct = Math.round((roomBusyDays / days.length) * 100);
       var suiteNum = String(room.code || '').padStart(2, '0');
 
-      var tagHtml = '';
-      if (state.rec) {
-        if (isBestRoom) tagHtml = '<span class="cal-room-tag best">★ Melhor</span>';
-        else if (isAvailRec) tagHtml = '<span class="cal-room-tag ok">Livre</span>';
-        else tagHtml = '<span class="cal-room-tag muted">' + (state.rec.totalGuests > (room.capacity || 2) ? 'Máx ' + (room.capacity || 2) + 'p' : 'Ocupada') + '</span>';
-      }
-
       var roomCell = document.createElement('div');
       roomCell.className = 'cal-room-cell';
       roomCell.innerHTML =
         '<div class="cal-room-top">' +
           '<span class="cal-room-num">' + escHtml(suiteNum) + '</span>' +
           '<span class="cal-room-title" title="' + escHtml(room.title) + '">' + escHtml(cleanName) + '</span>' +
-          tagHtml +
+          (isBestHl ? '<span class="cal-room-tag best">★ Melhor</span>' : '') +
         '</div>' +
         '<div class="cal-room-meta">' +
           '<span>até ' + (room.capacity || 2) + ' pax</span>' +
@@ -723,10 +454,10 @@
 
       days.forEach(function (day, dayIdx) {
         var cell = document.createElement('div');
-        var inSearch = state.rec && day.iso >= state.rec.checkIn && day.iso < state.rec.checkOut;
-        cell.className = 'cal-cell' + (day.isWeekend ? ' wknd' : '') + (day.isToday ? ' today' : '') + (inSearch ? ' in-search' : '');
+        var inHl = state.highlightWindow && day.iso >= state.highlightWindow.checkIn && day.iso < state.highlightWindow.checkOut;
+        cell.className = 'cal-cell' + (day.isWeekend ? ' wknd' : '') + (day.isToday ? ' today' : '') + (inHl ? ' in-search' : '');
         cell.dataset.dayIdx = String(dayIdx);
-        cell.addEventListener('mouseenter', function () { highlightColumn(dayIdx); });
+        cell.addEventListener('mouseenter', function () { if (!state.pan.active) highlightColumn(dayIdx); });
         row.appendChild(cell);
       });
 
@@ -762,6 +493,7 @@
 
         var bar = document.createElement('button');
         bar.type = 'button';
+        bar.draggable = false;
         bar.className = 'cal-bar ' + meta.cls +
           (clippedStart ? ' clip-l' : '') +
           (clippedEnd ? ' clip-r' : '') +
@@ -812,43 +544,92 @@
     if (hd) hd.classList.add('col-hover');
   }
 
-  // ── CLICK-AND-HOLD GRAB-TO-PAN ON CALENDAR MATRIX ──
+  // ── UNIVERSAL CLICK-AND-HOLD GRAB-TO-PAN (SCROLL + EDGE DATE-SHIFT) ──
   function initGrabToPan() {
     var scroller = $('cal-matrix-scroll');
+    var panPill = $('cal-pan-pill');
     if (!scroller) return;
 
-    scroller.addEventListener('mousedown', function (ev) {
+    scroller.addEventListener('dragstart', function (ev) { ev.preventDefault(); });
+
+    scroller.addEventListener('pointerdown', function (ev) {
       if (ev.button !== 0) return;
       state.pan.active = true;
       state.pan.moved = false;
+      state.pan.pointerId = ev.pointerId;
       state.pan.startX = ev.clientX;
       state.pan.startY = ev.clientY;
       state.pan.scrollLeft = scroller.scrollLeft;
       state.pan.scrollTop = scroller.scrollTop;
+      state.pan.shiftDays = 0;
       scroller.classList.add('is-grabbing');
       hideTooltip();
     });
 
-    window.addEventListener('mousemove', function (ev) {
+    window.addEventListener('pointermove', function (ev) {
       if (!state.pan.active) return;
       var dx = ev.clientX - state.pan.startX;
       var dy = ev.clientY - state.pan.startY;
-      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      if (!state.pan.moved && (Math.abs(dx) > 5 || Math.abs(dy) > 5)) {
         state.pan.moved = true;
+        try { scroller.setPointerCapture(state.pan.pointerId); } catch (e) {}
       }
-      if (state.pan.moved) {
-        ev.preventDefault();
-        scroller.scrollLeft = state.pan.scrollLeft - dx;
-        scroller.scrollTop = state.pan.scrollTop - dy;
-      }
-    });
+      if (!state.pan.moved) return;
 
-    window.addEventListener('mouseup', function () {
+      ev.preventDefault();
+      var maxScrollX = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+      var desiredX = state.pan.scrollLeft - dx;
+      scroller.scrollLeft = Math.max(0, Math.min(maxScrollX, desiredX));
+      scroller.scrollTop = state.pan.scrollTop - dy;
+
+      // If dragging beyond scroll bounds (or on ultra-wide screen with no overflow), shift dates!
+      var overshoot = 0;
+      if (desiredX < -36) overshoot = desiredX; // negative = go earlier
+      else if (desiredX > maxScrollX + 36) overshoot = desiredX - maxScrollX; // positive = go later
+
+      var daysShift = overshoot !== 0 ? Math.round(overshoot / 52) : 0;
+      state.pan.shiftDays = daysShift;
+
+      if (panPill) {
+        if (daysShift !== 0) {
+          panPill.textContent = daysShift < 0
+            ? ('← Solte para voltar ' + Math.abs(daysShift) + (Math.abs(daysShift) === 1 ? ' dia' : ' dias'))
+            : ('Solte para avançar ' + daysShift + (daysShift === 1 ? ' dia' : ' dias') + ' →');
+          panPill.classList.add('show');
+        } else {
+          panPill.classList.remove('show');
+        }
+      }
+    }, { passive: false });
+
+    function finishPan() {
       if (!state.pan.active) return;
+      var shift = state.pan.shiftDays;
+      var wasMoved = state.pan.moved;
       state.pan.active = false;
+      state.pan.shiftDays = 0;
       scroller.classList.remove('is-grabbing');
-      setTimeout(function () { state.pan.moved = false; }, 30);
-    });
+      if (panPill) panPill.classList.remove('show');
+      try {
+        if (state.pan.pointerId != null) scroller.releasePointerCapture(state.pan.pointerId);
+      } catch (e) {}
+      state.pan.pointerId = null;
+
+      if (shift !== 0) {
+        state.startDate = addDaysIso(state.startDate, shift);
+        syncControls();
+        load(false);
+      }
+
+      if (wasMoved) {
+        setTimeout(function () { state.pan.moved = false; }, 60);
+      } else {
+        state.pan.moved = false;
+      }
+    }
+
+    window.addEventListener('pointerup', finishPan);
+    window.addEventListener('pointercancel', finishPan);
   }
 
   // ── FLOATING HOVER TOOLTIP ──
@@ -1001,21 +782,369 @@
     if (btn) btn.classList.toggle('active', state.fullscreen);
   }
 
+  // =========================================================================
+  // 2. SIMULADOR & COTAÇÃO (DEDICATED INTERACTIVE SCREEN)
+  // =========================================================================
+  function updateSimNightsBadge() {
+    var badge = $('sim-nights-badge');
+    if (!badge) return;
+    var cIn = $('sim-in')?.value;
+    var cOut = $('sim-out')?.value;
+    if (cIn && cOut && cOut > cIn) {
+      var n = diffDaysIso(cIn, cOut);
+      badge.textContent = n + (n === 1 ? ' noite' : ' noites');
+    } else {
+      badge.textContent = 'Datas inválidas';
+    }
+  }
+
+  function applySimPreset(preset) {
+    var today = todayIso();
+    var now = new Date();
+    var dow = now.getDay(); // 0=Sun..6=Sat
+    var cIn, cOut;
+
+    if (preset === 'this-wknd') {
+      var daysToFri = (5 - dow + 7) % 7;
+      cIn = addDaysIso(today, daysToFri);
+      cOut = addDaysIso(cIn, 2);
+    } else if (preset === 'next-wknd') {
+      var daysToNextFri = ((5 - dow + 7) % 7) + 7;
+      cIn = addDaysIso(today, daysToNextFri);
+      cOut = addDaysIso(cIn, 2);
+    } else if (preset === '3-nights') {
+      cIn = addDaysIso(today, 1);
+      cOut = addDaysIso(cIn, 3);
+    } else if (preset === '7-nights') {
+      cIn = addDaysIso(today, 1);
+      cOut = addDaysIso(cIn, 7);
+    }
+
+    if (cIn && cOut) {
+      if ($('sim-in')) $('sim-in').value = cIn;
+      if ($('sim-out')) $('sim-out').value = cOut;
+      updateSimNightsBadge();
+    }
+  }
+
+  function renderSimChildAges() {
+    var wrap = $('sim-children-ages-wrap');
+    if (!wrap) return;
+    if (sim.children <= 0) {
+      wrap.style.display = 'none';
+      wrap.innerHTML = '';
+      return;
+    }
+    while (sim.childAges.length < sim.children) sim.childAges.push(6);
+    while (sim.childAges.length > sim.children) sim.childAges.pop();
+
+    wrap.style.display = 'flex';
+    wrap.innerHTML = '';
+
+    var lbl = document.createElement('span');
+    lbl.className = 'sim-presets-lbl';
+    lbl.textContent = 'Faixa etária:';
+    wrap.appendChild(lbl);
+
+    var opts = [
+      { age: 1, label: '0–2 (isento)' },
+      { age: 6, label: '3–10 (+R$ 90)' },
+      { age: 12, label: '11+ (+R$ 120)' },
+    ];
+
+    sim.childAges.forEach(function (ageVal, idx) {
+      var chip = document.createElement('div');
+      chip.className = 'sim-age-chip';
+      chip.innerHTML = '<span>Criança ' + (idx + 1) + '</span>';
+      var seg = document.createElement('div');
+      seg.className = 'sim-age-seg';
+
+      opts.forEach(function (o) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'sim-age-opt' + (ageVal === o.age ? ' active' : '');
+        b.textContent = o.label;
+        b.addEventListener('click', function () {
+          sim.childAges[idx] = o.age;
+          renderSimChildAges();
+        });
+        seg.appendChild(b);
+      });
+
+      chip.appendChild(seg);
+      wrap.appendChild(chip);
+    });
+  }
+
+  function buildSimWhatsAppMessage(rec, suite) {
+    if (!rec || !suite) return '';
+    var parts = [];
+    if (sim.includeGreeting) {
+      var greet = rec.guestName ? ('Olá, ' + rec.guestName + '! Tudo bem? 😊') : 'Olá! Tudo bem? 😊';
+      parts.push(greet);
+      parts.push('Temos disponibilidade para as datas solicitadas! A melhor opção para o seu grupo é a *Suíte ' + suite.name + '*:');
+      parts.push('');
+    }
+    if (suite.baseQuoteText) {
+      parts.push(suite.baseQuoteText);
+    } else {
+      parts.push('📅 Check-in: ' + rec.checkInBR + ' (a partir das 14h)');
+      parts.push('📅 Check-out: ' + rec.checkOutBR + ' (até as 12h)');
+      parts.push('✨ Suíte: ' + suite.name + ' (até ' + suite.capacity + ' pessoas)');
+      parts.push('⚠️ Período fora da tabela automática — confirmar valor com a recepção.');
+    }
+    if (sim.includeLink && suite.link) {
+      parts.push('');
+      parts.push('📸 Ver fotos e detalhes da Suíte ' + suite.name + ':');
+      parts.push(suite.link);
+    }
+    if (sim.includeGreeting) {
+      parts.push('');
+      parts.push('Ficou alguma dúvida ou podemos garantir essa reserva para você? 🏡✨');
+    }
+    return parts.join('\n');
+  }
+
+  function runSimulator() {
+    var checkIn = $('sim-in')?.value;
+    var checkOut = $('sim-out')?.value;
+    var guestName = ($('sim-name')?.value || '').trim();
+
+    if (!checkIn || !checkOut || checkOut <= checkIn) {
+      bridge().showToast('Informe check-in e check-out válidos', 'error');
+      return;
+    }
+
+    var btn = $('sim-go-btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Consultando Hospedin...'; }
+
+    var resBox = $('sim-results');
+    if (resBox) {
+      resBox.innerHTML = '<div class="cal-skeleton-wrap"><div class="cal-skel-row head"></div><div class="cal-skel-row"></div><div class="cal-skel-row"></div></div>';
+    }
+
+    bridge().api('/admin/calendar/recommend', {
+      method: 'POST',
+      body: {
+        checkIn: checkIn,
+        checkOut: checkOut,
+        adults: sim.adults,
+        childrenAges: sim.childAges.slice(0, sim.children),
+        guestName: guestName,
+      },
+    }).then(function (d) {
+      if (btn) { btn.disabled = false; btn.innerHTML = '<svg class="ico ico-sm"><use href="#i-sparkles"/></svg> Consultar &amp; Cotar'; }
+      if (!d || !d.ok) {
+        bridge().showToast((d && d.error) || 'Não foi possível consultar o Hospedin', 'error');
+        return;
+      }
+      sim.rec = d;
+      sim.selectedSuiteName = d.bestSuite ? d.bestSuite.name : null;
+      renderSimResults();
+    }).catch(function () {
+      if (btn) { btn.disabled = false; btn.innerHTML = '<svg class="ico ico-sm"><use href="#i-sparkles"/></svg> Consultar &amp; Cotar'; }
+      bridge().showToast('Erro de conexão ao consultar vagas', 'error');
+    });
+  }
+
+  function renderSimResults() {
+    var box = $('sim-results');
+    if (!box || !sim.rec) return;
+
+    var rec = sim.rec;
+    var allAvail = (rec.recommended || []).concat(rec.oversized || []);
+
+    if (!rec.available || allAvail.length === 0) {
+      box.innerHTML =
+        '<div class="cal-qs-empty" style="padding:18px 20px">' +
+          '<div>' +
+            '<strong style="font-size:15px">Nenhuma suíte disponível para ' + rec.checkInBR + ' → ' + rec.checkOutBR + '</strong>' +
+            '<div class="cal-qs-sub" style="margin-top:4px">' + rec.nights + ' ' + (rec.nights === 1 ? 'noite' : 'noites') + ' · ' + rec.totalGuests + ' ' + (rec.totalGuests === 1 ? 'pessoa' : 'pessoas') + '</div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-brand btn-sm" id="sim-view-map-empty">Ver datas no Mapa</button>' +
+        '</div>';
+
+      if ($('sim-view-map-empty')) {
+        $('sim-view-map-empty').addEventListener('click', function () {
+          jumpToCalendarDates(rec.checkIn, rec.checkOut, null);
+        });
+      }
+      return;
+    }
+
+    var activeSuite = allAvail.find(function (s) { return s.name === sim.selectedSuiteName; }) || rec.bestSuite || allAvail[0];
+    var isBest = rec.bestSuite && activeSuite.name === rec.bestSuite.name;
+    var msgText = buildSimWhatsAppMessage(rec, activeSuite);
+
+    var thumbHtml = activeSuite.imageUrl
+      ? '<img src="' + escHtml(activeSuite.imageUrl) + '" alt="Suíte ' + escHtml(activeSuite.name) + '" class="cal-qs-thumb">'
+      : '<div class="cal-qs-thumb-ph">' + escHtml(activeSuite.name.slice(0, 2).toUpperCase()) + '</div>';
+
+    var heroPrice = (activeSuite.quote && activeSuite.quote.ok)
+      ? '<div class="cal-qs-price"><strong>' + formatBRL(activeSuite.quote.total) + '</strong><span>' + formatBRL(activeSuite.quote.averageNightly) + '/noite · ' + rec.nights + 'n</span></div>'
+      : '<div class="cal-qs-price"><strong>Sob consulta</strong><span>Fora da tabela</span></div>';
+
+    var cardsHtml = (rec.recommended || []).map(function (s) {
+      var sel = s.name === activeSuite.name;
+      var best = rec.bestSuite && s.name === rec.bestSuite.name;
+      var pTxt = (s.quote && s.quote.ok) ? formatBRL(s.quote.total) : 'Sob consulta';
+      var t = s.imageUrl
+        ? '<img src="' + escHtml(s.imageUrl) + '" alt="" class="cal-qs-thumb" style="width:42px;height:42px">'
+        : '<div class="cal-qs-thumb-ph" style="width:42px;height:42px;font-size:13px">' + escHtml(s.name.slice(0, 2).toUpperCase()) + '</div>';
+      return '<button type="button" class="sim-suite-card' + (best ? ' best' : '') + (sel ? ' active' : '') + '" data-suite="' + escHtml(s.name) + '">' +
+        t +
+        '<div class="sim-sc-info">' +
+          '<div class="sim-sc-name">Suíte ' + escHtml(s.name) + (best ? ' <span class="cal-qs-best-badge" style="font-size:9.5px;padding:1px 6px">★ Melhor</span>' : '') + '</div>' +
+          '<div class="sim-sc-meta">até ' + s.capacity + ' pax · ' + escHtml(s.fitReason) + '</div>' +
+        '</div>' +
+        '<span class="sim-sc-price">' + pTxt + '</span>' +
+      '</button>';
+    }).join('');
+
+    var overHtml = (rec.oversized || []).length
+      ? '<div class="cal-detail-lbl" style="margin-top:4px">Suítes maiores disponíveis (upgrade)</div>' +
+        '<div class="sim-suites-cards">' +
+        rec.oversized.map(function (s) {
+          var sel = s.name === activeSuite.name;
+          var pTxt = (s.quote && s.quote.ok) ? formatBRL(s.quote.total) : 'Sob consulta';
+          return '<button type="button" class="sim-suite-card over' + (sel ? ' active' : '') + '" data-suite="' + escHtml(s.name) + '">' +
+            '<div class="cal-qs-thumb-ph" style="width:38px;height:38px;font-size:12px">' + escHtml(s.name.slice(0, 2).toUpperCase()) + '</div>' +
+            '<div class="sim-sc-info">' +
+              '<div class="sim-sc-name">Suíte ' + escHtml(s.name) + '</div>' +
+              '<div class="sim-sc-meta">até ' + s.capacity + ' pax · upgrade</div>' +
+            '</div>' +
+            '<span class="sim-sc-price">' + pTxt + '</span>' +
+          '</button>';
+        }).join('') + '</div>'
+      : '';
+
+    box.innerHTML =
+      '<div class="sim-results-grid">' +
+        '<div class="sim-suites-col">' +
+          '<div class="cal-qs-hero" style="padding:16px 18px">' +
+            thumbHtml +
+            '<div class="cal-qs-hero-info">' +
+              '<div class="cal-qs-badges">' +
+                (isBest ? '<span class="cal-qs-best-badge">★ Melhor opção para este grupo</span>' : '<span class="cal-qs-alt-badge">Suíte selecionada</span>') +
+                '<span class="cal-qs-fit">' + escHtml(activeSuite.fitReason) + '</span>' +
+              '</div>' +
+              '<div class="cal-qs-name" style="font-size:18px">Suíte ' + escHtml(activeSuite.name) + ' <small>até ' + activeSuite.capacity + ' pessoas</small></div>' +
+              '<div class="cal-qs-dates">' + rec.checkInBR + ' → ' + rec.checkOutBR + ' · ' + rec.nights + ' ' + (rec.nights === 1 ? 'noite' : 'noites') + ' · ' + rec.totalGuests + ' ' + (rec.totalGuests === 1 ? 'pessoa' : 'pessoas') + '</div>' +
+            '</div>' +
+            heroPrice +
+          '</div>' +
+
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+            '<div class="cal-detail-lbl">Suítes ideais disponíveis (' + (rec.recommended || []).length + ') — clique para alternar</div>' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="sim-view-map"><svg class="ico ico-sm"><use href="#i-calendar"/></svg> Ver datas no Mapa</button>' +
+          '</div>' +
+          '<div class="sim-suites-cards">' + cardsHtml + '</div>' +
+          overHtml +
+        '</div>' +
+
+        '<div class="sim-msg-card">' +
+          '<div class="cal-qs-msg-head">' +
+            '<span class="cal-qs-msg-title">Mensagem de cotação pronta (WhatsApp)</span>' +
+            '<div class="cal-qs-toggles">' +
+              '<label class="cal-qs-chk"><input type="checkbox" id="sim-chk-link"' + (sim.includeLink ? ' checked' : '') + '> Link fotos</label>' +
+              '<label class="cal-qs-chk"><input type="checkbox" id="sim-chk-greet"' + (sim.includeGreeting ? ' checked' : '') + '> Saudação</label>' +
+            '</div>' +
+          '</div>' +
+          '<div class="sim-wa-box">' +
+            '<textarea id="sim-wa-textarea" class="sim-wa-textarea" spellcheck="false">' + escHtml(msgText) + '</textarea>' +
+          '</div>' +
+          '<div class="cal-qs-msg-foot">' +
+            (activeSuite.link ? '<a href="' + escHtml(activeSuite.link) + '" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Abrir catálogo ↗</a>' : '<span></span>') +
+            '<button type="button" class="btn btn-brand" id="sim-copy-btn"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar mensagem pronta</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    box.querySelectorAll('.sim-suite-card').forEach(function (card) {
+      card.addEventListener('click', function () {
+        sim.selectedSuiteName = card.dataset.suite;
+        renderSimResults();
+      });
+    });
+
+    if ($('sim-view-map')) {
+      $('sim-view-map').addEventListener('click', function () {
+        jumpToCalendarDates(rec.checkIn, rec.checkOut, activeSuite.name);
+      });
+    }
+
+    if ($('sim-chk-link')) {
+      $('sim-chk-link').addEventListener('change', function () {
+        sim.includeLink = this.checked;
+        if ($('sim-wa-textarea')) $('sim-wa-textarea').value = buildSimWhatsAppMessage(rec, activeSuite);
+      });
+    }
+    if ($('sim-chk-greet')) {
+      $('sim-chk-greet').addEventListener('change', function () {
+        sim.includeGreeting = this.checked;
+        if ($('sim-wa-textarea')) $('sim-wa-textarea').value = buildSimWhatsAppMessage(rec, activeSuite);
+      });
+    }
+    if ($('sim-copy-btn')) {
+      $('sim-copy-btn').addEventListener('click', function () {
+        var txt = $('sim-wa-textarea') ? $('sim-wa-textarea').value : msgText;
+        navigator.clipboard.writeText(txt).then(function () {
+          var b = $('sim-copy-btn');
+          if (b) {
+            b.innerHTML = '<svg class="ico ico-sm"><use href="#i-check"/></svg> Copiada!';
+            setTimeout(function () {
+              if ($('sim-copy-btn')) $('sim-copy-btn').innerHTML = '<svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar mensagem pronta';
+            }, 1800);
+          }
+          bridge().showToast('Mensagem de cotação copiada!', 'ok');
+        }).catch(function () {
+          bridge().showToast('Não foi possível copiar', 'error');
+        });
+      });
+    }
+  }
+
+  function jumpToCalendarDates(checkIn, checkOut, bestName) {
+    state.highlightWindow = { checkIn: checkIn, checkOut: checkOut, bestName: bestName };
+    state.startDate = addDaysIso(checkIn, -2);
+    bridge().showScreen('calendar');
+    syncControls();
+    load(false);
+  }
+
+  function initSimulator() {
+    if (sim.initialized) return;
+    sim.initialized = true;
+    if ($('sim-in') && !$('sim-in').value) {
+      $('sim-in').value = addDaysIso(todayIso(), 1);
+      $('sim-out').value = addDaysIso(todayIso(), 3);
+    }
+    updateSimNightsBadge();
+  }
+
+  // =========================================================================
+  // 3. BIND EVENTS
+  // =========================================================================
   function bindEvents() {
+    // Calendar navigation
     if ($('cal-prev')) $('cal-prev').addEventListener('click', function () {
       state.startDate = addDaysIso(state.startDate, -Math.max(7, Math.floor(state.daysCount / 2)));
+      syncControls();
       load(false);
     });
     if ($('cal-next')) $('cal-next').addEventListener('click', function () {
       state.startDate = addDaysIso(state.startDate, Math.max(7, Math.floor(state.daysCount / 2)));
+      syncControls();
       load(false);
     });
     if ($('cal-today')) $('cal-today').addEventListener('click', function () {
       state.startDate = addDaysIso(todayIso(), -2);
+      state.highlightWindow = null;
+      syncControls();
       load(false);
     });
     if ($('cal-start-input')) $('cal-start-input').addEventListener('change', function () {
-      if (this.value) { state.startDate = this.value; load(false); }
+      if (this.value) { state.startDate = this.value; syncControls(); load(false); }
     });
 
     var daysSeg = $('cal-days-seg');
@@ -1031,6 +1160,7 @@
 
     if ($('cal-btn-refresh')) $('cal-btn-refresh').addEventListener('click', function () { load(true); });
     if ($('cal-btn-fullscreen')) $('cal-btn-fullscreen').addEventListener('click', toggleFullscreen);
+    if ($('cal-btn-open-sim')) $('cal-btn-open-sim').addEventListener('click', function () { bridge().showScreen('simulator'); });
 
     var stWrap = $('cal-status-filters');
     if (stWrap) {
@@ -1051,21 +1181,6 @@
       });
     }
 
-    if ($('cal-find-btn')) $('cal-find-btn').addEventListener('click', function () {
-      var checkIn = $('cal-find-in').value;
-      var checkOut = $('cal-find-out').value;
-      var adults = Math.max(1, parseInt($('cal-find-guests').value, 10) || 2);
-      var ages = parseChildrenAges($('cal-find-children')?.value);
-      var guestName = ($('cal-find-name')?.value || '').trim();
-      runRecommend(checkIn, checkOut, adults, ages, guestName);
-    });
-
-    if ($('cal-find-clear')) $('cal-find-clear').addEventListener('click', function () {
-      state.rec = null;
-      state.selectedSuiteName = null;
-      renderAll();
-    });
-
     if ($('cd-close')) $('cd-close').addEventListener('click', closeDrawer);
     if ($('cal-detail-modal')) {
       $('cal-detail-modal').addEventListener('click', function (ev) {
@@ -1073,6 +1188,40 @@
       });
     }
 
+    // Simulator events
+    if ($('sim-open-calendar')) $('sim-open-calendar').addEventListener('click', function () { bridge().showScreen('calendar'); });
+    if ($('sim-in')) $('sim-in').addEventListener('change', updateSimNightsBadge);
+    if ($('sim-out')) $('sim-out').addEventListener('change', updateSimNightsBadge);
+
+    document.querySelectorAll('.sim-preset-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('.sim-preset-btn').forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        applySimPreset(btn.dataset.preset);
+      });
+    });
+
+    if ($('sim-ad-minus')) $('sim-ad-minus').addEventListener('click', function () {
+      sim.adults = Math.max(1, sim.adults - 1);
+      $('sim-ad-val').textContent = String(sim.adults);
+    });
+    if ($('sim-ad-plus')) $('sim-ad-plus').addEventListener('click', function () {
+      sim.adults = Math.min(10, sim.adults + 1);
+      $('sim-ad-val').textContent = String(sim.adults);
+    });
+    if ($('sim-ch-minus')) $('sim-ch-minus').addEventListener('click', function () {
+      sim.children = Math.max(0, sim.children - 1);
+      $('sim-ch-val').textContent = String(sim.children);
+      renderSimChildAges();
+    });
+    if ($('sim-ch-plus')) $('sim-ch-plus').addEventListener('click', function () {
+      sim.children = Math.min(8, sim.children + 1);
+      $('sim-ch-val').textContent = String(sim.children);
+      renderSimChildAges();
+    });
+    if ($('sim-go-btn')) $('sim-go-btn').addEventListener('click', runSimulator);
+
+    // Keyboard shortcuts on calendar
     document.addEventListener('keydown', function (ev) {
       var view = $('view-calendar');
       if (!view || !view.classList.contains('active')) return;
@@ -1082,7 +1231,6 @@
       if (ev.key === 'Escape') {
         if ($('cal-detail-modal')?.classList.contains('active')) closeDrawer();
         else if (state.fullscreen) toggleFullscreen();
-        else if (state.rec) { state.rec = null; state.selectedSuiteName = null; renderAll(); }
       } else if (ev.key === 'ArrowLeft') {
         ev.preventDefault();
         $('cal-prev')?.click();
@@ -1096,19 +1244,20 @@
       }
     });
 
-    if ($('cal-find-in') && !$('cal-find-in').value) {
-      $('cal-find-in').value = addDaysIso(todayIso(), 1);
-      $('cal-find-out').value = addDaysIso(todayIso(), 3);
-    }
-
     initGrabToPan();
   }
 
   bindEvents();
 
-  window.HospedinCalendar = { load: load };
+  window.HospedinCalendar = {
+    load: load,
+    initSimulator: initSimulator,
+  };
 
   if ($('view-calendar') && $('view-calendar').classList.contains('active') && localStorage.getItem('admin_token')) {
     load(false);
+  }
+  if ($('view-simulator') && $('view-simulator').classList.contains('active') && localStorage.getItem('admin_token')) {
+    initSimulator();
   }
 })();
