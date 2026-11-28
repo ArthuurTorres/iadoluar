@@ -2,6 +2,7 @@ require('dotenv').config();
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { exec, execSync } = require('child_process');
 const express = require('express');
 const { processMessage } = require('./orchestrator');
@@ -9,8 +10,15 @@ const { sendText, sendTyping, sendLocation } = require('./adapters/evolution');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const iaSwitch = require('./utils/switch');
 const { getSettings, updateSettings } = require('./utils/settings');
-const { listHandoffs, resumeAI, triggerHandoff } = require('./utils/handoff');
-const { clearHistory, appendMessage, markQuotePresented } = require('./utils/context');
+const { listHandoffs, resumeAI, triggerHandoff, clearAllHandoffs } = require('./utils/handoff');
+const {
+  clearHistory,
+  clearAllConversations,
+  listConversations,
+  getConversationMessages,
+  appendMessage,
+  markQuotePresented,
+} = require('./utils/context');
 const promptHistory = require('./utils/promptHistory');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const { parseLines: parseLogLines, summarize: summarizeLogs, CATEGORIES: LOG_CATEGORIES } = require('./utils/logParser');
@@ -171,10 +179,14 @@ async function transcribeAudioBase64(base64Data, mimetype = 'audio/ogg', provide
 
 const app = express();
 
-// CORS middleware — permite requisições de qualquer origem (necessário quando o painel é acessado via IP/hostname diferente de localhost)
+// CORS middleware — restringe origem via CORS_ORIGIN quando configurado; sem CORS_ORIGIN, opera same-origin
+const CORS_ORIGIN = (process.env.CORS_ORIGIN || '').trim();
 app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, x-admin-token');
+  if (CORS_ORIGIN) {
+    res.header('Access-Control-Allow-Origin', CORS_ORIGIN);
+    res.header('Vary', 'Origin');
+  }
+  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-admin-token');
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);
@@ -187,13 +199,58 @@ app.use(express.json({ limit: '10mb' }));
 const PORT = parseInt(process.env.PORT || '4000', 10);
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-function isValidAdminToken(token) {
-  if (!token || typeof token !== 'string' || !token.trim()) return false;
-  return (ADMIN_TOKEN && token === ADMIN_TOKEN) || (ADMIN_PASSWORD && token === ADMIN_PASSWORD);
+const WEBHOOK_SECRET = (process.env.WEBHOOK_SECRET || '').trim();
+
+function safeCompare(a, b) {
+  if (!a || !b || typeof a !== 'string' || typeof b !== 'string') return false;
+  const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
 }
 
-if (!ADMIN_TOKEN) {
+function isValidAdminToken(token) {
+  if (!token || typeof token !== 'string' || !token.trim()) return false;
+  return (Boolean(ADMIN_TOKEN) && safeCompare(token, ADMIN_TOKEN))
+    || (Boolean(ADMIN_PASSWORD) && safeCompare(token, ADMIN_PASSWORD));
+}
+
+function extractAdminToken(req) {
+  const authHeader = req.headers['authorization'];
+  const bearer = typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7).trim()
+    : '';
+  return req.headers['x-admin-token'] || bearer || '';
+}
+
+const adminAuthFailures = new Map();
+const ADMIN_AUTH_WINDOW_MS = 15 * 60 * 1000;
+const ADMIN_AUTH_MAX_FAILURES = 20;
+
+function requireAdmin(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const record = adminAuthFailures.get(ip);
+  if (record && now < record.resetAt && record.count >= ADMIN_AUTH_MAX_FAILURES) {
+    return res.status(429).json({ error: 'Muitas tentativas de autenticação. Tente novamente em alguns minutos.' });
+  }
+  const token = extractAdminToken(req);
+  if (!isValidAdminToken(token)) {
+    if (!record || now >= record.resetAt) {
+      adminAuthFailures.set(ip, { count: 1, resetAt: now + ADMIN_AUTH_WINDOW_MS });
+    } else {
+      record.count += 1;
+    }
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  if (record) adminAuthFailures.delete(ip);
+  return next();
+}
+
+if (!ADMIN_TOKEN && !ADMIN_PASSWORD) {
   logWarn('[server] ADMIN_TOKEN não configurado! Endpoints de admin (/admin/*) ficarão inacessíveis. Defina a variável de ambiente ADMIN_TOKEN.');
+}
+if (!WEBHOOK_SECRET) {
+  logWarn('[server] WEBHOOK_SECRET não configurado! Defina WEBHOOK_SECRET no .env e envie no header x-webhook-secret (ou apikey) para autenticar webhooks.');
 }
 
 const IS_IN_CONTAINER = (process.platform !== 'win32' && require('fs').existsSync('/.dockerenv')) || process.env.DOCKER_CONTAINER === 'true';
@@ -206,32 +263,26 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// Protege todos os endpoints /admin/* (exceto GET /admin que serve o HTML de login)
+app.use('/admin', (req, res, next) => {
+  if (req.method === 'GET' && (req.path === '/' || req.path === '')) return next();
+  return requireAdmin(req, res, next);
+});
+
 // Admin: enable IA explicitly
-app.post('/admin/enable', (req, res) => {
-  const token = req.headers['x-admin-token'] || req.headers['authorization']?.replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
+app.post('/admin/enable', (_req, res) => {
   iaSwitch.enable();
   res.json({ enabled: true, message: 'IA ativada' });
 });
 
 // Admin: disable IA explicitly
 app.post('/admin/disable', (req, res) => {
-  const token = req.headers['x-admin-token'] || req.headers['authorization']?.replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   iaSwitch.disable();
   res.json({ enabled: false, message: 'IA desativada' });
 });
 
 // Admin: toggle IA on/off (legacy)
 app.post('/admin/toggle', (req, res) => {
-  const token = req.headers['x-admin-token'] || req.headers['authorization']?.replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   const enabled = iaSwitch.toggle();
   res.json({
     enabled,
@@ -241,16 +292,20 @@ app.post('/admin/toggle', (req, res) => {
 
 // Admin: get current IA status
 app.get('/admin/status', (req, res) => {
-  const token = req.headers['x-admin-token'] || req.headers['authorization']?.replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   const state = iaSwitch.getState ? iaSwitch.getState() : { enabled: iaSwitch.isEnabled(), toggledAt: null };
   res.json({ enabled: !!state.enabled, toggledAt: state.toggledAt || null });
 });
 
 // Evolution API webhook receiver
 const evolutionWebhookHandler = async (req, res) => {
+  if (WEBHOOK_SECRET) {
+    const provided = String(req.headers['x-webhook-secret'] || req.headers['apikey'] || '').trim();
+    if (!safeCompare(provided, WEBHOOK_SECRET)) {
+      logWarn('[webhook] Rejected unauthorized webhook request', { ip: req.ip || req.socket?.remoteAddress });
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+  }
+
   // Kill switch: if IA is disabled, ack silently without processing
   if (!iaSwitch.isEnabled()) {
     return res.status(200).json({ received: true, ia_disabled: true });
@@ -527,10 +582,6 @@ const VPS_DIR = process.env.VPS_DIR || '~/ia-sdr-pousada';
 let lastRebuildResult = null;
 
 app.post('/admin/rebuild', (req, res) => {
-  const token = req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   if (rebuildInProgress) {
     return res.status(409).json({ error: 'Rebuild já em andamento' });
   }
@@ -571,10 +622,6 @@ app.post('/admin/rebuild', (req, res) => {
 
 // Admin: get rebuild status (polling assíncrono)
 app.get('/admin/rebuild/status', (req, res) => {
-  const token = req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   if (rebuildInProgress) {
     return res.json({ rebuilding: true });
   }
@@ -588,25 +635,12 @@ app.get('/admin/rebuild/status', (req, res) => {
 
 // Admin: clear conversation memory for a specific phone number
 app.post('/admin/clear-memory', (req, res) => {
-  const token = req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   const { phoneNumber } = req.body || {};
   try {
     if (!phoneNumber) {
-      // Limpar TODAS as conversas quando phoneNumber não é fornecido
-      const Database = require('better-sqlite3');
-      const DB_PATH = path.join(__dirname, '..', 'data', 'conversations.db');
-      const database = new Database(DB_PATH);
-      database.prepare('DELETE FROM conversations').run();
-      database.prepare('DELETE FROM conversation_state').run();
-      database.close();
-      // Limpar handoffs também
-      const handoffPath = path.join(__dirname, '..', 'data', 'handoffs.json');
-      if (require('fs').existsSync(handoffPath)) {
-        require('fs').writeFileSync(handoffPath, '{}', 'utf-8');
-      }
+      // Limpar TODAS as conversas, estado e handoffs (incluindo overrides)
+      clearAllConversations();
+      clearAllHandoffs();
       logInfo('[admin] Todas as conversas e handoffs foram apagados via painel');
       return res.json({ ok: true, message: 'Todas as conversas foram apagadas.' });
     }
@@ -625,18 +659,10 @@ app.post('/admin/clear-memory', (req, res) => {
 
 // Admin: temporizadores de conversa (debounce, digitação, delay humano)
 app.get('/admin/settings', (req, res) => {
-  const token = req.query.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   res.json({ settings: getSettings() });
 });
 
 app.post('/admin/settings', (req, res) => {
-  const token = req.body?.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   try {
     const settings = updateSettings(req.body || {});
     res.json({ ok: true, settings });
@@ -648,19 +674,11 @@ app.post('/admin/settings', (req, res) => {
 
 // Admin: contatos em atendimento humano (IA silenciosa)
 app.get('/admin/handoffs', (req, res) => {
-  const token = req.query.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   res.json({ handoffs: listHandoffs() });
 });
 
 // Admin: passar ou devolver a conversa entre humano e IA
 app.post('/admin/handoffs', (req, res) => {
-  const token = req.body?.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   const { phoneNumber, action } = req.body || {};
   const cleaned = String(phoneNumber || '').replace(/\D/g, '');
   if (!/^\d{10,15}$/.test(cleaned)) {
@@ -679,10 +697,6 @@ app.post('/admin/handoffs', (req, res) => {
 
 // Admin: enviar mensagem humana direta para um hóspede
 app.post('/admin/reply/:phone', async (req, res) => {
-  const token = req.body?.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   const phone = String(req.params.phone || '').replace(/\D/g, '');
   if (!/^\d{10,15}$/.test(phone)) {
     return res.status(400).json({ error: 'phoneNumber inválido.' });
@@ -695,14 +709,15 @@ app.post('/admin/reply/:phone', async (req, res) => {
   try {
     // Garante que a conversa está em modo humano enquanto o atendente responde
     triggerHandoff(phone, 'manual_painel');
-    await sendText(phone, msg);
-    // Persiste a mensagem do humano no histórico para aparecer no painel
+    const sent = await sendText(phone, msg);
+    if (!sent || sent.success !== true) {
+      const detail = sent && sent.error ? sent.error : 'Evolution API recusou o envio.';
+      logError('[admin-reply] Evolution API falhou ao enviar mensagem', { phone, error: detail });
+      return res.status(502).json({ ok: false, phone, sent: false, error: 'Falha ao enviar mensagem pelo WhatsApp.', detail });
+    }
+    // Persiste a mensagem do humano com timestamp ISO via singleton WAL
     try {
-      const Database = require('better-sqlite3');
-      const DB_PATH = path.join(__dirname, '..', 'data', 'conversations.db');
-      const db = new Database(DB_PATH);
-      db.prepare('INSERT INTO conversations (phone_number, role, content, timestamp) VALUES (?, ?, ?, ?)').run(phone, 'assistant', msg, Date.now());
-      db.close();
+      appendMessage(phone, 'assistant', msg);
     } catch (dbErr) {
       logWarn('[admin-reply] Falha ao persistir mensagem humana', dbErr.message);
     }
@@ -716,32 +731,8 @@ app.post('/admin/reply/:phone', async (req, res) => {
 
 // Admin: list all conversations (grouped by phone, with last message preview)
 app.get('/admin/conversations', (req, res) => {
-  const token = req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   try {
-    const Database = require('better-sqlite3');
-    const DB_PATH = path.join(__dirname, '..', 'data', 'conversations.db');
-    const database = new Database(DB_PATH, { readonly: true });
-
-    const rows = database.prepare(`
-      SELECT
-        phone_number,
-        COUNT(*) as message_count,
-        MAX(timestamp) as last_message_at,
-        (SELECT content FROM conversations c2
-         WHERE c2.phone_number = c1.phone_number
-         ORDER BY timestamp DESC LIMIT 1) as last_message,
-        (SELECT role FROM conversations c2
-         WHERE c2.phone_number = c1.phone_number
-         ORDER BY timestamp DESC LIMIT 1) as last_role
-      FROM conversations c1
-      GROUP BY phone_number
-      ORDER BY last_message_at DESC
-    `).all();
-
-    database.close();
+    const rows = listConversations();
     // Marca quais contatos estão em atendimento humano para o painel exibir o selo e o botão de devolver
     const handoffPhones = new Set(listHandoffs().map(h => h.phone));
     res.json({ conversations: rows.map(r => ({ ...r, humanTakeover: handoffPhones.has(String(r.phone_number).replace(/\D/g, '')) })) });
@@ -753,27 +744,12 @@ app.get('/admin/conversations', (req, res) => {
 
 // Admin: get full conversation history for a specific phone
 app.get('/admin/conversations/:phone', (req, res) => {
-  const token = req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   const phone = req.params.phone.replace(/\D/g, '');
   if (!/^\d{10,15}$/.test(phone)) {
     return res.status(400).json({ error: 'phone inválido' });
   }
   try {
-    const Database = require('better-sqlite3');
-    const DB_PATH = path.join(__dirname, '..', 'data', 'conversations.db');
-    const database = new Database(DB_PATH, { readonly: true });
-
-    const messages = database.prepare(`
-      SELECT role, content, timestamp
-      FROM conversations
-      WHERE phone_number = ?
-      ORDER BY timestamp ASC
-    `).all(phone);
-
-    database.close();
+    const messages = getConversationMessages(phone);
     res.json({ phone, messages });
   } catch (err) {
     logError('[admin] Failed to get conversation', err.message);
@@ -788,10 +764,6 @@ const SYSTEM_PROMPT_FILE = promptHistory.PROMPT_FILE;
 const FUNCTIONS_CONFIG_FILE = path.join(__dirname, '..', 'data', 'functions-config.json');
 
 app.get('/admin/functions', (req, res) => {
-  const token = req.query.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
   try {
     if (fs.existsSync(FUNCTIONS_CONFIG_FILE)) {
       const content = fs.readFileSync(FUNCTIONS_CONFIG_FILE, 'utf-8');
@@ -805,10 +777,6 @@ app.get('/admin/functions', (req, res) => {
 });
 
 app.post('/admin/functions', (req, res) => {
-  const token = req.body?.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
   const { functions } = req.body || {};
   if (!Array.isArray(functions)) {
     return res.status(400).json({ error: 'Campo "functions" deve ser array' });
@@ -826,10 +794,6 @@ app.post('/admin/functions', (req, res) => {
 
 // Admin: get recent logs
 app.get('/admin/logs', (req, res) => {
-  const token = req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
   try {
     const logPath = path.join(__dirname, '..', 'logs', 'app.log');
     if (!require('fs').existsSync(logPath)) {
@@ -853,10 +817,6 @@ app.get('/admin/logs', (req, res) => {
 });
 
 app.get('/admin/prompt', (req, res) => {
-  const token = req.query.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
   try {
     if (fs.existsSync(SYSTEM_PROMPT_FILE)) {
       const content = fs.readFileSync(SYSTEM_PROMPT_FILE, 'utf-8');
@@ -871,10 +831,6 @@ app.get('/admin/prompt', (req, res) => {
 });
 
 app.post('/admin/prompt', express.json({ limit: '1mb' }), (req, res) => {
-  const token = req.body?.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
   const { prompt, note } = req.body || {};
   if (typeof prompt !== 'string') {
     return res.status(400).json({ error: 'Campo "prompt" deve ser string' });
@@ -894,10 +850,6 @@ app.post('/admin/prompt', express.json({ limit: '1mb' }), (req, res) => {
 
 // Histórico de versões do system prompt (para reversão)
 app.get('/admin/prompt/history', (req, res) => {
-  const token = req.query.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
   try {
     const current = promptHistory.readPrompt();
     const versions = promptHistory.listVersions();
@@ -913,10 +865,6 @@ app.get('/admin/prompt/history', (req, res) => {
 });
 
 app.get('/admin/prompt/history/:id', (req, res) => {
-  const token = req.query.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
   try {
     const version = promptHistory.getVersion(req.params.id);
     if (!version) {
@@ -930,10 +878,6 @@ app.get('/admin/prompt/history/:id', (req, res) => {
 });
 
 app.post('/admin/prompt/restore', express.json({ limit: '1mb' }), (req, res) => {
-  const token = req.body?.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
   const { id } = req.body || {};
   if (typeof id !== 'string' || !id.trim()) {
     return res.status(400).json({ error: 'Campo "id" é obrigatório' });
@@ -963,10 +907,6 @@ const llmConfig = require('./utils/llmConfig');
 
 // GET /admin/llm/config — retorna config atual (sem chave API) + provedores suportados
 app.get('/admin/llm/config', (req, res) => {
-  const token = req.query.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   try {
     const config = llmConfig.getLlmConfig();
     res.json({
@@ -983,10 +923,6 @@ app.get('/admin/llm/config', (req, res) => {
 
 // POST /admin/llm/config — salva nova configuração com validação
 app.post('/admin/llm/config', (req, res) => {
-  const token = req.body?.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   try {
     const body = req.body || {};
     const hasParam = ['provider', 'model', 'baseUrl', 'temperature', 'maxTokens']
@@ -1005,10 +941,6 @@ app.post('/admin/llm/config', (req, res) => {
 
 // POST /admin/llm/test — testa configuração candidata sem salvar
 app.post('/admin/llm/test', async (req, res) => {
-  const token = req.body?.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   const apiKey = process.env.LLM_API_KEY;
   if (!apiKey) {
     return res.status(400).json({ error: 'LLM_API_KEY não configurada no servidor' });
@@ -1049,10 +981,6 @@ app.post('/admin/llm/test', async (req, res) => {
 
 // GET /admin/llm/history — histórico de alterações (últimas 20)
 app.get('/admin/llm/history', (req, res) => {
-  const token = req.query.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   try {
     res.json({ history: llmConfig.getHistory() });
   } catch (err) {
@@ -1063,10 +991,6 @@ app.get('/admin/llm/history', (req, res) => {
 
 // POST /admin/llm/restore — restaura versão anterior pelo id
 app.post('/admin/llm/restore', (req, res) => {
-  const token = req.body?.token || req.headers['x-admin-token'] || (req.headers['authorization'] || '').replace('Bearer ', '');
-  if (!isValidAdminToken(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   const { id } = req.body || {};
   if (typeof id !== 'string' || !id.trim()) {
     return res.status(400).json({ error: 'Campo "id" é obrigatório' });

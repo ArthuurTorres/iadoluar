@@ -457,24 +457,11 @@ function hydrateStateFromHistory(history) {
   return result;
 }
 
-// Número de teste: sempre inicia onboarding do zero (estado + histórico limpos)
-const TEST_USER_PHONE = '5522999990000';
-
-function isTestUser(phoneNumber) {
-  return phoneNumber === TEST_USER_PHONE;
-}
-
 /**
  * Gets the structured state for a phone number.
  * If no state exists, hydrates from history and persists the result.
- * Test user always gets a fresh state (auto-reset on every call).
  */
 function getState(phoneNumber) {
-  // Usuário de teste: reset automático a cada chamada para validar onboarding
-  if (isTestUser(phoneNumber)) {
-    clearHistory(phoneNumber);
-  }
-
   const row = stmtGetState().get(phoneNumber);
   if (row) {
     return rowToState(row);
@@ -490,7 +477,7 @@ function getState(phoneNumber) {
     checkOut: hydrated.checkOut || null,
     adults: hydrated.adults != null ? hydrated.adults : null,
     children: hydrated.children != null ? hydrated.children : null,
-    childrenAges: null,
+    childrenAges: hydrated.childrenAges || null,
     lastAvailability: null,
     lastQuote: null,
     regionAsked: false,
@@ -787,12 +774,21 @@ function appendMessageWithState(phoneNumber, role, content, statePartial) {
       if (statePartial.regionAsked !== undefined) merged.regionAsked = !!statePartial.regionAsked;
       if (statePartial.regionKnown !== undefined) merged.regionKnown = !!statePartial.regionKnown;
       if (statePartial.quotePresented !== undefined) merged.quotePresented = !!statePartial.quotePresented;
+      if (statePartial.quoteGenerated !== undefined) merged.quoteGenerated = !!statePartial.quoteGenerated;
+      if (statePartial.handoffConfirmed !== undefined) merged.handoffConfirmed = !!statePartial.handoffConfirmed;
 
+      const hasStaleQuote = !!(current.lastQuote || current.lastAvailability || current.quoteGenerated || current.quotePresented);
+      const quoteInvalidated = hasStaleQuote && (datesOrGuestsChanged || agesChanged || roomChanged);
       if (datesOrGuestsChanged) {
         merged.lastAvailability = null;
         merged.lastQuote = null;
-      } else if (agesChanged || roomChanged) {
+      } else if (quoteInvalidated) {
         merged.lastQuote = null;
+      }
+      if (quoteInvalidated) {
+        merged.quoteGenerated = false;
+        merged.quotePresented = false;
+        merged.handoffConfirmed = false;
       }
 
       merged.updatedAt = new Date().toISOString();
@@ -805,12 +801,59 @@ function appendMessageWithState(phoneNumber, role, content, statePartial) {
   return getHistory(phoneNumber);
 }
 
+/**
+ * Clears all conversations and structured state in a single transaction.
+ */
+function clearAllConversations() {
+  const txn = getDb().transaction(() => {
+    getDb().prepare('DELETE FROM conversations').run();
+    getDb().prepare('DELETE FROM conversation_state').run();
+  });
+  txn();
+}
+
+/**
+ * Lists all conversations grouped by phone number with last message preview.
+ */
+function listConversations() {
+  return getDb().prepare(`
+    SELECT
+      phone_number,
+      COUNT(*) as message_count,
+      MAX(timestamp) as last_message_at,
+      (SELECT content FROM conversations c2
+       WHERE c2.phone_number = c1.phone_number
+       ORDER BY timestamp DESC, id DESC LIMIT 1) as last_message,
+      (SELECT role FROM conversations c2
+       WHERE c2.phone_number = c1.phone_number
+       ORDER BY timestamp DESC, id DESC LIMIT 1) as last_role
+    FROM conversations c1
+    GROUP BY phone_number
+    ORDER BY last_message_at DESC
+  `).all();
+}
+
+/**
+ * Gets all messages for a phone number ordered chronologically.
+ */
+function getConversationMessages(phoneNumber) {
+  return getDb().prepare(`
+    SELECT role, content, timestamp
+    FROM conversations
+    WHERE phone_number = ?
+    ORDER BY timestamp ASC, id ASC
+  `).all(phoneNumber);
+}
+
 module.exports = {
   getHistory,
   getFullHistory,
   appendMessage,
   appendMessageWithState,
   clearHistory,
+  clearAllConversations,
+  listConversations,
+  getConversationMessages,
   getState,
   updateState,
   persistResult,

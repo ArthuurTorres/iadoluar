@@ -1,7 +1,12 @@
 node_modules/
 .env
 data/*.json
+data/conversations.db
+data/conversations.db-shm
+data/conversations.db-wal
 data/prompt-history/
+data/test-tmp/
 logs/
 *.log
-data/test-tmp/groq_env_line.txt
+.overclock-app/
+src/utils/context-test-tmp.js

@@ -169,6 +169,7 @@ module.exports = {
   extractChildrenAges,
   formatBRL,
   formatDateBR,
+  toISO,
   NIGHTLY_RATES,
   EXTRA_RATES,
 };

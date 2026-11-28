@@ -101,4 +101,9 @@ function listHandoffs() {
     .sort((a, b) => String(b.updatedAt || b.triggeredAt).localeCompare(String(a.updatedAt || a.triggeredAt)));
 }
 
-module.exports = { isHandoffTriggered, triggerHandoff, isOverrideActive, resumeAI, shouldSilence, listHandoffs };
+function clearAllHandoffs() {
+  writeJson(HANDOFFS_FILE, {});
+  writeJson(OVERRIDE_FILE, {});
+}
+
+module.exports = { isHandoffTriggered, triggerHandoff, isOverrideActive, resumeAI, shouldSilence, listHandoffs, clearAllHandoffs };

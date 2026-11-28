@@ -4,7 +4,7 @@ const axios = require('axios');
 const { getHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, isQuoteValidFor, appendMessageWithState, extractGuestsFromText } = require('./utils/context');
 const { shouldSilence, triggerHandoff } = require('./utils/handoff');
 const { getSettings } = require('./utils/settings');
-const { calculateQuote, formatQuote, extractChildrenAges, formatBRL, formatDateBR } = require('./utils/pricing');
+const { calculateQuote, formatQuote, extractChildrenAges, formatBRL, formatDateBR, toISO } = require('./utils/pricing');
 const { checkAvailability, getRoomTypes } = require('./adapters/hospedinn');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 
@@ -479,16 +479,15 @@ function validateDates(checkIn, checkOut) {
   // Se a data de entrada estiver no passado, assume que o cliente se refere ao próximo ano
   // Isso evita rejeitar "20 de janeiro" quando já estamos em outubro/dezembro
   if (inDate < today) {
-    const nextYear = inDate.getFullYear() + 1;
-    inDate.setFullYear(nextYear);
-    outDate.setFullYear(nextYear);
-    logInfo('[orchestrator] Dates adjusted to next year (was in past)', { originalCheckIn: checkIn, newCheckIn: inDate.toISOString().split('T')[0] });
+    inDate.setFullYear(inDate.getFullYear() + 1);
+    outDate.setFullYear(outDate.getFullYear() + 1);
+    logInfo('[orchestrator] Dates adjusted to next year (was in past)', { originalCheckIn: checkIn, newCheckIn: toISO(inDate), newCheckOut: toISO(outDate) });
   }
 
   if (outDate <= inDate) {
     return { valid: false, reason: 'A data de saída precisa ser depois da entrada. Pode ajustar?' };
   }
-  return { valid: true, checkIn: inDate.toISOString().split('T')[0], checkOut: outDate.toISOString().split('T')[0] };
+  return { valid: true, checkIn: toISO(inDate), checkOut: toISO(outDate) };
 }
 
 // Cliente pedindo valor: só responde com cotação real, nunca com estimativa.
@@ -655,8 +654,37 @@ function buildHandoffSummary({ phoneNumber, pushName, history, checkIn, checkOut
   return `✨ Perfeito! Vou encaminhar seus dados para nosso especialista dar continuidade ao atendimento:\n\n${nameLine}${phoneLine}${guestsLine}${datesLine}${summaryRoomLine}${totalLine}\n\nEm breve, nosso especialista dará continuidade ao atendimento para confirmar sua reserva. Obrigado por escolher o Casarão do Luar!`;
 }
 
-function formatAvailabilityReply(result, checkIn, checkOut, totalGuests, selectedRoom = null) {
-  if (result.error) {
+async function findAlternativeDates(checkIn, checkOut, totalGuests) {
+  const alternatives = [];
+  const ci = new Date(checkIn + 'T12:00:00');
+  const co = new Date(checkOut + 'T12:00:00');
+  if (isNaN(ci.getTime()) || isNaN(co.getTime()) || co <= ci) return alternatives;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const durationMs = co.getTime() - ci.getTime();
+  const offsets = [1, -1, 7, -7];
+
+  for (const off of offsets) {
+    const altCi = new Date(ci);
+    altCi.setDate(altCi.getDate() + off);
+    if (altCi < today) continue;
+    const altCo = new Date(altCi.getTime() + durationMs);
+    const altCiStr = toISO(altCi);
+    const altCoStr = toISO(altCo);
+    try {
+      const altResult = await checkAvailability(altCiStr, altCoStr, totalGuests);
+      if (altResult && altResult.available === true) {
+        alternatives.push({ checkIn: altCiStr, checkOut: altCoStr });
+        if (alternatives.length >= 2) break;
+      }
+    } catch (_) { /* ignora falha na busca de alternativa */ }
+  }
+  return alternatives;
+}
+
+function formatAvailabilityReply(result, checkIn, checkOut, totalGuests, selectedRoom = null, alternatives = []) {
+  if (!result || result.error) {
     return null;
   }
   const fmtDate = (iso) => { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; };
@@ -695,28 +723,8 @@ function formatAvailabilityReply(result, checkIn, checkOut, totalGuests, selecte
     return reply;
   }
   if (result.available === false) {
-    // Sugere datas alternativas automaticamente: ±1 dia e ±1 semana
-    const alternatives = [];
-    const ci = new Date(checkIn + 'T12:00:00');
-    const co = new Date(checkOut + 'T12:00:00');
-    const durationMs = co.getTime() - ci.getTime();
-    const offsets = [1, -1, 7, -7];
-    for (const off of offsets) {
-      const altCi = new Date(ci);
-      altCi.setDate(altCi.getDate() + off);
-      const altCo = new Date(altCi.getTime() + durationMs);
-      const altCiStr = toISO(altCi);
-      const altCoStr = toISO(altCo);
-      try {
-        const altResult = checkAvailability(altCiStr, altCoStr, adults, childrenAges);
-        if (altResult && altResult.available) {
-          alternatives.push({ checkIn: altCiStr, checkOut: altCoStr });
-          if (alternatives.length >= 2) break;
-        }
-      } catch (_) { /* ignora falha na busca de alternativa */ }
-    }
     let reply = `Poxa, nesse período (${fmtDate(checkIn)} a ${fmtDate(checkOut)}) estamos com lotação máxima 😔`;
-    if (alternatives.length > 0) {
+    if (Array.isArray(alternatives) && alternatives.length > 0) {
       reply += '\n\nMas tenho boas notícias! Encontrei disponibilidade nestas datas próximas:';
       for (const alt of alternatives) {
         reply += `\n🗓️ ${fmtDate(alt.checkIn)} a ${fmtDate(alt.checkOut)}`;
@@ -1048,18 +1056,40 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
       || lastAvailabilityParams.ages !== currentParams.ages;
     if (paramsChanged) {
       const result = await checkAvailability(quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote);
-      logInfo('[orchestrator] Availability checked for quote', { phoneNumber, available: result && result.available });
+      logInfo('[orchestrator] Availability checked for quote', { phoneNumber, available: result && result.available, error: result && result.error });
+      if (!result || result.error || result.available == null) {
+        return await handoffAfterFailure(phoneNumber, 'falha_consulta_disponibilidade_cotacao');
+      }
       // Só registra o marcador APÓS consulta bem-sucedida; falha permite nova tentativa com mesmos parâmetros.
-      if (result && result.available === true) {
+      if (result.available === true) {
         appendMessage(phoneNumber, 'assistant', `[AVAILABILITY_CHECK:${JSON.stringify(currentParams)}]`);
         persistResult(phoneNumber, 'availability', currentParams, { available: true, roomCount: result.availableRooms ? result.availableRooms.length : null });
       }
-      if (!result || result.available !== true) {
-        const reply = formatAvailabilityReply(result || {}, quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote, selectedRoom);
+      if (result.available !== true) {
+        const alternatives = result.available === false
+          ? await findAlternativeDates(quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote)
+          : [];
+        const reply = formatAvailabilityReply(result, quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote, selectedRoom, alternatives);
         appendMessage(phoneNumber, 'assistant', reply);
         return { type: 'reply', content: reply };
       }
       const availableNames = result.availableRooms && result.availableRooms.length > 0 ? result.availableRooms : null;
+      if (selectedRoom && availableNames) {
+        const availableFit = recommendRooms(totalGuestsForQuote, availableNames);
+        const selectedIsAvailable = availableFit.some((r) => normalizeForMatch(r.name) === normalizeForMatch(selectedRoom.name));
+        if (!selectedIsAvailable) {
+          if (availableFit.length > 0) {
+            const list = availableFit.map((r) => `• *${r.name}* (até ${r.capacity} pessoas): ${r.link}`).join('\n');
+            const reply = `A suíte *${selectedRoom.name}* não está disponível para esse período, mas temos estas opções livres para o seu grupo:\n\n${list}\n\nQual delas você prefere que eu cote?`;
+            appendMessage(phoneNumber, 'assistant', reply);
+            return { type: 'reply', content: reply };
+          }
+          const alternatives = await findAlternativeDates(quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote);
+          const reply = formatAvailabilityReply({ available: false }, quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote, selectedRoom, alternatives);
+          appendMessage(phoneNumber, 'assistant', reply);
+          return { type: 'reply', content: reply };
+        }
+      }
       if (!roomForQuote) {
         const fitForQuote = recommendRooms(totalGuestsForQuote, availableNames);
         roomForQuote = fitForQuote.length > 0 ? fitForQuote[0] : null;
@@ -1203,16 +1233,12 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
         // Registra os parâmetros consultados ANTES de entregar a lista: sem isso a mensagem
         // seguinte ("gostei do foguete") cai na LLM porque a disponibilidade parece inexistente.
         persistResult(phoneNumber, 'availability', { checkIn: finalCheckIn, checkOut: finalCheckOut, guests: qTotal || null, room: selectedRoom ? selectedRoom.name : null, ages: ((confirmState && confirmState.childrenAges) || []).join(',') }, { available: result.available === true, roomCount: result.availableRooms ? result.availableRooms.length : null });
-        if (result.available === true) {
-          // 2C.15: endereço/pin só na etapa inicial — a lista de suítes não repete a localização.
-          const reply = formatAvailabilityReply(result, finalCheckIn, finalCheckOut, qTotal, selectedRoom);
-          appendMessage(phoneNumber, 'assistant', reply);
-          return { type: 'reply', content: reply };
-        } else {
-          const reply = formatAvailabilityReply(result, finalCheckIn, finalCheckOut, qTotal, selectedRoom);
-          appendMessage(phoneNumber, 'assistant', reply);
-          return { type: 'reply', content: reply };
-        }
+        const alternatives = result.available === false
+          ? await findAlternativeDates(finalCheckIn, finalCheckOut, qTotal)
+          : [];
+        const reply = formatAvailabilityReply(result, finalCheckIn, finalCheckOut, qTotal, selectedRoom, alternatives);
+        appendMessage(phoneNumber, 'assistant', reply);
+        return { type: 'reply', content: reply };
       }
       if (alreadyChecked && isConfirmation && recoveredDates) {
         // Se a IA já perguntou "posso encaminhar?" e o cliente confirmou, encaminha de verdade
@@ -1234,9 +1260,15 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
           if (roomForQuoteBeforeConfirm) {
             const quoteBeforeConfirm = buildQuoteReply({ history: getHistory(phoneNumber), checkIn: recoveredDates.checkIn, checkOut: recoveredDates.checkOut, room: roomForQuoteBeforeConfirm, state: currentStateForConfirm });
             if (quoteBeforeConfirm) {
-// quotePresented é marcado pelo server após entrega real no WhatsApp (markQuotePresented)
               appendMessage(phoneNumber, 'assistant', quoteBeforeConfirm.content);
-              return { type: 'reply', content: quoteBeforeConfirm.content };
+              persistResult(phoneNumber, 'quote', {
+                checkIn: recoveredDates.checkIn,
+                checkOut: recoveredDates.checkOut,
+                adults: currentStateForConfirm.adults || 0,
+                childrenAges: currentStateForConfirm.childrenAges || [],
+                room: roomForQuoteBeforeConfirm.name,
+              }, { total: quoteBeforeConfirm.total, nights: quoteBeforeConfirm.nights });
+              return { type: 'reply', content: quoteBeforeConfirm.content, quoteGenerated: true };
             }
           }
         }
@@ -1362,7 +1394,10 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
       return await handoffAfterFailure(phoneNumber, 'falha_consulta_disponibilidade');
     }
     // 2C.15: a lista de suítes não repete endereço/pin — localização só na etapa inicial.
-    const reply = formatAvailabilityReply(result, finalCheckIn, finalCheckOut, totalGuests, selectedRoom);
+    const alternatives = result.available === false
+      ? await findAlternativeDates(finalCheckIn, finalCheckOut, totalGuests)
+      : [];
+    const reply = formatAvailabilityReply(result, finalCheckIn, finalCheckOut, totalGuests, selectedRoom, alternatives);
     // Registra os parâmetros consultados: sem isso a cotação seguinte repete a consulta
     // à HospedInn com os mesmos dados (e o certo é reaproveitar o que já foi verificado).
     if (result.available === true) {
@@ -1447,20 +1482,34 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
     }
     // Dados completos mas não passou pelo fluxo estruturado: força consulta via pricing.js
     logInfo('[orchestrator] Quote intent with full data in LLM fallback, forcing structured quote', { phoneNumber });
-    const forcedResult = await checkAvailability(blockState.checkIn, blockState.checkOut, blockState.adults + (blockState.children || 0));
+    const forcedGuests = blockState.adults + (blockState.children || 0);
+    const forcedResult = await checkAvailability(blockState.checkIn, blockState.checkOut, forcedGuests);
     if (!forcedResult || forcedResult.error || forcedResult.available == null) {
       return await handoffAfterFailure(phoneNumber, 'falha_consulta_disponibilidade_fallback');
+    }
+    if (forcedResult.available === false) {
+      const alternatives = await findAlternativeDates(blockState.checkIn, blockState.checkOut, forcedGuests);
+      const reply = formatAvailabilityReply(forcedResult, blockState.checkIn, blockState.checkOut, forcedGuests, blockRoom, alternatives);
+      appendMessage(phoneNumber, 'assistant', reply);
+      return { type: 'reply', content: reply };
     }
     // 2C.14: registra a consulta feita aqui. Sem isso, a próxima mensagem reconsulta a HospedInn
     // com os mesmos parâmetros e o caminho de cotação não reconhece a disponibilidade já obtida.
     persistResult(phoneNumber, 'availability', {
-      checkIn: blockState.checkIn, checkOut: blockState.checkOut, guests: blockState.adults + (blockState.children || 0),
+      checkIn: blockState.checkIn, checkOut: blockState.checkOut, guests: forcedGuests,
       room: blockRoom ? blockRoom.name : null, ages: ((blockState.childrenAges || []).join(','))
     }, { available: true, roomCount: forcedResult.availableRooms ? forcedResult.availableRooms.length : null });
     const forcedQuote = buildQuoteReply({ history: historyForRegion, checkIn: blockState.checkIn, checkOut: blockState.checkOut, room: blockRoom, state: blockState });
-	    if (forcedQuote && forcedQuote.content) {
-	      appendMessage(phoneNumber, 'assistant', forcedQuote.content);
-	      return { type: 'reply', content: forcedQuote.content };
+    if (forcedQuote && forcedQuote.content) {
+      appendMessage(phoneNumber, 'assistant', forcedQuote.content);
+      persistResult(phoneNumber, 'quote', {
+        checkIn: blockState.checkIn,
+        checkOut: blockState.checkOut,
+        adults: blockState.adults,
+        childrenAges: blockState.childrenAges || [],
+        room: blockRoom ? blockRoom.name : null,
+      }, { total: forcedQuote.total, nights: forcedQuote.nights });
+      return { type: 'reply', content: forcedQuote.content, quoteGenerated: true };
     }
     // Se buildQuoteReply falhar, handoff seguro
     const safeReply = 'Estou verificando o valor exato da sua reserva. Um momento que já te confirmo!';
@@ -1533,7 +1582,10 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
         // Mesmo motivo do caminho de confirmação: a lista entregue aqui precisa ficar registrada,
         // senão a escolha da suíte na mensagem seguinte não encontra disponibilidade.
         persistResult(phoneNumber, 'availability', { checkIn: promisedValidation.checkIn, checkOut: promisedValidation.checkOut, guests: promisedGuests, room: null, ages: promisedAges.join(',') }, { available: promisedResult.available === true, roomCount: promisedResult.availableRooms ? promisedResult.availableRooms.length : null });
-        const promisedReply = formatAvailabilityReply(promisedResult, promisedValidation.checkIn, promisedValidation.checkOut, promisedGuests);
+        const promisedAlts = promisedResult.available === false
+          ? await findAlternativeDates(promisedValidation.checkIn, promisedValidation.checkOut, promisedGuests)
+          : [];
+        const promisedReply = formatAvailabilityReply(promisedResult, promisedValidation.checkIn, promisedValidation.checkOut, promisedGuests, null, promisedAlts);
         appendMessage(phoneNumber, 'assistant', promisedReply);
         return { type: 'reply', content: promisedReply };
       }
@@ -1607,12 +1659,13 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
   let finalReplyBlocks = safeBlocks.length > 1 ? safeBlocks : null;
   let whatsappSafeReply = safeBlocks.length > 1 ? safeBlocks.join('\n\n') : (safeBlocks[0] || '');
 
-  // PROTEÇÃO FINAL CONTRA ALUCINAÇÃO: valida dados antes do envio
-  const HAS_AVAILABILITY_CLAIM = /dispon[ií]vel|su[ií]te|quarto|apartamento|R\$\s*\d/i.test(whatsappSafeReply);
-  const hasValidStateForQuote = state.checkIn && state.checkOut && (state.adults > 0) && state.selectedRoom;
-  if (HAS_AVAILABILITY_CLAIM && !hasValidStateForQuote && !state.quotePresented) {
-    logWarn('[orchestrator] Hallucination blocked: availability claim without valid state', { phoneNumber });
-    whatsappSafeReply = 'Estou verificando a disponibilidade exata para você. Um momento!';
+  // PROTEÇÃO FINAL CONTRA ALUCINAÇÃO: bloqueia apenas afirmação de vaga ou preço sem consulta validada
+  const HAS_PRICE_CLAIM = /R\$\s*\d/i.test(whatsappSafeReply);
+  const HAS_AVAILABILITY_CLAIM = /(?:temos|h[aá]|est[aá])\s+(?:\d+\s+)?(?:vagas?|quartos?|su[ií]tes?|op[cç][oõ]es)\s+dispon[ií]ve|(?:su[ií]te|quarto)\s+(?:conchas|dunas|japon[eê]s|brava|per[oó]|foguete|siqueira|forte)\s+(?:est[aá]\s+)?dispon[ií]vel|dispon[ií]vel\s+para\s+(?:essas\s+datas|o\s+per[ií]odo)/i.test(whatsappSafeReply);
+  const hasValidAvailability = !!(state.lastAvailability && state.lastAvailability.result && state.lastAvailability.result.available === true);
+  if ((HAS_PRICE_CLAIM && !state.quotePresented) || (HAS_AVAILABILITY_CLAIM && !hasValidAvailability)) {
+    logWarn('[orchestrator] Hallucination blocked: unverified price or availability claim', { phoneNumber, HAS_PRICE_CLAIM, HAS_AVAILABILITY_CLAIM });
+    whatsappSafeReply = 'Para eu confirmar disponibilidade e valores certinhos, me informe as datas de entrada e saída e quantas pessoas vão se hospedar.';
     finalReplyBlocks = null;
   }
 
@@ -1627,4 +1680,4 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
   return { type: 'reply', content: whatsappSafeReply, sendLocationAfterReply };
 }
 
-module.exports = { processMessage, formatAvailabilityReply };
+module.exports = { processMessage, formatAvailabilityReply, findAlternativeDates, validateDates };

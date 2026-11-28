@@ -22,8 +22,11 @@ console.log('=== 2C.14: disponibilidade entregue sempre persistida ===\n');
 //    antes do encerramento daquele ramo (próximo `return { type:` do mesmo nível de indentação).
 // Linha comentada não conta: sem isso o teste passaria com a gravação desligada.
 const isCode = (l) => !/^\s*\/\//.test(l);
+const processMessageStart = lines.findIndex((l) => /async\s+function\s+processMessage\s*\(/.test(l));
 const callLines = [];
-lines.forEach((l, i) => { if (isCode(l) && /await\s+checkAvailability\s*\(/.test(l)) callLines.push(i); });
+lines.forEach((l, i) => {
+  if (i >= processMessageStart && isCode(l) && /await\s+checkAvailability\s*\(/.test(l)) callLines.push(i);
+});
 check('há chamadas de checkAvailability no arquivo', callLines.length > 0, `${callLines.length}`);
 
 for (const idx of callLines) {

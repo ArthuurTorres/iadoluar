@@ -76,6 +76,25 @@ function readConfigFile() {
   }
 }
 
+const ALLOWED_LLM_HOSTS = new Set(
+  Object.values(SUPPORTED_PROVIDERS).map((p) => {
+    try { return new URL(p.baseUrl).hostname.toLowerCase(); } catch { return ''; }
+  }).filter(Boolean)
+);
+if (process.env.LLM_BASE_URL) {
+  try { ALLOWED_LLM_HOSTS.add(new URL(process.env.LLM_BASE_URL).hostname.toLowerCase()); } catch { /* ignore */ }
+}
+
+function isAllowedBaseUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    return ALLOWED_LLM_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Valida e normaliza uma configuração candidata.
  * Retorna objeto válido ou null se inválido.
@@ -95,11 +114,14 @@ function validateConfig(candidate) {
     result.model = candidate.model.trim();
   }
 
-  // Base URL: o que veio no candidato vence. Sem candidato, LLM_BASE_URL do
-  // ambiente vale (DEFAULTS já a carrega) — só cai no padrão do provedor quando
-  // não há nenhum dos dois, senão a env é silenciosamente ignorada.
+  // Base URL: restringe aos hosts de provedores suportados (ou LLM_BASE_URL do ambiente)
+  // para impedir exfiltração da LLM_API_KEY via SSRF no painel.
   if (typeof candidate.baseUrl === 'string' && candidate.baseUrl.trim()) {
-    result.baseUrl = candidate.baseUrl.trim();
+    const candidateUrl = candidate.baseUrl.trim();
+    if (!isAllowedBaseUrl(candidateUrl)) {
+      return null;
+    }
+    result.baseUrl = candidateUrl;
   } else if (!process.env.LLM_BASE_URL && result.provider && SUPPORTED_PROVIDERS[result.provider]) {
     result.baseUrl = SUPPORTED_PROVIDERS[result.provider].baseUrl;
   }
