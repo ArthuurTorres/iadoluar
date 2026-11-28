@@ -99,15 +99,23 @@
       <kbd>Ctrl K</kbd>
     </button>
 
-    <!-- Global AI Master Control -->
+    <!-- Global AI Master Power Switch -->
     <div class="rail-ai-box" id="rail-ai-box">
-      <div class="rail-ai-head" id="rail-ai-toggle-head" title="Clique para alternar IA Ligada / Pausada">
+      <div class="rail-ai-head" id="rail-ai-toggle-head" title="Clique para ligar ou desligar a IA">
         <div class="rail-ai-title"><span id="status-dot" class="status-dot"></span><span id="status-text">Verificando...</span></div>
-        <span class="rail-ai-switch-pill" id="rail-ai-switch-pill" aria-hidden="true"><span class="rail-ai-knob"></span></span>
+        <span class="rail-ai-badge" id="rail-ai-badge">...</span>
       </div>
-      <div class="rail-ai-sub" id="status-sub" style="margin-bottom:11px">Conectando ao servidor</div>
-      <div class="rail-ai-seg" id="rail-ai-seg" role="group" aria-label="Atendimento automático da IA">
-        <span class="rail-seg-thumb" aria-hidden="true"></span>
+      <div class="rail-ai-sub" id="status-sub" style="margin-bottom:12px">Conectando ao servidor</div>
+      <button type="button" class="power-switch" id="btn-power-switch" role="switch" aria-checked="false" aria-label="Ligar ou desligar IA no WhatsApp">
+        <span class="ps-track">
+          <span class="ps-label ps-label-on">ON</span>
+          <span class="ps-label ps-label-off">OFF</span>
+          <span class="ps-thumb">
+            <svg viewBox="0 0 24 24" class="ps-ico" aria-hidden="true"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+          </span>
+        </span>
+      </button>
+      <div class="rail-ai-seg" id="rail-ai-seg" style="display:none" aria-hidden="true">
         <button class="rail-seg-btn" id="btn-enable">Ligada</button>
         <button class="rail-seg-btn" id="btn-disable">Pausada</button>
       </div>
@@ -872,32 +880,35 @@ $('btn-logout').addEventListener('click', function(){ clearToken(); location.rel
 // STATUS DA IA (GLOBAL NO SIDEBAR)
 function updateStatus(d){
   var dot=$('status-dot'), txt=$('status-text'), sub=$('status-sub'), mp=$('mobile-ai-pill');
-  var en=$('btn-enable'), di=$('btn-disable'), box=$('rail-ai-box'), seg=$('rail-ai-seg');
+  var box=$('rail-ai-box'), psw=$('btn-power-switch'), badge=$('rail-ai-badge');
   var on=!!(d && d.enabled);
   if(!d || typeof d.enabled==='undefined'){
     currentAiEnabled=null;
     dot.className='status-dot'; txt.textContent='Indisponível'; sub.textContent='Sem conexão';
-    en.className='rail-seg-btn'; di.className='rail-seg-btn';
+    if(badge){ badge.textContent='OFFLINE'; badge.className='rail-ai-badge'; }
     if(box){ box.classList.remove('state-on','state-off','is-loading'); }
-    if(seg){ seg.classList.remove('is-on','is-off'); }
+    if(psw){ psw.classList.remove('is-on','is-off'); psw.setAttribute('aria-checked','false'); }
     if(mp){ mp.textContent='Offline'; mp.className='pill pill-neutral'; }
     return;
   }
   currentAiEnabled=on;
   dot.className='status-dot '+(on?'on':'off');
-  txt.textContent=on?'IA Ativa':'IA Pausada';
+  txt.textContent=on?'IA Ativada':'IA Desativada';
   sub.textContent=d.toggledAt?('Desde '+new Date(d.toggledAt).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})):(on?'Respondendo no WhatsApp':'Atendimento pausado');
-  en.className='rail-seg-btn'+(on?' active-on':'');
-  di.className='rail-seg-btn'+(!on?' active-off':'');
+  if(badge){
+    badge.textContent=on?'LIGADA':'DESLIGADA';
+    badge.className='rail-ai-badge '+(on?'on':'off');
+  }
   if(box){
     box.classList.remove('state-on','state-off','is-loading');
     box.classList.add(on?'state-on':'state-off');
   }
-  if(seg){
-    seg.classList.remove('is-on','is-off');
-    seg.classList.add(on?'is-on':'is-off');
+  if(psw){
+    psw.classList.remove('is-on','is-off');
+    psw.classList.add(on?'is-on':'is-off');
+    psw.setAttribute('aria-checked', on?'true':'false');
   }
-  if(mp){ mp.textContent=on?'IA Ativa':'Pausada'; mp.className='pill '+(on?'pill-ok':'pill-warn'); }
+  if(mp){ mp.textContent=on?'IA Ativa':'IA Desativada'; mp.className='pill '+(on?'pill-ok':'pill-danger'); }
   var port=window.location.port||'80';
   $('sys-server').textContent=(on?'online':'pausada')+' · porta '+port;
   $('rail-server').textContent='porta '+port+' · '+(on?'online':'pausada');
@@ -906,31 +917,33 @@ function updateStatus(d){
 function setAiEnabled(enable){
   if(currentAiEnabled===enable) return;
   var prev=currentAiEnabled;
-  var box=$('rail-ai-box'), seg=$('rail-ai-seg');
-  $('btn-enable').disabled=true; $('btn-disable').disabled=true;
-  // Feedback otimista imediato com deslizamento suave do controle
+  var box=$('rail-ai-box'), psw=$('btn-power-switch');
+  if(psw) psw.disabled=true;
+  // Feedback otimista imediato no interruptor físico
   if(box){
     box.classList.remove('state-on','state-off');
     box.classList.add(enable?'state-on':'state-off','is-loading','pulse-feedback');
-    setTimeout(function(){ box.classList.remove('pulse-feedback'); }, 420);
+    setTimeout(function(){ box.classList.remove('pulse-feedback'); }, 320);
   }
-  if(seg){
-    seg.classList.remove('is-on','is-off');
-    seg.classList.add(enable?'is-on':'is-off');
+  if(psw){
+    psw.classList.remove('is-on','is-off');
+    psw.classList.add(enable?'is-on':'is-off');
+    psw.setAttribute('aria-checked', enable?'true':'false');
   }
   api(enable?'/admin/enable':'/admin/disable', {method:'POST'}).then(function(d){
     updateStatus(d);
-    showToast(enable?'IA ativada no WhatsApp':'IA pausada', 'ok');
+    showToast(enable?'IA ativada no WhatsApp':'IA desativada', 'ok');
   }).catch(function(e){
     if(prev!==null) updateStatus({enabled:prev});
     showToast('Erro: '+e.message, 'error');
   }).finally(function(){
     if(box) box.classList.remove('is-loading');
-    $('btn-enable').disabled=false; $('btn-disable').disabled=false;
+    if(psw) psw.disabled=false;
   });
 }
-$('btn-enable').addEventListener('click', function(){ setAiEnabled(true); });
-$('btn-disable').addEventListener('click', function(){ setAiEnabled(false); });
+if($('btn-power-switch')) $('btn-power-switch').addEventListener('click', function(){
+  setAiEnabled(currentAiEnabled === null ? true : !currentAiEnabled);
+});
 if($('rail-ai-toggle-head')) $('rail-ai-toggle-head').addEventListener('click', function(){
   if(currentAiEnabled===null) return;
   setAiEnabled(!currentAiEnabled);
