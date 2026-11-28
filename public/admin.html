@@ -220,6 +220,40 @@
         </div>
       </section>
 
+      <!-- AI Health, Cost, Latency, Follow-up & Backup -->
+      <section class="card" style="margin-bottom:20px">
+        <div class="card-title-row">
+          <h2><svg class="ico" style="color:var(--info)"><use href="#i-cpu"/></svg> Saúde da IA, Custos &amp; Automação</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost btn-sm" id="btn-toggle-followup">Follow-up: ...</button>
+            <button class="btn btn-ghost btn-sm" id="btn-run-backup">Backup SQLite agora</button>
+          </div>
+        </div>
+        <p class="card-desc">Consumo de tokens, latência média da IA, follow-up automático de recuperação e backups diários do banco.</p>
+        <div class="kpi-commerce-grid">
+          <div class="kpi-mini">
+            <div class="kpi-mini-label">Custo Estimado (30d)</div>
+            <div class="kpi-mini-val brand" id="metric-cost-30d">US$ 0.000</div>
+            <div class="kpi-mini-sub" id="metric-tokens-30d">0 tokens · 0 chamadas</div>
+          </div>
+          <div class="kpi-mini">
+            <div class="kpi-mini-label">Latência Média IA (24h)</div>
+            <div class="kpi-mini-val" id="metric-latency-24h">—</div>
+            <div class="kpi-mini-sub" id="metric-calls-24h">0 chamadas hoje</div>
+          </div>
+          <div class="kpi-mini">
+            <div class="kpi-mini-label">Incidentes Revisão IA</div>
+            <div class="kpi-mini-val" id="metric-incidents-open">0</div>
+            <div class="kpi-mini-sub" id="metric-incidents-total">0 registrados no total</div>
+          </div>
+          <div class="kpi-mini">
+            <div class="kpi-mini-label">Último Backup SQLite</div>
+            <div class="kpi-mini-val ok" id="metric-backup-last" style="font-size:15px">—</div>
+            <div class="kpi-mini-sub" id="metric-backup-count">0 backups salvos</div>
+          </div>
+        </div>
+      </section>
+
       <!-- Main Split -->
       <div class="overview-grid">
         <div class="overview-col">
@@ -881,7 +915,50 @@ function fetchAll(){
   loadSystem();
   loadConversations();
   loadKanban();
+  loadAiMetrics();
 }
+
+var currentFollowupEnabled = true;
+function loadAiMetrics(){
+  api('/admin/metrics').then(function(d){
+    if(!d || !d.ok) return;
+    var m30 = (d.ai && d.ai.last30d) || {};
+    var m24 = (d.ai && d.ai.last24h) || {};
+    var inc = (d.ai && d.ai.incidents) || {};
+    var bks = d.backups || [];
+    if($('metric-cost-30d')) $('metric-cost-30d').textContent = 'US$ ' + Number(m30.costUsd || 0).toFixed(4);
+    if($('metric-tokens-30d')) $('metric-tokens-30d').textContent = Number(m30.totalTokens || 0).toLocaleString('pt-BR') + ' tokens · ' + Number(m30.calls || 0) + ' chamadas';
+    if($('metric-latency-24h')) $('metric-latency-24h').textContent = m24.calls > 0 ? Math.round(m24.avgLatencyMs || 0) + ' ms' : '—';
+    if($('metric-calls-24h')) $('metric-calls-24h').textContent = Number(m24.calls || 0) + ' chamadas nas últimas 24h';
+    if($('metric-incidents-open')) $('metric-incidents-open').textContent = String(inc.open || 0);
+    if($('metric-incidents-total')) $('metric-incidents-total').textContent = Number(inc.total || 0) + ' registrados no total';
+    if($('metric-backup-last')) $('metric-backup-last').textContent = bks.length ? bks[0].name.replace('conversations-','').replace('.db','') : 'Pendente';
+    if($('metric-backup-count')) $('metric-backup-count').textContent = bks.length + ' backup(s) mantidos (máx 7)';
+  }).catch(function(){});
+  api('/admin/settings').then(function(s){
+    if(!s) return;
+    currentFollowupEnabled = s.followupEnabled !== false;
+    if($('btn-toggle-followup')) $('btn-toggle-followup').textContent = currentFollowupEnabled ? 'Follow-up: ATIVO (' + (s.followupIdleHours || 4) + 'h)' : 'Follow-up: PAUSADO';
+  }).catch(function(){});
+}
+if($('btn-toggle-followup')) $('btn-toggle-followup').addEventListener('click', function(){
+  var next = !currentFollowupEnabled;
+  api('/admin/settings', { method:'POST', body:{ followupEnabled: next } }).then(function(r){
+    if(r && r.ok !== false){
+      currentFollowupEnabled = next;
+      showToast(next ? 'Follow-up automático ativado' : 'Follow-up automático pausado', 'ok');
+      loadAiMetrics();
+    }
+  }).catch(function(){ showToast('Erro ao atualizar follow-up', 'error'); });
+});
+if($('btn-run-backup')) $('btn-run-backup').addEventListener('click', function(){
+  var btn = this; btn.disabled = true;
+  api('/admin/backup', { method:'POST' }).then(function(r){
+    if(r && r.ok){ showToast('Backup salvo: ' + (r.result && r.result.file || 'ok'), 'ok'); loadAiMetrics(); }
+    else showToast('Falha ao gerar backup', 'error');
+  }).catch(function(){ showToast('Erro ao gerar backup', 'error'); })
+  .finally(function(){ btn.disabled = false; });
+});
 
 function loadSystem(){
   api('/admin/prompt/history').then(function(d){

@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node scripts/run-tests.js"
+    "test": "node scripts/run-tests.js",
+    "eval": "node scripts/eval-scenarios.js"
   },
   "engines": {
     "node": ">=20.0.0"

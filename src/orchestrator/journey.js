@@ -1,0 +1,156 @@
+/**
+ * Máquina de estados e diretivas por etapa da jornada da IA SDR.
+ * Mantém a IA rigorosamente alinhada à etapa atual:
+ *   saudacao -> regiao -> coleta -> disponibilidade -> cotacao -> fechamento
+ */
+
+const ROOM_CATALOG = [
+  { name: 'Conchas', capacity: 2, link: 'https://wa.me/p/32911552961792836/5522992659153' },
+  { name: 'Dunas', capacity: 3, link: 'https://wa.me/p/32628577176790968/5522992659153' },
+  { name: 'Japonês', capacity: 3, link: 'https://wa.me/p/32841139892197449/5522992659153' },
+  { name: 'Brava', capacity: 3, link: 'https://wa.me/p/33205624585702609/5522992659153' },
+  { name: 'Peró', capacity: 4, link: 'https://wa.me/p/25150464677925982/5522992659153' },
+  { name: 'Foguete', capacity: 6, link: 'https://wa.me/p/25812829871647295/5522992659153' },
+  { name: 'Siqueira', capacity: 6, link: 'https://wa.me/p/25329007526750094/5522992659153' },
+  { name: 'Forte', capacity: 10, link: 'https://wa.me/p/25258039043853224/5522992659153' },
+];
+
+/**
+ * Recomenda suítes do catálogo baseadas no número total de hóspedes.
+ * Ordena por capacidade ascendente (best fit primeiro).
+ */
+function recommendRooms(totalGuests, availableRoomNames) {
+  let candidates = ROOM_CATALOG.slice();
+
+  if (availableRoomNames && Array.isArray(availableRoomNames) && availableRoomNames.length > 0) {
+    const normalizedAvailable = availableRoomNames.map(n => n.toLowerCase().replace(/suite\s*/i, '').trim());
+    candidates = candidates.filter(room => {
+      const roomNorm = room.name.toLowerCase().trim();
+      return normalizedAvailable.some(avail => avail.includes(roomNorm) || roomNorm.includes(avail));
+    });
+  }
+
+  if (totalGuests && totalGuests > 0) {
+    candidates = candidates.filter(room => room.capacity >= totalGuests);
+  }
+
+  candidates.sort((a, b) => a.capacity - b.capacity);
+  return candidates;
+}
+
+/**
+ * Calcula a etapa atual da jornada comercial e quais dados ainda faltam.
+ */
+function computeJourneyStage(state = {}, history = []) {
+  const s = state || {};
+  const hasAssistantMsg = Array.isArray(history) && history.some(m => m.role === 'assistant');
+  const hasDates = !!(s.checkIn && s.checkOut);
+  const hasAdults = s.adults != null && Number(s.adults) > 0;
+  const childrenCount = Number(s.children || 0);
+  const hasChildrenAges = childrenCount === 0 || (Array.isArray(s.childrenAges) && s.childrenAges.length >= childrenCount);
+  const hasAllRequiredData = hasDates && hasAdults && hasChildrenAges;
+
+  const missingFields = [];
+  if (!hasAdults) missingFields.push('número de adultos e crianças');
+  else if (!hasChildrenAges) missingFields.push(`idade de cada criança (${childrenCount})`);
+  if (!hasDates) missingFields.push('datas de check-in e check-out');
+
+  const hasQuote = !!(s.lastQuote && ((s.lastQuote.result && s.lastQuote.result.total != null) || s.lastQuote.total != null));
+  const hasAvailability = !!s.lastAvailability;
+
+  if (s.handoffConfirmed) {
+    return {
+      stage: 'fechamento',
+      label: 'Encaminhado para equipe humana',
+      missingFields,
+      directive: 'ETAPA ATUAL [FECHAMENTO]: O atendimento já foi encaminhado para a equipe humana. Não faça novas perguntas nem reinicie a coleta.',
+    };
+  }
+
+  if (hasQuote && s.quotePresented) {
+    return {
+      stage: 'cotacao',
+      label: 'Cotação apresentada',
+      missingFields,
+      directive: 'ETAPA ATUAL [COTAÇÃO APRESENTADA]: A cotação oficial já foi enviada. Responda dúvidas pontuais (FAQ), não repita valores espontaneamente e chame `handoff_to_human` imediatamente se o cliente aprovar, escolher suíte ou pedir para reservar/fechar. Se o cliente mudar datas ou hóspedes, chame `check_availability` e `calculate_quote` novamente.',
+    };
+  }
+
+  if (hasAllRequiredData && !hasAvailability) {
+    return {
+      stage: 'disponibilidade',
+      label: 'Pronto para checar disponibilidade',
+      missingFields: [],
+      directive: s.regionAsked
+        ? 'ETAPA ATUAL [DISPONIBILIDADE]: Todos os dados estão completos. Chame `check_availability` e `calculate_quote` AGORA — nunca prometa consultar depois nem repita perguntas já respondidas.'
+        : 'ETAPA ATUAL [REGIÃO OBRIGATÓRIA]: Antes de consultar disponibilidade ou passar valores, pergunte primeiro se o cliente já conhece nossa região ("Vou verificar agora mesmo! Mas antes, você já conhece nossa região?").',
+    };
+  }
+
+  if (!s.regionAsked && (hasAssistantMsg || hasDates || hasAdults)) {
+    return {
+      stage: 'regiao',
+      label: 'Região e localização pendentes',
+      missingFields,
+      directive: 'ETAPA ATUAL [REGIÃO E LOCALIZAÇÃO]: Ainda não perguntamos se o cliente conhece Cabo Frio / nossa região. Faça a transição curta obrigatória ("Vou verificar agora mesmo! Mas antes, você já conhece nossa região?") e aguarde a resposta antes de iniciar a coleta de dados.',
+    };
+  }
+
+  if (!hasAssistantMsg) {
+    return {
+      stage: 'saudacao',
+      label: 'Saudação inicial',
+      missingFields,
+      directive: 'ETAPA ATUAL [SAUDAÇÃO]: Primeira interação. Acolha o cliente em nome do Casarão do Luar (sem nome próprio e sem dizer "especialista"). Se ele já pediu preço/disponibilidade/datas, faça a transição curta da região ("Vou verificar agora mesmo! Mas antes, você já conhece nossa região?").',
+    };
+  }
+
+  return {
+    stage: 'coleta',
+    label: 'Coleta estruturada de dados',
+    missingFields,
+    directive: `ETAPA ATUAL [COLETA]: Faltam apenas: ${missingFields.join(', ') || 'nenhum dado'}. Faça SOMENTE UMA pergunta curta pedindo o primeiro dado faltante. Nunca repita dados já coletados.`,
+  };
+}
+
+/**
+ * Monta o bloco de contexto em tempo real + diretiva da etapa para injetar na LLM.
+ */
+function buildStageDirective({ state, history, pushName, phoneNumber, todayIso, saidOnlyAdults, formatBRL }) {
+  const s = state || {};
+  const journey = computeJourneyStage(s, history);
+  const parts = [];
+  parts.push(`Etapa: ${journey.stage.toUpperCase()} (${journey.label})`);
+  parts.push(`Região já apresentada: ${s.regionAsked ? 'sim' : 'NÃO'}`);
+  if (s.checkIn && s.checkOut) parts.push(`Datas: ${s.checkIn} a ${s.checkOut}`);
+  if (s.adults != null) parts.push(`Adultos: ${s.adults}`);
+  if (s.children > 0) {
+    parts.push(`Crianças: ${s.children} (idades: ${(s.childrenAges || []).join(', ') || 'não informadas'})`);
+  }
+  if (s.selectedRoom) parts.push(`Suíte: ${s.selectedRoom}`);
+  if (s.lastQuote && (s.lastQuote.result || s.lastQuote).total != null) {
+    const total = (s.lastQuote.result || s.lastQuote).total;
+    const formatted = typeof formatBRL === 'function' ? formatBRL(total) : `R$ ${total}`;
+    parts.push(`Última cotação: ${formatted} (apresentada: ${s.quotePresented ? 'sim' : 'não'})`);
+  }
+
+  const lines = [
+    `[Contexto em tempo real | Hoje: ${todayIso} | Cliente: ${pushName || 'desconhecido'} | Tel: ${phoneNumber}]`,
+    parts.join(' | '),
+    journey.directive,
+    'FERRAMENTAS: use `check_availability` para vagas reais, `calculate_quote` para valores exatos (NUNCA invente preço), `send_location_pin` para endereço/pin oficial e `handoff_to_human` ao fechar ou quando o cliente pedir atendente.',
+  ];
+
+  if (saidOnlyAdults) {
+    lines.push('[REGRA OBRIGATÓRIA] O cliente já afirmou que são APENAS ADULTOS. É PROIBIDO perguntar sobre crianças ou idades.');
+  }
+
+  return { journey, content: lines.join('\n') };
+}
+
+module.exports = {
+  ROOM_CATALOG,
+  recommendRooms,
+  computeJourneyStage,
+  buildStageDirective,
+};

@@ -5,6 +5,50 @@ const path = require('path');
 const LOGS_DIR = path.join(__dirname, '..', '..', 'logs');
 const LOG_FILE = path.join(LOGS_DIR, 'evolution.log');
 
+// Rastreia mensagens enviadas pelo próprio bot (ID e texto recente) por 2 minutos
+// para distinguir envios da IA de respostas manuais feitas pelo celular/WhatsApp Web (fromMe=true).
+const BOT_SENT_TTL_MS = 120 * 1000;
+const botSentIds = new Map();
+const botSentTexts = new Map();
+
+function pruneBotSent() {
+  const cutoff = Date.now() - BOT_SENT_TTL_MS;
+  for (const [id, ts] of botSentIds.entries()) {
+    if (ts < cutoff) botSentIds.delete(id);
+  }
+  for (const [phone, entries] of botSentTexts.entries()) {
+    const fresh = entries.filter(e => e.ts >= cutoff);
+    if (fresh.length) botSentTexts.set(phone, fresh);
+    else botSentTexts.delete(phone);
+  }
+}
+
+function normalizePhoneKey(phoneNumber) {
+  return String(phoneNumber || '').replace(/[^0-9]/g, '');
+}
+
+function recordBotSent(phoneNumber, messageId, text) {
+  pruneBotSent();
+  const now = Date.now();
+  if (messageId) botSentIds.set(String(messageId), now);
+  const phoneKey = normalizePhoneKey(phoneNumber);
+  if (phoneKey) {
+    const list = botSentTexts.get(phoneKey) || [];
+    list.push({ text: String(text || '').trim().slice(0, 200), ts: now });
+    botSentTexts.set(phoneKey, list.slice(-15));
+  }
+}
+
+function isBotSentMessage(phoneNumber, messageId, text) {
+  pruneBotSent();
+  if (messageId && botSentIds.has(String(messageId))) return true;
+  const phoneKey = normalizePhoneKey(phoneNumber);
+  const normText = String(text || '').trim().slice(0, 200);
+  if (!phoneKey || !normText) return false;
+  const list = botSentTexts.get(phoneKey) || [];
+  return list.some(e => e.text === normText);
+}
+
 function ensureLogsDir() {
   if (!fs.existsSync(LOGS_DIR)) {
     fs.mkdirSync(LOGS_DIR, { recursive: true });
@@ -59,6 +103,8 @@ async function sendText(phoneNumber, text) {
         timeout: getTimeout(),
       }
     );
+    const msgId = response.data?.key?.id || null;
+    recordBotSent(phoneNumber, msgId, text);
     console.log(`[evolution] sendText success`, JSON.stringify({ phoneNumber, status: response.status }));
     return { success: true, data: response.data };
   } catch (error) {
@@ -154,6 +200,8 @@ async function sendLocation(phoneNumber, latitude, longitude, name, address) {
         timeout: getTimeout(),
       }
     );
+    const msgId = response.data?.key?.id || null;
+    recordBotSent(phoneNumber, msgId, name || address || '[location]');
     console.log(`[evolution] sendLocation success`, JSON.stringify({ phoneNumber, name }));
     return { success: true, data: response.data };
   } catch (error) {
@@ -166,4 +214,4 @@ async function sendLocation(phoneNumber, latitude, longitude, name, address) {
   }
 }
 
-module.exports = { sendText, sendMedia, sendTyping, sendLocation };
+module.exports = { sendText, sendMedia, sendTyping, sendLocation, recordBotSent, isBotSentMessage };

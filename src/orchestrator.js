@@ -1,12 +1,13 @@
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
-const { getHistory, getFullHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, isQuoteValidFor, appendMessageWithState, extractGuestsFromText, setKanbanStage, setConversationNotes, recordAiIncident } = require('./utils/context');
+const { getHistory, getFullHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, isQuoteValidFor, appendMessageWithState, extractGuestsFromText, setKanbanStage, setConversationNotes, recordAiIncident, recordAiUsage } = require('./utils/context');
 const { shouldSilence, triggerHandoff } = require('./utils/handoff');
 const { getSettings } = require('./utils/settings');
 const { calculateQuote, formatQuote, extractChildrenAges, formatBRL, formatDateBR, toISO } = require('./utils/pricing');
 const { checkAvailability, getRoomTypes } = require('./adapters/hospedinn');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
+const { ROOM_CATALOG, recommendRooms, computeJourneyStage, buildStageDirective } = require('./orchestrator/journey');
 
 // Caminho do arquivo de prompt externo (editável via painel admin)
 const SYSTEM_PROMPT_FILE = path.join(__dirname, '..', 'data', 'system-prompt.txt');
@@ -55,46 +56,7 @@ const AUDIO_PATTERN = /(?:^|\s)(?:audio|áudio|voz)\s*$/i;
 const LOCATION_CONTEXT_PATTERN = /pra[cç]a bandeira|rua dos tri[aâ]ngulos|endereço|500 metros|praia do forte|polo gastron|bairro da passagem|[aá]guas cristalinas|p[oô]r do sol|canal itajuru|gastron[oô]mico|curiosidade|sabia que|imperd[ií]vel|vale a pena|encantador|charme|vibe|clima acolhedor|para[í]so|lugar especial/i;
 const LOCATION_REQUEST_PATTERN = /(?:manda|envia|me\s+envie|me\s+envia|me\s+manda|pode\s+mandar|quero)\s+(?:o\s+|a\s+)?(?:pin|localiza[cç][aã]o|endere[cç]o)|(?:onde\s+(?:fica|\s+\w+\s+fica)|me\s+passa\s+o\s+endere[cç]o|qual\s+(?:[eé]\s+)?(?:o\s+|a\s+)?(?:endere[cç]o|localiza[cç][aã]o))/i;
 
-// Catálogo de suítes com links do WhatsApp e capacidade máxima
-// A IA deve recomendar a suíte com MENOR capacidade que ainda comporte o grupo (best fit)
-const ROOM_CATALOG = [
-  { name: 'Conchas', capacity: 2, link: 'https://wa.me/p/32911552961792836/5522992659153' },
-  { name: 'Dunas', capacity: 3, link: 'https://wa.me/p/32628577176790968/5522992659153' },
-  { name: 'Japonês', capacity: 3, link: 'https://wa.me/p/32841139892197449/5522992659153' },
-  { name: 'Brava', capacity: 3, link: 'https://wa.me/p/33205624585702609/5522992659153' },
-  { name: 'Peró', capacity: 4, link: 'https://wa.me/p/25150464677925982/5522992659153' },
-  { name: 'Foguete', capacity: 6, link: 'https://wa.me/p/25812829871647295/5522992659153' },
-  { name: 'Siqueira', capacity: 6, link: 'https://wa.me/p/25329007526750094/5522992659153' },
-  { name: 'Forte', capacity: 10, link: 'https://wa.me/p/25258039043853224/5522992659153' },
-];
-
-/**
- * Recomenda suítes do catálogo baseadas no número total de hóspedes.
- * Retorna as suítes cuja capacidade >= totalGuests, ordenadas por capacidade ascendente (best fit primeiro).
- * Se totalGuests não for informado, retorna todas ordenadas por capacidade.
- */
-function recommendRooms(totalGuests, availableRoomNames) {
-  let candidates = ROOM_CATALOG.slice();
-
-  // Filtra apenas suítes disponíveis (se a lista de disponíveis foi fornecida)
-  if (availableRoomNames && Array.isArray(availableRoomNames) && availableRoomNames.length > 0) {
-    const normalizedAvailable = availableRoomNames.map(n => n.toLowerCase().replace(/suite\s*/i, '').trim());
-    candidates = candidates.filter(room => {
-      const roomNorm = room.name.toLowerCase().trim();
-      return normalizedAvailable.some(avail => avail.includes(roomNorm) || roomNorm.includes(avail));
-    });
-  }
-
-  // Filtra por capacidade mínima necessária
-  if (totalGuests && totalGuests > 0) {
-    candidates = candidates.filter(room => room.capacity >= totalGuests);
-  }
-
-  // Ordena por capacidade ascendente (best fit = menor capacidade que atende)
-  candidates.sort((a, b) => a.capacity - b.capacity);
-
-  return candidates;
-}
+// ROOM_CATALOG e recommendRooms agora são importados de ./orchestrator/journey.js
 
 const SYSTEM_PROMPT = `Você é especialista em reservas do Casarão do Luar. Seu papel é conduzir a conversa com cordialidade e profissionalismo, coletar os dados da estadia de forma natural, consultar a disponibilidade REAL no sistema e encaminhar para confirmação humana apenas quando tudo estiver validado.
 
@@ -180,7 +142,8 @@ Tudo certo! Já estou encaminhando para nosso especialista confirmar sua reserva
 ## REGRAS GERAIS
 - Sempre responda em português do Brasil.
 - Tom amigável mas profissional. Breve, sem enrolação.
-- Se receber áudio, peça gentilmente para reenviar por texto.
+- Áudios enviados pelo cliente são transcritos automaticamente pelo sistema; só peça para reenviar por texto se falhar a transcrição.
+- Se o cliente enviar imagem/comprovante, acolha com cordialidade e encaminhe para a equipe humana se for comprovante de pagamento.
 - PRECO: o sistema calcula e envia a cotação com os valores da tabela. Você NUNCA faz conta, nunca estima valor e nunca promete desconto. Se o cliente pedir valor antes de datas e hóspedes, colete esses dados primeiro.
 - Após consultar a disponibilidade, RECOMENDE as suítes adequadas ao perfil do cliente com nome, capacidade e link direto para escolha. NUNCA liste suítes (nem links, nem catálogo) antes de saber QUANTAS PESSOAS vão se hospedar: se o cliente informar apenas as datas, pergunte primeiro o número de adultos e crianças.
 - Quando o hóspede demonstrar intenção explícita de reservar/confirmar/fechar, não responda mais — um especialista humano assumirá.
@@ -489,6 +452,9 @@ async function callLLMWithTools(messages, ctx) {
   const convo = [...messages];
 
   try {
+    const t0 = Date.now();
+    let totalPromptTokens = 0;
+    let totalCompletionTokens = 0;
     for (let round = 0; round < 3; round++) {
       const response = await axios.post(
         `${baseUrl}/chat/completions`,
@@ -506,11 +472,25 @@ async function callLLMWithTools(messages, ctx) {
         }
       );
 
+      const usage = response.data?.usage;
+      if (usage) {
+        totalPromptTokens += Number(usage.prompt_tokens || 0);
+        totalCompletionTokens += Number(usage.completion_tokens || 0);
+      }
+
       const msg = response.data.choices?.[0]?.message;
       if (!msg) return null;
 
       const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
       if (!toolCalls.length) {
+        recordAiUsage({
+          phoneNumber: ctx?.phoneNumber,
+          model,
+          promptTokens: totalPromptTokens,
+          completionTokens: totalCompletionTokens,
+          totalTokens: totalPromptTokens + totalCompletionTokens,
+          latencyMs: Date.now() - t0,
+        });
         return msg.content || null;
       }
 
@@ -547,6 +527,19 @@ async function callLLMWithTools(messages, ctx) {
         timeout: 30000,
       }
     );
+    const finalUsage = finalResp.data?.usage;
+    if (finalUsage) {
+      totalPromptTokens += Number(finalUsage.prompt_tokens || 0);
+      totalCompletionTokens += Number(finalUsage.completion_tokens || 0);
+    }
+    recordAiUsage({
+      phoneNumber: ctx?.phoneNumber,
+      model,
+      promptTokens: totalPromptTokens,
+      completionTokens: totalCompletionTokens,
+      totalTokens: totalPromptTokens + totalCompletionTokens,
+      latencyMs: Date.now() - t0,
+    });
     return finalResp.data.choices?.[0]?.message?.content || null;
   } catch (error) {
     const status = error.response ? error.response.status : null;
@@ -577,6 +570,7 @@ async function callLLM(messages) {
   const { baseUrl, model, temperature, maxTokens } = config;
 
   try {
+    const t0 = Date.now();
     if (getApiStyle(config.provider) === 'anthropic') {
       // A API da Anthropic tem outro formato: /messages, x-api-key e system separado
       const systemParts = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
@@ -593,6 +587,13 @@ async function callLLM(messages) {
         },
         timeout: 30000,
       });
+      const u = response.data?.usage || {};
+      recordAiUsage({
+        model,
+        promptTokens: u.input_tokens || 0,
+        completionTokens: u.output_tokens || 0,
+        latencyMs: Date.now() - t0,
+      });
       return response.data.content?.[0]?.text || null;
     }
 
@@ -604,6 +605,14 @@ async function callLLM(messages) {
         timeout: 30000,
       }
     );
+    const u = response.data?.usage || {};
+    recordAiUsage({
+      model,
+      promptTokens: u.prompt_tokens || 0,
+      completionTokens: u.completion_tokens || 0,
+      totalTokens: u.total_tokens || 0,
+      latencyMs: Date.now() - t0,
+    });
     return response.data.choices?.[0]?.message?.content || null;
   } catch (error) {
     const detail = error.response ? `HTTP ${error.response.status}` : error.message;
@@ -1164,6 +1173,16 @@ async function processMessage(phoneNumber, incomingText, pushName) {
     appendMessage(phoneNumber, 'assistant', reply);
     await humanDelay();
     triggerHandoff(phoneNumber, 'cliente_pediu_humano');
+    return { type: 'reply', content: reply };
+  }
+
+  // COMPROVANTE DE PAGAMENTO / DOCUMENTO RECEBIDO: encaminha imediatamente para humano conferir
+  if (/^\[Comprovante/i.test(cleanText)) {
+    logInfo('[orchestrator] Payment receipt/document detected — routing to human', { phoneNumber });
+    const reply = 'Recebemos seu comprovante! Já encaminhei para nossa equipe conferir e confirmar tudo direitinho com você. Só um instante!';
+    appendMessage(phoneNumber, 'assistant', reply);
+    await humanDelay();
+    triggerHandoff(phoneNumber, 'comprovante_recebido');
     return { type: 'reply', content: reply };
   }
 
@@ -1930,39 +1949,31 @@ async function processMessage(phoneNumber, incomingText, pushName) {
     return { type: 'reply', content: safeReply };
   }
 
-  // Default: use LLM (Modo Híbrido: contexto natural + ferramentas determinísticas)
+  // Default: use LLM (Modo Híbrido: contexto natural + máquina de estados + ferramentas determinísticas)
   logInfo('[orchestrator] Falling through to LLM path (hybrid tools)', { phoneNumber });
   const history = getHistory(phoneNumber);
   const llmCurrentState = getState(phoneNumber);
   const todayIso = toISO(new Date());
-  const stateSummaryParts = [];
-  stateSummaryParts.push(`Região já apresentada: ${llmCurrentState.regionAsked ? 'sim' : 'NÃO (pergunte primeiro se conhece a região de Cabo Frio e apresente endereço+pin antes de avançar)'}`);
-  if (llmCurrentState.checkIn && llmCurrentState.checkOut) stateSummaryParts.push(`Datas: ${llmCurrentState.checkIn} a ${llmCurrentState.checkOut}`);
-  if (llmCurrentState.adults != null) stateSummaryParts.push(`Adultos: ${llmCurrentState.adults}`);
-  if (llmCurrentState.children > 0) stateSummaryParts.push(`Crianças: ${llmCurrentState.children} (idades: ${(llmCurrentState.childrenAges || []).join(', ') || 'não informadas'})`);
-  if (llmCurrentState.selectedRoom) stateSummaryParts.push(`Suíte: ${llmCurrentState.selectedRoom}`);
-  if (llmCurrentState.lastQuote && (llmCurrentState.lastQuote.result || llmCurrentState.lastQuote).total != null) {
-    stateSummaryParts.push(`Última cotação: ${formatBRL((llmCurrentState.lastQuote.result || llmCurrentState.lastQuote).total)} (apresentada: ${llmCurrentState.quotePresented ? 'sim' : 'não'})`);
-  }
-
-  const nameContext = pushName ? `[Nome do cliente: ${pushName}]` : '[Nome do cliente: desconhecido]';
-  const phoneContext = `[Telefone/WhatsApp do cliente: ${phoneNumber}] — este dado já está disponível automaticamente, NUNCA pergunte.`;
-  const hybridContext = `[Contexto em tempo real | Hoje: ${todayIso}] ${stateSummaryParts.length ? stateSummaryParts.join(' | ') : 'Nenhum dado de reserva coletado ainda'}. ` +
-    'REGRAS DE FERRAMENTAS: Use check_availability para consultar vagas reais (inclusive se o cliente trocar datas ou aceitar alternativa); use calculate_quote para valores exatos em R$ (NUNCA invente preço); use send_location_pin para endereço/pin oficial (NUNCA invente endereço); use handoff_to_human quando o cliente confirmar fechamento ou pedir atendente.';
+  const { journey, content: stageContext } = buildStageDirective({
+    state: llmCurrentState,
+    history,
+    pushName,
+    phoneNumber,
+    todayIso,
+    saidOnlyAdults,
+    formatBRL,
+  });
 
   const messages = [
     { role: 'system', content: loadSystemPrompt() },
-    { role: 'system', content: nameContext },
-    { role: 'system', content: phoneContext },
-    { role: 'system', content: hybridContext },
-    ...(saidOnlyAdults ? [{ role: 'system', content: '[REGRA OBRIGATÓRIA] O cliente já informou que são APENAS ADULTOS. NUNCA pergunte sobre crianças, idades de crianças ou quantidade de crianças. Pule essa etapa completamente e siga para o próximo passo do fluxo.' }] : []),
+    { role: 'system', content: stageContext },
     ...history
       .filter((m) => !/^\[AVAILABILITY_CHECK:/.test(m.content))
       .map((m) => ({ role: m.role, content: m.content })),
   ];
 
   const toolState = { sendLocationPin: false, quoteGenerated: false, availabilityChecked: false, available: false, handoffTriggered: false };
-  logInfo('[orchestrator] Calling LLM API', { phoneNumber, messageCount: messages.length });
+  logInfo('[orchestrator] Calling LLM API', { phoneNumber, messageCount: messages.length, journeyStage: journey.stage });
   const llmReply = await callLLMWithTools(messages, { phoneNumber, pushName, toolState });
   logInfo('[orchestrator] LLM API returned', { phoneNumber, responseLength: llmReply?.length ?? 0, isFallback: !llmReply, toolState });
   const reply = llmReply || FALLBACK_MESSAGE;

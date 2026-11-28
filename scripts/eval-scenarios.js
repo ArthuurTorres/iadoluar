@@ -1,0 +1,222 @@
+/**
+ * Bateria automática de cenários (Evals) — valida alinhamento da jornada,
+ * máquina de estados, tratamento de comprovantes, fromMe auto-pause,
+ * follow-up de recuperação, métricas de IA e backup SQLite.
+ *
+ * Uso: npm run eval
+ */
+process.env.HUMAN_DELAY_MS = '0';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+const { computeJourneyStage, buildStageDirective, recommendRooms } = require('../src/orchestrator/journey');
+const { processMessage } = require('../src/orchestrator');
+const { recordBotSent, isBotSentMessage } = require('../src/adapters/evolution');
+const {
+  clearHistory,
+  appendMessage,
+  updateState,
+  recordAiUsage,
+  getAiMetrics,
+  getFollowupCandidates,
+  markFollowupSent,
+  getDb,
+} = require('../src/utils/context');
+const { shouldSilence, clearHandoff } = require('../src/utils/handoff');
+const { isWithinBusinessHours } = require('../src/utils/followup');
+const { runBackupNow, listBackups } = require('../src/utils/backup');
+
+let passed = 0;
+let failed = 0;
+
+async function scenario(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  ✅ ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`  ❌ ${name}\n     ${err.message}`);
+  }
+}
+
+(async () => {
+  console.log('\n🧪 Evals de Alinhamento da IA & Sistema\n');
+
+  // 1. Jornada: primeira mensagem -> etapa saudacao
+  await scenario('1. Etapa inicial sem histórico retorna "saudacao"', () => {
+    const j = computeJourneyStage({}, []);
+    assert.strictEqual(j.stage, 'saudacao');
+  });
+
+  // 2. Jornada: cliente já mandou datas sem região apresentada -> etapa regiao obrigatória
+  await scenario('2. Cliente informa datas sem região apresentada exige etapa "regiao"', () => {
+    const j = computeJourneyStage({ checkIn: '2026-12-10', checkOut: '2026-12-13', regionAsked: false }, [
+      { role: 'user', content: 'Tem vaga de 10 a 13 de dezembro?' },
+    ]);
+    assert.strictEqual(j.stage, 'regiao');
+    assert.ok(/região/i.test(j.directive));
+  });
+
+  // 3. Jornada: região apresentada, faltam datas -> etapa coleta listando datas
+  await scenario('3. Região apresentada com adultos mas sem datas -> "coleta" pedindo datas', () => {
+    const j = computeJourneyStage({ regionAsked: true, adults: 2, children: 0 }, [
+      { role: 'assistant', content: 'Você já conhece nossa região?' },
+    ]);
+    assert.strictEqual(j.stage, 'coleta');
+    assert.ok(j.missingFields.some(f => /datas/i.test(f)));
+  });
+
+  // 4. Jornada: crianças sem idade -> etapa coleta exige idades
+  await scenario('4. Crianças informadas sem idades -> "coleta" exige idade de cada criança', () => {
+    const j = computeJourneyStage({ regionAsked: true, adults: 2, children: 2, childrenAges: [] }, [
+      { role: 'assistant', content: 'Quantas pessoas?' },
+    ]);
+    assert.strictEqual(j.stage, 'coleta');
+    assert.ok(j.missingFields.some(f => /idade/i.test(f)));
+  });
+
+  // 5. Jornada: tudo completo e região OK -> etapa disponibilidade
+  await scenario('5. Região + datas + hóspedes completos -> etapa "disponibilidade"', () => {
+    const j = computeJourneyStage(
+      { regionAsked: true, checkIn: '2026-12-10', checkOut: '2026-12-13', adults: 2, children: 0 },
+      [{ role: 'assistant', content: 'Anotado!' }]
+    );
+    assert.strictEqual(j.stage, 'disponibilidade');
+    assert.ok(/check_availability/.test(j.directive));
+  });
+
+  // 6. Jornada: cotação apresentada -> etapa cotacao
+  await scenario('6. Cotação apresentada -> etapa "cotacao" com instrução de handoff ao aprovar', () => {
+    const j = computeJourneyStage(
+      { regionAsked: true, lastQuote: { total: 1200 }, quotePresented: true },
+      [{ role: 'assistant', content: 'Total: R$ 1.200,00' }]
+    );
+    assert.strictEqual(j.stage, 'cotacao');
+    assert.ok(/handoff_to_human/.test(j.directive));
+  });
+
+  // 7. Jornada: handoff confirmado -> etapa fechamento
+  await scenario('7. Handoff confirmado -> etapa "fechamento"', () => {
+    const j = computeJourneyStage({ handoffConfirmed: true }, []);
+    assert.strictEqual(j.stage, 'fechamento');
+  });
+
+  // 8. Diretiva injeta regra anti-repetição quando só adultos
+  await scenario('8. buildStageDirective injeta regra obrigatória para "apenas adultos"', () => {
+    const { content } = buildStageDirective({
+      state: { regionAsked: true, adults: 2, children: 0 },
+      history: [{ role: 'assistant', content: 'Oi' }],
+      pushName: 'Arthur',
+      phoneNumber: '5522999990001',
+      todayIso: '2026-11-28',
+      saidOnlyAdults: true,
+    });
+    assert.ok(/APENAS ADULTOS/.test(content));
+    assert.ok(/Arthur/.test(content));
+  });
+
+  // 9. Best-fit de suítes
+  await scenario('9. recommendRooms ordena best-fit (menor capacidade que comporta o grupo)', () => {
+    const r2 = recommendRooms(2);
+    assert.strictEqual(r2[0].name, 'Conchas');
+    const r4 = recommendRooms(4);
+    assert.strictEqual(r4[0].name, 'Peró');
+    const r7 = recommendRooms(7);
+    assert.strictEqual(r7[0].name, 'Forte');
+  });
+
+  // 10. System prompt alinhado (sem contradição sobre áudio)
+  await scenario('10. data/system-prompt.txt não proíbe áudios transcritos', () => {
+    const promptText = fs.readFileSync(path.join(__dirname, '..', 'data', 'system-prompt.txt'), 'utf8');
+    assert.ok(!/Se receber áudio, peça gentilmente para reenviar por texto\./i.test(promptText));
+    assert.ok(/transcritos automaticamente/i.test(promptText));
+  });
+
+  // 11. Comprovante de pagamento roteia imediatamente para humano
+  await scenario('11. Comprovante enviado pelo cliente aciona handoff imediato', async () => {
+    const phone = '5522999998801';
+    clearHistory(phone);
+    clearHandoff(phone);
+    const res = await processMessage(phone, '[Comprovante de pagamento enviado pelo cliente — legenda: "Pix do sinal"]', 'Teste');
+    assert.strictEqual(res.type, 'reply');
+    assert.ok(/comprovante/i.test(res.content));
+    assert.strictEqual(shouldSilence(phone), true);
+    clearHistory(phone);
+    clearHandoff(phone);
+  });
+
+  // 12. Pedido explícito de humano aciona handoff imediato
+  await scenario('12. Pedido explícito de atendente humano aciona handoff imediato', async () => {
+    const phone = '5522999998802';
+    clearHistory(phone);
+    clearHandoff(phone);
+    const res = await processMessage(phone, 'Quero falar com um atendente humano por favor', 'Teste');
+    assert.strictEqual(res.type, 'reply');
+    assert.strictEqual(shouldSilence(phone), true);
+    clearHistory(phone);
+    clearHandoff(phone);
+  });
+
+  // 13. Rastreamento fromMe distingue bot vs resposta manual humana
+  await scenario('13. isBotSentMessage distingue mensagem da IA de resposta manual no celular', () => {
+    recordBotSent('5522999998803', 'MSG_BOT_123', 'Olá! Como posso ajudar?');
+    assert.strictEqual(isBotSentMessage('5522999998803', 'MSG_BOT_123', 'Olá! Como posso ajudar?'), true);
+    assert.strictEqual(isBotSentMessage('5522999998803', 'MSG_HUMAN_999', 'Oi, aqui é a recepção!'), false);
+  });
+
+  // 14. Follow-up: elegibilidade e horário comercial
+  await scenario('14. Follow-up seleciona lead ocioso em qualificacao e evita duplicar após envio', () => {
+    const phone = '5522999998804';
+    clearHistory(phone);
+    clearHandoff(phone);
+    // Simula conversa parada há 6 horas em qualificacao
+    const sixHoursAgo = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
+    getDb().prepare('INSERT INTO conversations (phone_number, role, content, timestamp) VALUES (?, ?, ?, ?)').run(
+      phone, 'assistant', 'Para quais datas você está pensando?', sixHoursAgo
+    );
+    updateState(phone, { regionAsked: true, adults: 2 });
+
+    const cands1 = getFollowupCandidates(4, 48);
+    assert.ok(cands1.some(c => c.phone_number === phone), 'Lead deveria estar elegível');
+
+    markFollowupSent(phone);
+    const cands2 = getFollowupCandidates(4, 48);
+    assert.ok(!cands2.some(c => c.phone_number === phone), 'Lead não deveria ser elegível após follow-up enviado');
+
+    // Novo texto do usuário limpa followup_sent_at
+    appendMessage(phone, 'user', 'Oi, voltei!');
+    const row = getDb().prepare('SELECT followup_sent_at FROM conversation_state WHERE phone_number = ?').get(phone);
+    assert.strictEqual(row.followup_sent_at, null);
+
+    // Checa janela comercial
+    assert.strictEqual(isWithinBusinessHours({ followupStartHour: 8, followupEndHour: 21 }, new Date('2026-11-28T15:00:00Z')), true);
+    assert.strictEqual(isWithinBusinessHours({ followupStartHour: 8, followupEndHour: 21 }, new Date('2026-11-28T05:00:00Z')), false);
+
+    clearHistory(phone);
+  });
+
+  // 15. Métricas de uso da IA
+  await scenario('15. recordAiUsage e getAiMetrics contabilizam tokens, custo e latência', () => {
+    recordAiUsage({ phoneNumber: '5522999998805', model: 'gpt-4o-mini', promptTokens: 1000, completionTokens: 200, latencyMs: 850 });
+    const m = getAiMetrics();
+    assert.ok(m.last24h.calls >= 1);
+    assert.ok(m.last24h.totalTokens >= 1200);
+    assert.ok(m.last24h.costUsd > 0);
+  });
+
+  // 16. Backup online SQLite
+  await scenario('16. runBackupNow cria backup válido do conversations.db', async () => {
+    const res = await runBackupNow(false);
+    assert.ok(res.file && res.file.endsWith('.db'));
+    const all = listBackups();
+    assert.ok(all.length >= 1);
+  });
+
+  console.log(`\n${'='.repeat(50)}`);
+  console.log(`Evals: ${passed} passed, ${failed} failed (total ${passed + failed})`);
+  console.log(`${'='.repeat(50)}\n`);
+  process.exit(failed > 0 ? 1 : 0);
+})();

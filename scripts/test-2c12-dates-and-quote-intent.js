@@ -35,7 +35,11 @@ const monthMapSrc = sliceBetween('const MONTH_MAP', 'async function callLLM');
 const datesSrc = sliceBetween('function extractDates', 'function buildRangeFromDaysAndMonth');
 const buildSrc = sliceBetween('function buildRangeFromDaysAndMonth', 'function validateDates');
 const quoteIntentSrc = sliceBetween('const QUOTE_INTENT_PATTERN', '// Cliente aceita qualquer suíte');
-const roomCatalogSrc = sliceBetween('const ROOM_CATALOG', 'function recommendRooms');
+const JOURNEY_PATH = path.join(__dirname, '..', 'src', 'orchestrator', 'journey.js');
+const journeySrc = fs.readFileSync(JOURNEY_PATH, 'utf8');
+const roomCatalogStart = journeySrc.indexOf('const ROOM_CATALOG');
+const roomCatalogEnd = journeySrc.indexOf('function recommendRooms');
+const roomCatalogSrc = journeySrc.slice(roomCatalogStart, roomCatalogEnd);
 const roomHelpersSrc = sliceBetween('/** Suíte citada pelo cliente', '/** Última contagem de adultos');
 
 const loadPure = () => new Function(

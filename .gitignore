@@ -10,3 +10,5 @@ logs/
 *.log
 .overclock-app/
 src/utils/context-test-tmp.js
+
+data/backups/

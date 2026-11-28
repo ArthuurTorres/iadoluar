@@ -133,6 +133,29 @@ function getDb() {
       db.exec('CREATE INDEX IF NOT EXISTS idx_ai_incidents_status ON ai_incidents(status)');
       db.prepare('INSERT INTO schema_version (version) VALUES (7)').run();
     }
+    // Migration v8: tabela ai_usage (tokens, custo, latência) e coluna followup_sent_at
+    const hasVersion8 = db.prepare('SELECT version FROM schema_version WHERE version = 8').get();
+    if (!hasVersion8) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS ai_usage (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          phone_number TEXT,
+          model TEXT,
+          prompt_tokens INTEGER DEFAULT 0,
+          completion_tokens INTEGER DEFAULT 0,
+          total_tokens INTEGER DEFAULT 0,
+          estimated_cost_usd REAL DEFAULT 0,
+          latency_ms INTEGER DEFAULT 0,
+          created_at TEXT NOT NULL
+        )
+      `);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_ai_usage_created ON ai_usage(created_at)');
+      const cols = db.prepare('PRAGMA table_info(conversation_state)').all();
+      if (!cols.some(c => c.name === 'followup_sent_at')) {
+        db.exec('ALTER TABLE conversation_state ADD COLUMN followup_sent_at TEXT');
+      }
+      db.prepare('INSERT INTO schema_version (version) VALUES (8)').run();
+    }
   }
   return db;
 }
@@ -199,6 +222,11 @@ function getFullHistory(phoneNumber) {
 function appendMessage(phoneNumber, role, content) {
   const timestamp = new Date().toISOString();
   stmtInsert().run(phoneNumber, role, content, timestamp);
+  if (role === 'user') {
+    try {
+      getDb().prepare('UPDATE conversation_state SET followup_sent_at = NULL WHERE phone_number = ?').run(phoneNumber);
+    } catch (_) {}
+  }
   return getHistory(phoneNumber);
 }
 
@@ -1120,7 +1148,122 @@ function resolveAiIncident(id, resolved = true) {
   return info.changes > 0;
 }
 
+// --- AI Usage Metrics & Lead Recovery Follow-up ---
+
+function estimateLlmCostUsd(model, promptTokens = 0, completionTokens = 0) {
+  const m = String(model || '').toLowerCase();
+  // Tarifas aproximadas por 1M tokens (input / output) em USD
+  let inRate = 0.15;
+  let outRate = 0.60;
+  if (m.includes('gpt-4o') && !m.includes('mini')) { inRate = 2.50; outRate = 10.00; }
+  else if (m.includes('gpt-4.1-mini') || m.includes('gpt-4o-mini')) { inRate = 0.15; outRate = 0.60; }
+  else if (m.includes('gpt-4.1')) { inRate = 2.00; outRate = 8.00; }
+  else if (m.includes('claude-3-5-sonnet') || m.includes('claude-sonnet')) { inRate = 3.00; outRate = 15.00; }
+  else if (m.includes('claude-3-5-haiku') || m.includes('claude-haiku')) { inRate = 0.80; outRate = 4.00; }
+  else if (m.includes('gemini-2.5-flash') || m.includes('gemini-2.0-flash')) { inRate = 0.10; outRate = 0.40; }
+  else if (m.includes('llama') || m.includes('groq')) { inRate = 0.05; outRate = 0.08; }
+  return Number((((promptTokens / 1e6) * inRate) + ((completionTokens / 1e6) * outRate)).toFixed(6));
+}
+
+function recordAiUsage({ phoneNumber = '', model = '', promptTokens = 0, completionTokens = 0, totalTokens = 0, latencyMs = 0 }) {
+  try {
+    const p = Number(promptTokens) || 0;
+    const c = Number(completionTokens) || 0;
+    const t = Number(totalTokens) || (p + c);
+    const cost = estimateLlmCostUsd(model, p, c);
+    getDb().prepare(`
+      INSERT INTO ai_usage (phone_number, model, prompt_tokens, completion_tokens, total_tokens, estimated_cost_usd, latency_ms, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(String(phoneNumber || ''), String(model || ''), p, c, t, cost, Math.round(Number(latencyMs) || 0), new Date().toISOString());
+  } catch (_) {}
+}
+
+function getAiMetrics() {
+  const d = getDb();
+  const now = Date.now();
+  const dayAgo = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+  const weekAgo = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const monthAgo = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+  const agg = (sinceIso) => d.prepare(`
+    SELECT
+      COUNT(*) AS calls,
+      COALESCE(SUM(prompt_tokens), 0) AS promptTokens,
+      COALESCE(SUM(completion_tokens), 0) AS completionTokens,
+      COALESCE(SUM(total_tokens), 0) AS totalTokens,
+      COALESCE(SUM(estimated_cost_usd), 0) AS costUsd,
+      COALESCE(AVG(latency_ms), 0) AS avgLatencyMs
+    FROM ai_usage
+    WHERE created_at >= ?
+  `).get(sinceIso);
+
+  const openIncidents = d.prepare("SELECT COUNT(*) AS n FROM ai_incidents WHERE status = 'open'").get()?.n || 0;
+  const totalIncidents = d.prepare('SELECT COUNT(*) AS n FROM ai_incidents').get()?.n || 0;
+
+  return {
+    last24h: agg(dayAgo),
+    last7d: agg(weekAgo),
+    last30d: agg(monthAgo),
+    incidents: { open: openIncidents, total: totalIncidents },
+  };
+}
+
+/**
+ * Retorna leads elegíveis para follow-up automático:
+ * - última mensagem é do assistant (cliente ficou em silêncio)
+ * - ociosidade >= idleHours e <= maxAgeHours
+ * - etapa Kanban atual é 'qualificacao' ou 'cotacao'
+ * - ainda não recebeu follow-up neste ciclo (followup_sent_at IS NULL)
+ */
+function getFollowupCandidates(idleHours = 4, maxAgeHours = 48, now = new Date()) {
+  const d = getDb();
+  const nowMs = now.getTime();
+  const idleCutoff = new Date(nowMs - idleHours * 3600 * 1000).toISOString();
+  const maxAgeCutoff = new Date(nowMs - maxAgeHours * 3600 * 1000).toISOString();
+
+  const rows = d.prepare(`
+    SELECT c.phone_number, c.role AS last_role, c.timestamp AS last_message_at, cs.followup_sent_at
+    FROM conversations c
+    INNER JOIN (
+      SELECT phone_number, MAX(id) AS max_id
+      FROM conversations
+      GROUP BY phone_number
+    ) latest ON latest.max_id = c.id
+    LEFT JOIN conversation_state cs ON cs.phone_number = c.phone_number
+    WHERE c.role = 'assistant'
+      AND c.timestamp <= ?
+      AND c.timestamp >= ?
+      AND (cs.followup_sent_at IS NULL OR cs.followup_sent_at = '')
+  `).all(idleCutoff, maxAgeCutoff);
+
+  const candidates = [];
+  for (const r of rows) {
+    const state = getState(r.phone_number);
+    const derived = deriveKanbanStage(state, false);
+    const stage = derived.stage;
+    if (stage === 'qualificacao' || stage === 'cotacao') {
+      candidates.push({
+        phone_number: r.phone_number,
+        last_message_at: r.last_message_at,
+        kanbanStage: stage,
+      });
+    }
+  }
+  return candidates;
+}
+
+function markFollowupSent(phoneNumber) {
+  const nowIso = new Date().toISOString();
+  const existing = getDb().prepare('SELECT phone_number FROM conversation_state WHERE phone_number = ?').get(phoneNumber);
+  if (existing) {
+    getDb().prepare('UPDATE conversation_state SET followup_sent_at = ? WHERE phone_number = ?').run(nowIso, phoneNumber);
+  } else {
+    getDb().prepare('INSERT INTO conversation_state (phone_number, stage, followup_sent_at) VALUES (?, ?, ?)').run(phoneNumber, 'collecting', nowIso);
+  }
+}
+
 module.exports = {
+  getDb,
   getHistory,
   getFullHistory,
   appendMessage,
@@ -1145,4 +1288,9 @@ module.exports = {
   recordAiIncident,
   listAiIncidents,
   resolveAiIncident,
+  estimateLlmCostUsd,
+  recordAiUsage,
+  getAiMetrics,
+  getFollowupCandidates,
+  markFollowupSent,
 };

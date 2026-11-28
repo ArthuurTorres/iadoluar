@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { exec, execSync } = require('child_process');
 const express = require('express');
 const { processMessage } = require('./orchestrator');
-const { sendText, sendTyping, sendLocation } = require('./adapters/evolution');
+const { sendText, sendTyping, sendLocation, isBotSentMessage } = require('./adapters/evolution');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const iaSwitch = require('./utils/switch');
 const { getSettings, updateSettings } = require('./utils/settings');
@@ -25,7 +25,10 @@ const {
   getKanbanAndKpis,
   listAiIncidents,
   resolveAiIncident,
+  getAiMetrics,
 } = require('./utils/context');
+const { runBackupNow, listBackups, startBackupScheduler } = require('./utils/backup');
+const { runFollowupCycle, startFollowupScheduler } = require('./utils/followup');
 const promptHistory = require('./utils/promptHistory');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const { parseLines: parseLogLines, summarize: summarizeLogs, CATEGORIES: LOG_CATEGORIES } = require('./utils/logParser');
@@ -339,17 +342,37 @@ const evolutionWebhookHandler = async (req, res) => {
       return;
     }
 
-    // Skip messages sent by the bot itself
-    if (key.fromMe) {
-      logInfo('[webhook] Skipping own message (fromMe=true)');
-      return;
-    }
-
     // Extract phone number from remoteJid (format: 5511999999999@s.whatsapp.net)
     const remoteJid = key.remoteJid || '';
+    if (remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast') {
+      return;
+    }
     const phoneNumber = remoteJid.split('@')[0];
     if (!phoneNumber) {
       logWarn('[webhook] No phoneNumber extracted', { remoteJid });
+      return;
+    }
+
+    // Detecta se a mensagem fromMe=true foi enviada pelo próprio bot ou por um atendente humano no celular/WhatsApp Web
+    if (key.fromMe) {
+      const outgoingText =
+        message.conversation ||
+        message.extendedTextMessage?.text ||
+        message.imageMessage?.caption ||
+        message.documentMessage?.caption ||
+        '';
+      if (isBotSentMessage(phoneNumber, key.id, outgoingText)) {
+        logInfo('[webhook] Skipping own bot message (fromMe=true)', { phoneNumber });
+        return;
+      }
+      logInfo('[webhook] Manual human WhatsApp reply detected (fromMe=true) — auto-pausing AI', {
+        phoneNumber,
+        preview: outgoingText.substring(0, 80),
+      });
+      if (outgoingText) {
+        appendMessage(phoneNumber, 'assistant', outgoingText);
+      }
+      triggerHandoff(phoneNumber, 'human_whatsapp_reply');
       return;
     }
 
@@ -417,8 +440,73 @@ const evolutionWebhookHandler = async (req, res) => {
           text = '[audio sem base64]';
         }
       }
+    } else if (message.imageMessage || message.ephemeralMessage?.message?.imageMessage) {
+      const imgMsg = message.imageMessage || message.ephemeralMessage?.message?.imageMessage;
+      const caption = (imgMsg.caption || '').trim();
+      const RECEIPT_RE = /comprovante|pix|transfer[eê]ncia|recibo|pagamento|sinal|boleto|dep[oó]sito/i;
+      let visionSummary = '';
+      // Tenta análise leve via Vision se OPENAI_API_KEY estiver configurada e houver base64
+      try {
+        const visionKey = process.env.OPENAI_API_KEY;
+        let imgB64 = imgMsg.base64 || null;
+        if (visionKey && !imgB64 && data.key) {
+          const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'triveleads';
+          const apiKey = process.env.EVOLUTION_API_KEY;
+          const baseUrl = (process.env.EVOLUTION_API_URL && process.env.EVOLUTION_API_URL.trim()) || 'https://api.fluxixy.com';
+          if (apiKey) {
+            const resp = await fetch(`${baseUrl}/chat/getBase64FromMediaMessage/${instanceName}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', apikey: apiKey },
+              body: JSON.stringify({ key: data.key, message: { imageMessage: true } }),
+            });
+            if (resp.ok) {
+              const rj = await resp.json();
+              imgB64 = rj.base64 || rj.message?.imageMessage?.base64 || null;
+            }
+          }
+        }
+        if (visionKey && imgB64) {
+          const mime = imgMsg.mimetype || 'image/jpeg';
+          const vResp = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${visionKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: 'gpt-4o-mini',
+              max_tokens: 120,
+              messages: [{
+                role: 'user',
+                content: [
+                  { type: 'text', text: 'Descreva em 1 frase curta em português o que há nesta imagem enviada por um hóspede de pousada. Se for comprovante de pagamento/PIX, comece com "COMPROVANTE:".' },
+                  { type: 'image_url', image_url: { url: `data:${mime};base64,${imgB64}` } },
+                ],
+              }],
+            }),
+          });
+          if (vResp.ok) {
+            const vj = await vResp.json();
+            visionSummary = (vj.choices?.[0]?.message?.content || '').trim();
+          }
+        }
+      } catch (vErr) {
+        logWarn('[vision] Falha opcional ao analisar imagem', { error: vErr.message });
+      }
+      const isReceipt = RECEIPT_RE.test(caption) || /^COMPROVANTE:/i.test(visionSummary);
+      const detail = [caption && `legenda: "${caption}"`, visionSummary && `conteúdo: ${visionSummary}`].filter(Boolean).join(' | ');
+      text = isReceipt
+        ? `[Comprovante de pagamento enviado pelo cliente${detail ? ` — ${detail}` : ''}]`
+        : `[Imagem enviada pelo cliente${detail ? ` — ${detail}` : ''}]`;
+    } else if (message.documentMessage || message.documentWithCaptionMessage?.message?.documentMessage) {
+      const docMsg = message.documentMessage || message.documentWithCaptionMessage?.message?.documentMessage;
+      const fileName = (docMsg.fileName || '').trim();
+      const caption = (docMsg.caption || '').trim();
+      const RECEIPT_RE = /comprovante|pix|transfer[eê]ncia|recibo|pagamento|sinal|boleto|dep[oó]sito|pdf/i;
+      const isReceipt = RECEIPT_RE.test(`${fileName} ${caption}`);
+      const detail = [fileName && `arquivo: ${fileName}`, caption && `legenda: "${caption}"`].filter(Boolean).join(' | ');
+      text = isReceipt
+        ? `[Comprovante/Documento enviado pelo cliente${detail ? ` — ${detail}` : ''}]`
+        : `[Documento enviado pelo cliente${detail ? ` — ${detail}` : ''}]`;
     } else {
-      // Other non-text message (image, video, etc.) — only if not audio
+      // Other non-text message (video, sticker, etc.) — only if not audio/image/document
       text = '[mídia]';
     }
 
@@ -1108,6 +1196,59 @@ app.post('/admin/llm/restore', (req, res) => {
   }
 });
 
+// GET /admin/metrics — métricas de funil, tokens/custo IA, latência e backups
+app.get('/admin/metrics', requireAdmin, (req, res) => {
+  try {
+    const ai = getAiMetrics();
+    const { kpis } = getKanbanAndKpis(listHandoffs().map(h => h.phone));
+    const counts = (kpis && kpis.stageCounts) || {};
+    const total = Number(kpis?.totalLeads || 0);
+    const quotedOrBeyond = (counts.cotacao || 0) + (counts.fechamento || 0) + (counts.confirmada || 0);
+    const closedOrConfirmed = (counts.fechamento || 0) + (counts.confirmada || 0);
+    const confirmed = counts.confirmada || 0;
+    const pct = (num, den) => den > 0 ? Math.round((num / den) * 100) : 0;
+
+    res.json({
+      ok: true,
+      ai,
+      funnel: {
+        totalLeads: total,
+        stageCounts: counts,
+        quoteRatePct: pct(quotedOrBeyond, total),
+        handoffRatePct: pct(closedOrConfirmed, quotedOrBeyond),
+        confirmRatePct: pct(confirmed, total),
+      },
+      backups: listBackups(),
+    });
+  } catch (err) {
+    logError('[admin] Falha ao calcular métricas', err.message);
+    res.status(500).json({ error: 'Falha ao calcular métricas' });
+  }
+});
+
+// POST /admin/backup — dispara backup manual imediato do SQLite
+app.post('/admin/backup', requireAdmin, async (req, res) => {
+  try {
+    const result = await runBackupNow(true);
+    res.json({ ok: true, result, backups: listBackups() });
+  } catch (err) {
+    logError('[admin] Falha ao gerar backup SQLite', err.message);
+    res.status(500).json({ error: 'Falha ao gerar backup' });
+  }
+});
+
+// POST /admin/followup/run — executa (ou simula via dryRun) um ciclo de follow-up
+app.post('/admin/followup/run', requireAdmin, async (req, res) => {
+  try {
+    const dryRun = Boolean(req.body?.dryRun);
+    const result = await runFollowupCycle({ dryRun });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    logError('[admin] Falha ao executar follow-up', err.message);
+    res.status(500).json({ error: 'Falha ao executar follow-up' });
+  }
+});
+
 // Admin panel (public page; endpoints still require token)
 app.get('/admin.css', (_req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'admin.css'));
@@ -1149,6 +1290,10 @@ try {
 } catch (err) {
   logWarn(`[prompt-history] Falha ao registrar prompt inicial: ${err.message}`);
 }
+
+// Inicia rotinas automáticas em segundo plano (backup diário SQLite + follow-up de recuperação)
+startBackupScheduler();
+startFollowupScheduler();
 
 app.listen(PORT, HOST, () => {
   logInfo(`[server] IA SDR Pousada running on port ${PORT}`);
