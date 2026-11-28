@@ -557,21 +557,24 @@
     <!-- ==================== 2B-2. CALENDÁRIO HOSPEDINN (TRIPLE-AAA) ==================== -->
     <div id="view-calendar" class="screen screen-flush">
       <div class="cal-wrap" id="cal-wrap">
-        <!-- Top Command Header -->
+        <!-- Compact Single-Row Command Header -->
         <header class="cal-head">
           <div class="cal-head-left">
-            <div class="cal-title-row">
-              <h1>Mapa de Reservas</h1>
-              <span id="cal-sync-pill" class="cal-live-pill">
-                <span class="cal-live-dot"></span>
-                <span id="cal-sync-text">Sincronizando...</span>
-              </span>
-              <span class="cal-lock-pill" title="Registro e edição pelo mapa desativados intencionalmente — use o Hospedin para lançar ou alterar reservas">
-                <svg class="ico ico-sm" style="width:12px;height:12px"><use href="#i-lock"/></svg>
-                Somente consulta
-              </span>
+            <h1 class="cal-h1">Mapa de Reservas</h1>
+            <span id="cal-sync-pill" class="cal-live-pill">
+              <span class="cal-live-dot"></span>
+              <span id="cal-sync-text">Sincronizando...</span>
+            </span>
+            <span class="cal-lock-pill" title="Registro e edição pelo mapa desativados — modo consulta">
+              <svg class="ico ico-sm" style="width:11px;height:11px"><use href="#i-lock"/></svg>
+              Consulta
+            </span>
+            <div class="cal-inline-kpis" aria-label="Resumo rápido">
+              <span class="cal-ikpi" title="Taxa de ocupação no período">Ocup. <strong id="cal-kpi-occ">—</strong></span>
+              <span class="cal-ikpi ok" title="Diárias livres no período"><strong id="cal-kpi-free">—</strong> livres</span>
+              <span class="cal-ikpi info" id="cal-kpi-in-pill" title="Chegadas previstas hoje"><strong id="cal-kpi-in-today">0</strong> cheg.</span>
+              <span class="cal-ikpi" id="cal-kpi-out-pill" title="Saídas previstas hoje"><strong id="cal-kpi-out-today">0</strong> saíd.</span>
             </div>
-            <p class="stage-sub" style="margin-top:3px">Disponibilidade ao vivo do Hospedin · clique e arraste em datas livres para consultar vagas e cotação instantânea.</p>
           </div>
 
           <div class="cal-head-actions">
@@ -591,56 +594,17 @@
             </div>
 
             <button type="button" class="btn btn-ghost btn-sm cal-icon-btn" id="cal-btn-fullscreen" title="Tela cheia (F)">⛶</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="cal-btn-refresh" title="Sincronizar agora com Hospedin"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
-            <a href="https://pms.hospedin.com" target="_blank" rel="noopener" class="btn btn-brand btn-sm" title="Abrir PMS Hospedin oficial"><svg class="ico ico-sm"><use href="#i-external"/></svg> Hospedin</a>
+            <button type="button" class="btn btn-ghost btn-sm cal-icon-btn" id="cal-btn-refresh" title="Sincronizar agora com Hospedin"><svg class="ico ico-sm"><use href="#i-refresh"/></svg></button>
+            <a href="https://pms.hospedin.com" target="_blank" rel="noopener" class="btn btn-brand btn-sm cal-pms-btn" title="Abrir PMS Hospedin oficial"><svg class="ico ico-sm"><use href="#i-external"/></svg> Hospedin</a>
           </div>
         </header>
 
         <!-- Warning Banner (only if offline/error) -->
         <div id="cal-warning" class="cal-banner warn" style="display:none"></div>
 
-        <!-- KPI Strip -->
-        <section class="cal-kpi-strip" aria-label="Indicadores do período">
-          <div class="cal-kpi-card">
-            <div class="cal-kpi-top">
-              <span class="cal-kpi-lbl">Ocupação no período</span>
-              <span class="cal-kpi-val" id="cal-kpi-occ">—</span>
-            </div>
-            <div class="cal-kpi-meter"><div class="cal-kpi-meter-fill" id="cal-kpi-occ-bar" style="width:0%"></div></div>
-          </div>
-          <div class="cal-kpi-card">
-            <div class="cal-kpi-top">
-              <span class="cal-kpi-lbl">Diárias livres</span>
-              <span class="cal-kpi-val ok" id="cal-kpi-free">—</span>
-            </div>
-            <div class="cal-kpi-sub" id="cal-kpi-free-sub">de — diárias no período</div>
-          </div>
-          <div class="cal-kpi-card">
-            <div class="cal-kpi-top">
-              <span class="cal-kpi-lbl">Chegadas hoje</span>
-              <span class="cal-kpi-val info" id="cal-kpi-in-today">0</span>
-            </div>
-            <div class="cal-kpi-sub" id="cal-kpi-in-sub">Check-in a partir das 14h</div>
-          </div>
-          <div class="cal-kpi-card">
-            <div class="cal-kpi-top">
-              <span class="cal-kpi-lbl">Saídas hoje</span>
-              <span class="cal-kpi-val" id="cal-kpi-out-today">0</span>
-            </div>
-            <div class="cal-kpi-sub" id="cal-kpi-out-sub">Check-out até 12h</div>
-          </div>
-        </section>
-
-        <!-- Consultor de Disponibilidade & Cotação -->
+        <!-- Compact Smart Quote & Recommender Bar -->
         <section class="cal-finder-card">
           <div class="cal-finder-row">
-            <div class="cal-finder-brand">
-              <span class="cal-finder-ico"><svg class="ico ico-sm"><use href="#i-search"/></svg></span>
-              <div>
-                <div class="cal-finder-title">Consultar Vagas &amp; Cotação</div>
-                <div class="cal-finder-hint">Selecione aqui ou arraste nas datas do mapa</div>
-              </div>
-            </div>
             <div class="cal-finder-inputs">
               <div class="cal-f-field">
                 <label for="cal-find-in">Check-in</label>
@@ -658,16 +622,22 @@
                 <label for="cal-find-children">Crianças (idades)</label>
                 <input type="text" id="cal-find-children" class="input" placeholder="Ex.: 5, 8">
               </div>
-              <button type="button" class="btn btn-brand btn-sm cal-find-go" id="cal-find-btn">Consultar</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="cal-find-clear" style="display:none">Limpar</button>
+              <div class="cal-f-field cal-f-name">
+                <label for="cal-find-name">Cliente (opcional)</label>
+                <input type="text" id="cal-find-name" class="input" placeholder="Ex.: Maria">
+              </div>
+              <button type="button" class="btn btn-brand btn-sm cal-find-go" id="cal-find-btn"><svg class="ico ico-sm"><use href="#i-search"/></svg> Ver vagas &amp; cotar</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="cal-find-clear" style="display:none" title="Fechar cotação">✕ Fechar</button>
             </div>
           </div>
-          <div id="cal-finder-result" class="cal-finder-result" style="display:none"></div>
+
+          <!-- Collapsible Smart Recommendation & Ready Quote Studio -->
+          <div id="cal-finder-result" class="cal-quote-studio" style="display:none"></div>
         </section>
 
-        <!-- Timeline Matrix Card -->
+        <!-- HERO: Big Timeline Matrix Card -->
         <section class="cal-board-card">
-          <!-- Sub-toolbar: Month quick-jump + Filter chips + Search -->
+          <!-- Slim Sub-toolbar -->
           <div class="cal-subbar">
             <div id="cal-month-pills" class="cal-month-pills" aria-label="Pular para mês"></div>
             <div class="cal-subbar-right">
@@ -684,7 +654,7 @@
             </div>
           </div>
 
-          <div id="cal-matrix-scroll" class="cal-matrix-scroll">
+          <div id="cal-matrix-scroll" class="cal-matrix-scroll" title="Clique e segure para arrastar o calendário">
             <div id="cal-matrix" class="cal-matrix">
               <div class="cal-skeleton-wrap">
                 <div class="cal-skel-row"></div>
@@ -703,8 +673,8 @@
             <span class="cal-leg-item"><span class="cal-swatch blk"></span> Bloqueio</span>
             <span class="cal-leg-sep">·</span>
             <span class="cal-leg-item"><span class="cal-pay-dot paid"></span> Pago</span>
-            <span class="cal-leg-item"><span class="cal-pay-dot due"></span> Saldo pendente</span>
-            <span class="cal-leg-tip">Atalhos: <kbd>←</kbd> <kbd>→</kbd> navegar · <kbd>H</kbd> hoje · <kbd>F</kbd> tela cheia</span>
+            <span class="cal-leg-item"><span class="cal-pay-dot due"></span> Pendente</span>
+            <span class="cal-leg-tip">Clique e segure para arrastar o mapa · <kbd>←</kbd> <kbd>→</kbd> · <kbd>H</kbd> hoje · <kbd>F</kbd> tela cheia</span>
           </footer>
         </section>
       </div>

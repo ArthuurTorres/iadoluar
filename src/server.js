@@ -7,10 +7,11 @@ const { exec, execSync } = require('child_process');
 const express = require('express');
 const { processMessage } = require('./orchestrator');
 const { sendText, sendMediaBase64, sendWhatsAppAudio, sendTyping, sendLocation, isBotSentMessage } = require('./adapters/evolution');
-const { getCalendarData } = require('./adapters/hospedinn');
+const { getCalendarData, checkAvailability } = require('./adapters/hospedinn');
 const { getCatalog, updateCatalogItem, getCatalogImagePath } = require('./utils/catalog');
+const { recommendRooms } = require('./orchestrator/journey');
 const calendarStore = require('./utils/calendarStore');
-const { calculateQuote } = require('./utils/pricing');
+const { calculateQuote, formatQuote, formatBRL, formatDateBR } = require('./utils/pricing');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const iaSwitch = require('./utils/switch');
 const { getSettings, updateSettings } = require('./utils/settings');
@@ -1518,6 +1519,91 @@ app.post('/admin/calendar/quote', requireAdmin, (req, res) => {
     res.json(result);
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// POST /admin/calendar/recommend — consulta Hospedin ao vivo, recomenda a melhor suíte e monta mensagem de cotação pronta
+app.post('/admin/calendar/recommend', requireAdmin, async (req, res) => {
+  try {
+    const { checkIn, checkOut, adults = 2, childrenAges = [], guestName = '' } = req.body || {};
+    if (!calendarStore.isValidIsoDate(checkIn) || !calendarStore.isValidIsoDate(checkOut) || checkOut <= checkIn) {
+      return res.status(400).json({ ok: false, error: 'Datas inválidas: informe check-in e check-out válidos.' });
+    }
+    const numAdults = Math.max(1, Math.min(12, parseInt(adults, 10) || 2));
+    const ages = Array.isArray(childrenAges)
+      ? childrenAges.map((a) => parseInt(a, 10)).filter((n) => Number.isFinite(n) && n >= 0 && n <= 17)
+      : [];
+    const totalGuests = numAdults + ages.length;
+
+    const avail = await checkAvailability(checkIn, checkOut, totalGuests);
+    if (avail.available === null) {
+      return res.status(502).json({ ok: false, error: avail.error || 'Não foi possível consultar o Hospedin agora.' });
+    }
+
+    const availableRoomNames = avail.availableRooms || [];
+    const catalog = getCatalog();
+    const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    const enrichRoom = (r, isOversized) => {
+      const cat = catalog.find((c) => norm(c.name) === norm(r.name));
+      const diff = r.capacity - totalGuests;
+      let fitReason = '';
+      if (isOversized) fitReason = `Suíte maior (até ${r.capacity} pessoas)`;
+      else if (diff === 0) fitReason = `Encaixe exato para ${totalGuests} ${totalGuests === 1 ? 'pessoa' : 'pessoas'}`;
+      else if (diff === 1) fitReason = `Conforto ideal para ${totalGuests} ${totalGuests === 1 ? 'pessoa' : 'pessoas'}`;
+      else fitReason = `Espaçosa para ${totalGuests} ${totalGuests === 1 ? 'pessoa' : 'pessoas'} (até ${r.capacity})`;
+
+      const q = calculateQuote(checkIn, checkOut, numAdults, ages, { capacity: r.capacity });
+      const baseQuoteText = q.ok
+        ? formatQuote(q, { roomName: r.name, roomCapacity: r.capacity, checkIn, checkOut, adults: numAdults, childrenAges: ages })
+        : '';
+
+      return {
+        name: r.name,
+        capacity: r.capacity,
+        link: (cat && cat.link) || r.link,
+        description: (cat && cat.description) || `Suíte ${r.name} (até ${r.capacity} pessoas)`,
+        imageUrl: cat && cat.imageFile ? `/catalog-image/${cat.imageFile}` : null,
+        fitReason,
+        isOversized: Boolean(isOversized),
+        quote: q,
+        baseQuoteText,
+      };
+    };
+
+    const idealRaw = avail.available ? recommendRooms(totalGuests, availableRoomNames, { allowOversized: false }) : [];
+    const allFittingRaw = avail.available ? recommendRooms(totalGuests, availableRoomNames, { allowOversized: true }) : [];
+    const idealNames = new Set(idealRaw.map((r) => norm(r.name)));
+    const oversizedRaw = allFittingRaw.filter((r) => !idealNames.has(norm(r.name)));
+
+    const recommended = idealRaw.map((r) => enrichRoom(r, false));
+    const oversized = oversizedRaw.map((r) => enrichRoom(r, true));
+    const bestSuite = recommended[0] || oversized[0] || null;
+
+    const baseQuote = calculateQuote(checkIn, checkOut, numAdults, ages);
+    const nights = Math.max(1, Math.round((new Date(`${checkOut}T00:00:00Z`) - new Date(`${checkIn}T00:00:00Z`)) / 86400000));
+
+    res.json({
+      ok: true,
+      checkIn,
+      checkOut,
+      checkInBR: formatDateBR(checkIn),
+      checkOutBR: formatDateBR(checkOut),
+      nights,
+      adults: numAdults,
+      childrenAges: ages,
+      totalGuests,
+      guestName: String(guestName || '').trim().slice(0, 80),
+      available: Boolean(bestSuite),
+      availableCount: recommended.length + oversized.length,
+      bestSuite,
+      recommended,
+      oversized,
+      quote: baseQuote,
+      totalFormatted: baseQuote.ok ? formatBRL(baseQuote.total) : null,
+    });
+  } catch (err) {
+    logError('[admin] Falha no recomendador de cotação', err.message);
+    res.status(500).json({ ok: false, error: 'Erro ao calcular recomendação e cotação.' });
   }
 });
 
