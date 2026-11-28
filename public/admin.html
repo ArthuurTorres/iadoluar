@@ -129,8 +129,8 @@
     <nav class="rail-nav" aria-label="Operação">
       <button class="nav-item active" data-screen="conversations"><svg class="ico"><use href="#i-chat"/></svg> Atendimentos <span id="nav-handoff-badge" class="nav-badge">0</span></button>
       <button class="nav-item" data-screen="kanban"><svg class="ico"><use href="#i-kanban"/></svg> Funil Kanban</button>
-      <button class="nav-item" data-screen="calendar"><svg class="ico"><use href="#i-calendar"/></svg> Calendário HospedInn</button>
       <button class="nav-item" data-screen="simulator"><svg class="ico"><use href="#i-sparkles"/></svg> Simulador &amp; Cotação</button>
+      <button class="nav-item" data-screen="calendar"><svg class="ico"><use href="#i-calendar"/></svg> Calendário HospedInn</button>
       <button class="nav-item" id="nav-open-catalog"><svg class="ico"><use href="#i-grid"/></svg> Catálogo WhatsApp</button>
       <button class="nav-item" data-screen="panel"><svg class="ico"><use href="#i-home"/></svg> Visão Geral &amp; KPIs</button>
     </nav>
@@ -2781,8 +2781,8 @@ function renderCmd(q){
   var acts=[
     {g:'Telas',i:'i-chat',l:'Atendimentos',s:'Hóspedes',r:function(){showScreen('conversations')}},
     {g:'Telas',i:'i-kanban',l:'Funil Kanban',s:'Pipeline',r:function(){showScreen('kanban')}},
-    {g:'Telas',i:'i-calendar',l:'Calendário HospedInn',s:'Reservas',r:function(){showScreen('calendar')}},
     {g:'Telas',i:'i-sparkles',l:'Simulador & Cotação',s:'Vagas e Preço',r:function(){showScreen('simulator')}},
+    {g:'Telas',i:'i-calendar',l:'Calendário HospedInn',s:'Reservas',r:function(){showScreen('calendar')}},
     {g:'Telas',i:'i-home',l:'Visão Geral & KPIs',s:'Recepção',r:function(){showScreen('panel')}},
     {g:'Telas',i:'i-alert',l:'Relatórios IA',s:'Aprimoramento',r:function(){showScreen('incidents')}},
     {g:'Telas',i:'i-book',l:'Manual da IA',s:'Prompt',r:function(){showScreen('prompt')}},

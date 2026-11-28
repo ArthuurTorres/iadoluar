@@ -47,6 +47,7 @@
     children: 0,
     childAges: [], // representative age per child: 1 (0-2), 6 (3-10), 12 (11+)
     rec: null,
+    calData: null, // context calendar window around consulted dates
     selectedSuiteName: null,
     includeLink: true,
     includeGreeting: true,
@@ -923,27 +924,237 @@
       resBox.innerHTML = '<div class="cal-skeleton-wrap"><div class="cal-skel-row head"></div><div class="cal-skel-row"></div><div class="cal-skel-row"></div></div>';
     }
 
-    bridge().api('/admin/calendar/recommend', {
-      method: 'POST',
-      body: {
-        checkIn: checkIn,
-        checkOut: checkOut,
-        adults: sim.adults,
-        childrenAges: sim.childAges.slice(0, sim.children),
-        guestName: guestName,
-      },
-    }).then(function (d) {
+    // Fetch live recommendation + surrounding 15-day calendar context in parallel
+    var nights = Math.max(1, diffDaysIso(checkIn, checkOut));
+    var ctxStart = addDaysIso(checkIn, -4);
+    var ctxDays = Math.max(15, Math.min(28, nights + 11));
+    var ctxEnd = addDaysIso(ctxStart, ctxDays);
+
+    Promise.all([
+      bridge().api('/admin/calendar/recommend', {
+        method: 'POST',
+        body: {
+          checkIn: checkIn,
+          checkOut: checkOut,
+          adults: sim.adults,
+          childrenAges: sim.childAges.slice(0, sim.children),
+          guestName: guestName,
+        },
+      }),
+      bridge().api('/admin/calendar?start=' + encodeURIComponent(ctxStart) + '&end=' + encodeURIComponent(ctxEnd))
+        .catch(function () { return null; }),
+    ]).then(function (results) {
+      var d = results[0];
+      var calD = results[1];
       if (btn) { btn.disabled = false; btn.innerHTML = '<svg class="ico ico-sm"><use href="#i-sparkles"/></svg> Consultar &amp; Cotar'; }
       if (!d || !d.ok) {
         bridge().showToast((d && d.error) || 'Não foi possível consultar o Hospedin', 'error');
         return;
       }
       sim.rec = d;
+      sim.calData = (calD && calD.ok) ? { startDate: ctxStart, daysCount: ctxDays, rooms: calD.rooms || [], bookings: calD.bookings || [] } : null;
       sim.selectedSuiteName = d.bestSuite ? d.bestSuite.name : null;
       renderSimResults();
     }).catch(function () {
       if (btn) { btn.disabled = false; btn.innerHTML = '<svg class="ico ico-sm"><use href="#i-sparkles"/></svg> Consultar &amp; Cotar'; }
       bridge().showToast('Erro de conexão ao consultar vagas', 'error');
+    });
+  }
+
+  function renderSimContextCalendar(container, rec, activeSuiteName) {
+    if (!container || !sim.calData || !sim.calData.rooms.length) return;
+    var cd = sim.calData;
+    var today = todayIso();
+    var days = [];
+    for (var i = 0; i < cd.daysCount; i++) {
+      var iso = addDaysIso(cd.startDate, i);
+      var p = iso.split('-').map(Number);
+      var d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+      var dow = d.getUTCDay();
+      days.push({
+        iso: iso,
+        year: p[0],
+        monthIdx: p[1] - 1,
+        day: p[2],
+        dow: DOW_PT[dow],
+        isWeekend: dow === 0 || dow === 6,
+        isToday: iso === today,
+      });
+    }
+
+    var totalSlots = cd.rooms.length * days.length;
+    var busySlots = 0;
+    cd.rooms.forEach(function (r) {
+      days.forEach(function (day) {
+        if (cd.bookings.some(function (b) {
+          return String(b.placeId) === String(r.id) && b.status !== 'canceled' && b.checkIn <= day.iso && b.checkOut > day.iso;
+        })) busySlots++;
+      });
+    });
+    var occPct = totalSlots > 0 ? Math.round((busySlots / totalSlots) * 100) : 0;
+
+    var card = document.createElement('section');
+    card.className = 'sim-cal-card';
+    card.innerHTML =
+      '<div class="sim-cal-head">' +
+        '<div>' +
+          '<div class="sim-cal-title">' +
+            '<svg class="ico ico-sm"><use href="#i-calendar"/></svg>' +
+            'Panorama da época (' + formatDateBR(days[0].iso).slice(0, 5) + ' a ' + formatDateBR(days[days.length - 1].iso).slice(0, 5) + ')' +
+            '<span class="cal-ikpi" style="margin-left:4px">Ocupação <strong>' + occPct + '%</strong></span>' +
+          '</div>' +
+          '<div class="sim-cal-sub">Datas consultadas em verde (' + rec.checkInBR + ' → ' + rec.checkOutBR + '). Clique em qualquer reserva para ver detalhes.</div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="sim-cal-open-full"><svg class="ico ico-sm"><use href="#i-external"/></svg> Abrir no Mapa Completo</button>' +
+      '</div>' +
+      '<div class="sim-cal-scroll"><div class="cal-matrix sim-cal-matrix" id="sim-cal-matrix"></div></div>';
+
+    container.appendChild(card);
+
+    var openFullBtn = card.querySelector('#sim-cal-open-full');
+    if (openFullBtn) {
+      openFullBtn.addEventListener('click', function () {
+        jumpToCalendarDates(rec.checkIn, rec.checkOut, activeSuiteName || null);
+      });
+    }
+
+    var matrix = card.querySelector('#sim-cal-matrix');
+    matrix.style.setProperty('--sim-days', String(days.length));
+
+    // Month band
+    var monthRow = document.createElement('div');
+    monthRow.className = 'cal-row cal-month-band';
+    var mCorner = document.createElement('div');
+    mCorner.className = 'cal-corner cal-corner-month';
+    mCorner.innerHTML = '<span>Época</span>';
+    monthRow.appendChild(mCorner);
+
+    var runs = [];
+    days.forEach(function (d) {
+      var key = d.year + '-' + d.monthIdx;
+      var last = runs[runs.length - 1];
+      if (last && last.key === key) last.count++;
+      else runs.push({ key: key, label: MON_FULL[d.monthIdx] + ' ' + d.year, count: 1 });
+    });
+    runs.forEach(function (run) {
+      var sp = document.createElement('div');
+      sp.className = 'cal-month-span';
+      sp.style.gridColumn = 'span ' + run.count;
+      sp.textContent = run.label;
+      monthRow.appendChild(sp);
+    });
+    matrix.appendChild(monthRow);
+
+    // Day headers
+    var headRow = document.createElement('div');
+    headRow.className = 'cal-row cal-row-head';
+    var corner = document.createElement('div');
+    corner.className = 'cal-corner';
+    corner.innerHTML = '<strong>Suítes (' + cd.rooms.length + ')</strong><span>Livres por dia</span>';
+    headRow.appendChild(corner);
+
+    days.forEach(function (day) {
+      var busyCount = 0;
+      cd.rooms.forEach(function (room) {
+        if (cd.bookings.some(function (b) {
+          return String(b.placeId) === String(room.id) && b.status !== 'canceled' && b.checkIn <= day.iso && b.checkOut > day.iso;
+        })) busyCount++;
+      });
+      var freeCount = Math.max(0, cd.rooms.length - busyCount);
+      var occRatio = cd.rooms.length > 0 ? Math.round((busyCount / cd.rooms.length) * 100) : 0;
+      var inSearch = day.iso >= rec.checkIn && day.iso < rec.checkOut;
+
+      var hd = document.createElement('div');
+      hd.className = 'cal-day-hd' + (day.isWeekend ? ' wknd' : '') + (day.isToday ? ' today' : '') + (inSearch ? ' in-search' : '');
+      var freeCls = freeCount === 0 ? ' zero' : (freeCount <= 2 ? ' low' : '');
+      var barCls = occRatio >= 88 ? ' full' : (occRatio >= 50 ? ' mid' : '');
+      hd.innerHTML =
+        '<span class="cal-day-dow">' + day.dow + '</span>' +
+        '<span class="cal-day-num">' + String(day.day).padStart(2, '0') + '</span>' +
+        '<span class="cal-day-free' + freeCls + '">' + freeCount + '</span>' +
+        '<span class="cal-day-meter"><span class="cal-day-meter-fill' + barCls + '" style="width:' + occRatio + '%"></span></span>';
+      headRow.appendChild(hd);
+    });
+    matrix.appendChild(headRow);
+
+    // Suite rows
+    var windowStart = days[0].iso;
+    var windowEnd = addDaysIso(days[days.length - 1].iso, 1);
+    var availSet = new Set();
+    (rec.recommended || []).concat(rec.oversized || []).forEach(function (s) { availSet.add(normName(s.name)); });
+    var activeNorm = activeSuiteName ? normName(activeSuiteName) : '';
+
+    cd.rooms.forEach(function (room) {
+      var cleanName = room.typeTitle || room.title.replace(/^Suite\s*\d+\s*-\s*/i, '').trim();
+      var rNorm = normName(cleanName);
+      var isSel = activeNorm && rNorm === activeNorm;
+      var isAvail = availSet.has(rNorm);
+
+      var row = document.createElement('div');
+      row.className = 'cal-row cal-room-row' + (isSel ? ' match-best' : (isAvail ? ' match-avail' : ' match-unavail'));
+
+      var suiteNum = String(room.code || '').padStart(2, '0');
+      var tag = isSel
+        ? '<span class="cal-room-tag best">★</span>'
+        : (isAvail ? '<span class="cal-room-tag ok">Livre</span>' : '<span class="cal-room-tag muted">Ocup.</span>');
+
+      var roomCell = document.createElement('div');
+      roomCell.className = 'cal-room-cell';
+      roomCell.innerHTML =
+        '<div class="cal-room-top">' +
+          '<span class="cal-room-num">' + escHtml(suiteNum) + '</span>' +
+          '<span class="cal-room-title">' + escHtml(cleanName) + '</span>' +
+          tag +
+        '</div>' +
+        '<div class="cal-room-meta"><span>até ' + (room.capacity || 2) + ' pax</span></div>';
+      row.appendChild(roomCell);
+
+      days.forEach(function (day) {
+        var cell = document.createElement('div');
+        var inSearch = day.iso >= rec.checkIn && day.iso < rec.checkOut;
+        cell.className = 'cal-cell' + (day.isWeekend ? ' wknd' : '') + (day.isToday ? ' today' : '') + (inSearch ? ' in-search' : '');
+        row.appendChild(cell);
+      });
+
+      var barsLayer = document.createElement('div');
+      barsLayer.className = 'cal-bars-layer';
+
+      cd.bookings.filter(function (b) {
+        return String(b.placeId) === String(room.id) && b.checkOut > windowStart && b.checkIn < windowEnd;
+      }).forEach(function (b) {
+        var clippedStart = b.checkIn < windowStart;
+        var clippedEnd = b.checkOut > windowEnd;
+        var effStart = clippedStart ? windowStart : b.checkIn;
+        var effEnd = clippedEnd ? windowEnd : b.checkOut;
+        var leftUnits = clippedStart ? 0 : (diffDaysIso(windowStart, effStart) + 0.34);
+        var rightUnits = clippedEnd ? days.length : (diffDaysIso(windowStart, effEnd) + 0.26);
+        var widthUnits = Math.max(0.58, rightUnits - leftUnits);
+
+        var meta = STATUS_META[b.status] || STATUS_META.reservation;
+        var isBlocked = b.status === 'blocked';
+        var bar = document.createElement('button');
+        bar.type = 'button';
+        bar.className = 'cal-bar ' + meta.cls + (clippedStart ? ' clip-l' : '') + (clippedEnd ? ' clip-r' : '');
+        bar.style.left = ((leftUnits / days.length) * 100).toFixed(4) + '%';
+        bar.style.width = ((widthUnits / days.length) * 100).toFixed(4) + '%';
+        bar.innerHTML =
+          (isBlocked ? '<span class="cal-bar-ico">⊘</span>' : '<span class="cal-bar-av">' + escHtml(initials(b.guestName)) + '</span>') +
+          '<span class="cal-bar-label">' + escHtml(b.guestName) + '</span>' +
+          '<span class="cal-bar-nights">' + b.nights + 'n</span>';
+
+        bar.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          hideTooltip();
+          openDetailDrawer(b);
+        });
+        bar.addEventListener('mouseenter', function (ev) { showTooltip(b, ev); });
+        bar.addEventListener('mousemove', function (ev) { moveTooltip(ev); });
+        bar.addEventListener('mouseleave', hideTooltip);
+        barsLayer.appendChild(bar);
+      });
+
+      row.appendChild(barsLayer);
+      matrix.appendChild(row);
     });
   }
 
@@ -969,6 +1180,7 @@
           jumpToCalendarDates(rec.checkIn, rec.checkOut, null);
         });
       }
+      renderSimContextCalendar(box, rec, null);
       return;
     }
 
@@ -1102,6 +1314,8 @@
         });
       });
     }
+
+    renderSimContextCalendar(box, rec, activeSuite.name);
   }
 
   function jumpToCalendarDates(checkIn, checkOut, bestName) {
