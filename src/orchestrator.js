@@ -1263,20 +1263,21 @@ async function processMessage(phoneNumber, incomingText, pushName) {
   // P2: Resposta à pergunta de região inclui confirmações E negações contextuais
   // "ainda não", "não conheço", "primeira vez" são respostas válidas quando o assistente perguntou sobre a região
   const regionQuestionPattern = /j[aá]\s+conhece|conhece\s+(?:a\s+)?(?:nossa\s+)?regi[aã]o|j[aá]\s+esteve|conhece\s+(?:a\s+)?pousada/i;
-  const negativeRegionAnswer = /^(?:ainda\s+n[aã]o|n[aã]o\s+conhe[cç]o|nunca\s+(?:estive|fui)|primeira\s+vez|desconhe[cç]o)/i.test(cleanText);
+  const negativeRegionAnswer = /^(?:n[aã]o(?:\b|[,!.])|ainda\s+n[aã]o|n[aã]o\s+conhe[cç]o|nunca\s+(?:estive|fui)|primeira\s+vez|desconhe[cç]o)/i.test(cleanText);
   const answeredRegionQuestion = (isConfirmation || negativeRegionAnswer) && lastAssistantText
     && regionQuestionPattern.test(lastAssistantText.content);
-if (offeredLocationAndAccepted && !locationAlreadySent) {
+  if (offeredLocationAndAccepted && !locationAlreadySent) {
     const reply = 'Nosso endereço é Praça Bandeira, 10 - Passagem, Cabo Frio - RJ, 28906-320.';
     appendMessage(phoneNumber, 'assistant', reply);
     return { type: 'reply', content: reply, sendLocationAfterReply: true };
   }
 
   const state = getState(phoneNumber);
-  // GATE DETERMINÍSTICO DA REGIÃO (Etapa 2C.6): se o cliente pediu disponibilidade/valor
-  // e ainda não respondeu à pergunta sobre a região, BLOQUEIA o avanço e faz a pergunta.
-  // Respostas à pergunta de região são tratadas ANTES deste gate (answeredRegionQuestion).
-  const isAvailabilityOrQuoteRequest = detectAvailabilityRequest(cleanText) || detectQuoteRequest(cleanText);
+  // GATE DETERMINÍSTICO DA REGIÃO (Etapa 2C.6): se o cliente pediu reserva/disponibilidade/valor
+  // ou informou datas e ainda não passou pela etapa da região, pergunta primeiro sobre a região
+  // (preservando as datas já informadas no estado para não pedir de novo depois).
+  const isReserveIntentStart = /(?:realiz(?:ar|o)|fazer|gostaria\s+de|quero)\s+(?:uma\s+)?reserva/i.test(cleanText);
+  const isAvailabilityOrQuoteRequest = detectAvailabilityRequest(cleanText) || detectQuoteRequest(cleanText) || !!hasDates || isReserveIntentStart;
   // Criança citada sem idade: o fluxo precisa perguntar a idade antes de cotar. O gate da
   // região não pode engolir essa pergunta de coleta — ele volta a valer quando o valor for gerado.
   const childAgesMissingForGate = (state.children || 0) > ((state.childrenAges || []).length);
@@ -1285,33 +1286,39 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
   const alreadyAdvancedPastRegionGate = !!state.lastAvailability || !!state.lastQuote || !!state.quotePresented;
   if (isAvailabilityOrQuoteRequest && !state.regionAsked && !answeredRegionQuestion && !childAgesMissingForGate && !alreadyAdvancedPastRegionGate) {
     logInfo('[orchestrator] Region gate: asking before availability', { phoneNumber });
-    updateState(phoneNumber, { regionAsked: true });
+    const regionPatch = { regionAsked: true };
+    if (hasDates) {
+      const valD = validateDates(hasDates.checkIn, hasDates.checkOut);
+      if (valD.valid) { regionPatch.checkIn = valD.checkIn; regionPatch.checkOut = valD.checkOut; }
+    }
+    updateState(phoneNumber, regionPatch);
     const reply = 'Antes de verificar a disponibilidade, me diz uma coisa: você já conhece nossa região aqui em Cabo Frio?';
     appendMessage(phoneNumber, 'assistant', reply);
     return { type: 'reply', content: reply };
   }
 
-  // RESPOSTA À PERGUNTA DE REGIÃO: marca regionKnown e segue para coleta/disponibilidade
+  // RESPOSTA À PERGUNTA DE REGIÃO: marca regionKnown, envia endereço + pin e segue para o próximo dado faltante
   if (answeredRegionQuestion && !state.regionKnown) {
     const knowsRegion = !/n[aã]o|desconhe[cç]o|nunca\s+fui|primeira\s+vez/i.test(cleanText);
     logInfo('[orchestrator] Region answer received', { phoneNumber, knowsRegion });
     updateState(phoneNumber, { regionKnown: true });
+    const nextStepMsg = (state.checkIn && state.checkOut)
+      ? ((state.adults != null && state.adults > 0)
+        ? 'Vou verificar a disponibilidade para as datas que você passou!'
+        : 'Agora me conta: quantas pessoas vão se hospedar? (adultos e crianças)')
+      : 'Agora me conta: para quais datas você está pensando?';
     if (!knowsRegion) {
-      const ctxMsg = 'Que bom que vou te apresentar! Estamos na Praia do Forte, a praia mais famosa de Cabo Frio, ao lado do polo gastronômico e a 500m da areia. Dá para fazer tudo andando! 🏖️';
-      const dateMsg = 'Agora me conta: para quais datas você está pensando?';
-      // Ordem obrigatória: contextualização → localização (endereço+pin) → pergunta de datas
-      const locatedCtx = withAvailabilityLocation(historyForRegion, ctxMsg, true);
+      const ctxMsg = 'Que bom que vou te apresentar! Estamos no charmoso Bairro da Passagem, a apenas 500m da Praia do Forte e ao lado do polo gastronômico de Cabo Frio. Dá para fazer tudo andando! 🏖️';
+      const locatedCtx = withAvailabilityLocation(fullHistoryForLocation, ctxMsg, true);
       appendMessage(phoneNumber, 'assistant', locatedCtx.content);
-      appendMessage(phoneNumber, 'assistant', dateMsg);
-      return { type: 'multi_reply', contents: [locatedCtx.content, dateMsg], sendLocationAfterReply: locatedCtx.sendLocationAfterReply };
+      appendMessage(phoneNumber, 'assistant', nextStepMsg);
+      return { type: 'multi_reply', contents: [locatedCtx.content, nextStepMsg], sendLocationAfterReply: locatedCtx.sendLocationAfterReply };
     }
-    // Cliente conhece a região: mensagem acolhedora + endereço + pin (mesmo fluxo do cenário B)
-    const knowsMsg = 'Que ótimo! Você já sabe que estamos pertinho da Praia do Forte, né?';
-    const dateMsg = 'Agora me conta: para quais datas você está pensando?';
-    const locatedKnows = withAvailabilityLocation(historyForRegion, knowsMsg, true);
+    const knowsMsg = 'Que ótimo! Você já sabe que estamos no Bairro da Passagem, pertinho da Praia do Forte, né?';
+    const locatedKnows = withAvailabilityLocation(fullHistoryForLocation, knowsMsg, true);
     appendMessage(phoneNumber, 'assistant', locatedKnows.content);
-    appendMessage(phoneNumber, 'assistant', dateMsg);
-    return { type: 'multi_reply', contents: [locatedKnows.content, dateMsg], sendLocationAfterReply: locatedKnows.sendLocationAfterReply };
+    appendMessage(phoneNumber, 'assistant', nextStepMsg);
+    return { type: 'multi_reply', contents: [locatedKnows.content, nextStepMsg], sendLocationAfterReply: locatedKnows.sendLocationAfterReply };
   }
 
   // Se a mensagem atual não tem datas mas é confirmação, pedido de disponibilidade OU resposta de mês,
@@ -1885,6 +1892,7 @@ if (offeredLocationAndAccepted && !locationAlreadySent) {
   const llmCurrentState = getState(phoneNumber);
   const todayIso = toISO(new Date());
   const stateSummaryParts = [];
+  stateSummaryParts.push(`Região já apresentada: ${llmCurrentState.regionAsked ? 'sim' : 'NÃO (pergunte primeiro se conhece a região de Cabo Frio e apresente endereço+pin antes de avançar)'}`);
   if (llmCurrentState.checkIn && llmCurrentState.checkOut) stateSummaryParts.push(`Datas: ${llmCurrentState.checkIn} a ${llmCurrentState.checkOut}`);
   if (llmCurrentState.adults != null) stateSummaryParts.push(`Adultos: ${llmCurrentState.adults}`);
   if (llmCurrentState.children > 0) stateSummaryParts.push(`Crianças: ${llmCurrentState.children} (idades: ${(llmCurrentState.childrenAges || []).join(', ') || 'não informadas'})`);
