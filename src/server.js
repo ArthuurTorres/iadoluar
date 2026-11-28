@@ -620,16 +620,16 @@ const evolutionWebhookHandler = async (req, res) => {
       setPushName(phoneNumber, pushName);
     }
 
-    // Se a IA global estiver desligada, salva a mensagem do cliente direto no banco
-    // para que o atendimento humano pelo painel continue recebendo tudo ao vivo!
+    // Persiste a mensagem do cliente IMEDIATAMENTE antes do debounce e do broadcast SSE,
+    // para que o painel receba a notificação e o conteúdo em tempo real (sem esperar debounceMs).
+    appendMessage(phoneNumber, 'user', text);
+    broadcastAdminEvent('new_message', { phone: phoneNumber, pushName, preview: text.slice(0, 120) });
+
+    // Se a IA global estiver desligada, para por aqui (mensagem já salva e notificada ao vivo!)
     if (!iaSwitch.isEnabled()) {
-      appendMessage(phoneNumber, 'user', text);
-      broadcastAdminEvent('new_message', { phone: phoneNumber, pushName, preview: text.slice(0, 120) });
       logInfo('[webhook] IA global desligada — mensagem salva para atendimento humano', { phoneNumber });
       return;
     }
-
-    broadcastAdminEvent('new_message', { phone: phoneNumber, pushName, preview: text.slice(0, 120) });
 
     // Debounce: acumula as mensagens rápidas do mesmo número e processa uma única vez,
     // depois que o cliente parar de digitar (evita a IA responder no meio da digitação).
@@ -647,7 +647,7 @@ const evolutionWebhookHandler = async (req, res) => {
         const batched = debounceTimers.get(phoneNumber);
         debounceTimers.delete(phoneNumber);
         if (!batched) return;
-        await enqueueMessage(phoneNumber, batched.parts.join('\n'), pushName);
+        await enqueueMessage(phoneNumber, batched.parts.join('\n'), pushName, { skipUserAppend: true });
       } catch (err) {
         logError('[webhook] Error in debounced handleMessage', err.message);
       }
@@ -682,10 +682,10 @@ async function sendLocationPin(phoneNumber) {
 // evitando respostas cruzadas quando a IA demora e o cliente manda outra mensagem.
 const conversationQueues = new Map();
 
-function enqueueMessage(phoneNumber, text, pushName) {
+function enqueueMessage(phoneNumber, text, pushName, options = {}) {
   const previous = conversationQueues.get(phoneNumber) || Promise.resolve();
   const next = previous
-    .then(() => handleMessage(phoneNumber, text, pushName))
+    .then(() => handleMessage(phoneNumber, text, pushName, options))
     .catch((error) => logError(`[handler] Queue error for ${phoneNumber}`, error.message))
     .finally(() => {
       if (conversationQueues.get(phoneNumber) === next) conversationQueues.delete(phoneNumber);
@@ -694,10 +694,10 @@ function enqueueMessage(phoneNumber, text, pushName) {
   return next;
 }
 
-async function handleMessage(phoneNumber, text, pushName) {
+async function handleMessage(phoneNumber, text, pushName, options = {}) {
   try {
     logInfo('[handler] Starting processMessage', { phoneNumber, text: text.substring(0, 100), pushName });
-    const result = await processMessage(phoneNumber, text, pushName);
+    const result = await processMessage(phoneNumber, text, pushName, options);
     logInfo('[handler] processMessage returned', { phoneNumber, resultType: result.type, content: result.content?.substring(0, 100) });
 
     switch (result.type) {
@@ -752,6 +752,7 @@ async function handleMessage(phoneNumber, text, pushName) {
           }
           if (!allPartsSent) break;
           logInfo('[handler] Multi-reply sent successfully', { phoneNumber, parts: result.contents.length });
+          broadcastAdminEvent('conversation_update', { phone: phoneNumber, source: 'ai_multi_reply' });
           // A cotação pode ter saído como um dos blocos: só marca apresentada depois
           // que todos foram entregues. Falha no meio aborta e mantém a flag falsa.
           if (result.quoteGenerated) {
@@ -763,6 +764,7 @@ async function handleMessage(phoneNumber, text, pushName) {
       case 'handoff':
         // Handoff triggered — specialist takes over manually
         logInfo(`[handoff] Triggered for ${phoneNumber.replace(/(\d{2})\d+(\d{4})/, '$1*****$2')}`);
+        broadcastAdminEvent('handoff_update', { phone: phoneNumber, humanTakeover: true });
         break;
 
       case 'silence':

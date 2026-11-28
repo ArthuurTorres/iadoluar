@@ -1192,7 +1192,7 @@ async function handoffAfterFailure(phoneNumber, reason) {
   return { type: 'reply', content: HANDOFF_FAILURE_MESSAGE };
 }
 
-async function processMessage(phoneNumber, incomingText, pushName) {
+async function processMessage(phoneNumber, incomingText, pushName, options = {}) {
   // Corrige encoding UTF-8 corrompido (comum em webhooks Windows/VPS)
   let cleanText = incomingText;
   try {
@@ -1209,8 +1209,11 @@ async function processMessage(phoneNumber, incomingText, pushName) {
 
   logInfo('[orchestrator] processMessage called', { phoneNumber, text: cleanText.substring(0, 100), pushName });
 
-  // Registra a mensagem do usuário SEMPRE (mesmo em modo Equipe/handoff) para que apareça ao vivo no painel!
-  appendMessage(phoneNumber, 'user', cleanText);
+  // Registra a mensagem do usuário SEMPRE (mesmo em modo Equipe/handoff) para que apareça ao vivo no painel,
+  // a menos que o webhook já a tenha persistido imediatamente antes do debounce.
+  if (!options.skipUserAppend) {
+    appendMessage(phoneNumber, 'user', cleanText);
+  }
 
   if (shouldSilence(phoneNumber)) {
     logInfo('[orchestrator] Number is silenced (human mode) — user message saved to inbox', { phoneNumber });

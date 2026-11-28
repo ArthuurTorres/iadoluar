@@ -3803,11 +3803,14 @@ if($('btn-refresh-followups')) $('btn-refresh-followups').addEventListener('clic
 
 // ── SSE (SERVER-SENT EVENTS) EM TEMPO REAL ──
 var adminEventSource = null;
+var sseReconnectTimer = null;
 function connectAdminSse(){
-  if(!getToken() || !('EventSource' in window)) return;
+  var tok = getToken();
+  if(!tok || !('EventSource' in window)) return;
+  if(sseReconnectTimer){ clearTimeout(sseReconnectTimer); sseReconnectTimer = null; }
   if(adminEventSource){ try { adminEventSource.close(); } catch(e){} }
   try {
-    adminEventSource = new EventSource('/admin/events');
+    adminEventSource = new EventSource('/admin/events?token=' + encodeURIComponent(tok));
     adminEventSource.addEventListener('new_message', function(ev){
       var payload = {};
       try { payload = JSON.parse(ev.data || '{}'); } catch(e){}
@@ -3816,7 +3819,7 @@ function connectAdminSse(){
       sendDesktopNotif('Nova mensagem · ' + who, payload.preview || 'Mensagem recebida no WhatsApp', payload.phone);
       loadConversations();
       if(currentConversation && payload.phone === currentConversation){
-        setTimeout(silentRefreshChat, 350);
+        silentRefreshChat();
       }
     });
     adminEventSource.addEventListener('conversation_update', function(ev){
@@ -3824,7 +3827,7 @@ function connectAdminSse(){
       try { payload = JSON.parse(ev.data || '{}'); } catch(e){}
       loadConversations();
       if(currentConversation && payload.phone === currentConversation){
-        setTimeout(silentRefreshChat, 250);
+        silentRefreshChat();
       }
     });
     adminEventSource.addEventListener('handoff_update', function(){
@@ -3836,8 +3839,19 @@ function connectAdminSse(){
         if(typeof p.enabled === 'boolean') updateStatus({ enabled: p.enabled, toggledAt: new Date().toISOString() });
       } catch(e){}
     });
+    adminEventSource.onerror = function(){
+      if(adminEventSource && adminEventSource.readyState === 2 && getToken() && !sseReconnectTimer){
+        sseReconnectTimer = setTimeout(function(){ sseReconnectTimer = null; connectAdminSse(); }, 3000);
+      }
+    };
   } catch(e){}
 }
+document.addEventListener('visibilitychange', function(){
+  if(!document.hidden && getToken()){
+    if(!adminEventSource || adminEventSource.readyState === 2) connectAdminSse();
+    loadConversations();
+  }
+});
 
 // Registra PWA Service Worker
 if('serviceWorker' in navigator){
