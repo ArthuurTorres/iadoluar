@@ -2347,11 +2347,26 @@ function updateUnreadBadge(items){
   return unread;
 }
 
+var NO_AVATAR_TTL_MS = 2 * 60 * 60 * 1000; // 2 horas
+var noAvatarCache = (function(){
+  try {
+    var raw = JSON.parse(sessionStorage.getItem('casarao_no_avatar_v1') || '{}') || {};
+    var now = Date.now(), clean = {};
+    Object.keys(raw).forEach(function(k){ if(raw[k] && raw[k] > now) clean[k] = raw[k]; });
+    return clean;
+  } catch(e){ return {}; }
+})();
+window.__markNoAvatar = function(phone){
+  if(!phone) return;
+  noAvatarCache[phone] = Date.now() + NO_AVATAR_TTL_MS;
+  try { sessionStorage.setItem('casarao_no_avatar_v1', JSON.stringify(noAvatarCache)); } catch(e){}
+};
 function waAvatarInner(phone){
   var clean=String(phone||'').replace(/\D/g,'');
   var fallback='<span>'+initials(phone)+'</span>';
   if(!clean || clean.length<10) return fallback;
-  return fallback+'<img class="wa-av-img" src="/avatar/'+encodeURIComponent(clean)+'" alt="" loading="lazy" onerror="this.remove()">';
+  if(noAvatarCache[clean] && noAvatarCache[clean] > Date.now()) return fallback;
+  return fallback+'<img class="wa-av-img" src="/avatar/'+encodeURIComponent(clean)+'" alt="" loading="lazy" onerror="window.__markNoAvatar(\''+clean+'\');this.remove()">';
 }
 
 function renderHomeQueue(){
