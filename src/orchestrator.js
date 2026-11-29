@@ -2035,12 +2035,92 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
 	        return { type: 'reply', content: summaryReply };
       } else if (!hasDates) {
         logInfo('[orchestrator] No dates found in message or history, asking user', { phoneNumber });
-        // Fonte primária: estado estruturado; fallback: regex no histórico textual
         const freshStateForAsk = getState(phoneNumber);
+        const recentUserTxt = historyForRegion.filter(m => m.role === 'user').slice(-4).map(m => m.content).join(' ');
+        const combinedTxt = `${cleanText} ${recentUserTxt}`;
         const hasNoDates = !(freshStateForAsk && freshStateForAsk.checkIn) && !extractDates(historyForRegion.map(m => m.content).join(' '));
+
+        const isFlexibleDates = /(quaisquer\s+dias?|qualquer\s+di[ao]s?|qualquer\s+data|datas?\s+flex[ií]ve(?:l|is)|pode\s+escolher|escolhe\s+voc[eê]s?|tanto\s+faz\s+(?:a\s+data|os\s+dias?)|posso\s+qualquer\s+dia|tenho\s+disponibilidade\s+para\s+quaisquer)/i.test(combinedTxt);
+        const MONTH_MAP = {
+          janeiro: 0, fevereiro: 1, marco: 2, março: 2, abril: 3, maio: 4, junho: 5,
+          julho: 6, agosto: 7, setembro: 8, outubro: 9, novembro: 10, dezembro: 11,
+        };
+        const monthMatch = combinedTxt.match(/\b(janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/i);
+        const mentionedMonthName = monthMatch ? monthMatch[1].toLowerCase() : null;
+        const nightsMatch = combinedTxt.match(/(\d+)\s*(?:di[aá]rias?|noites?)/i);
+        const weekendMentioned = /\bfim\s+de\s+semana\b|\bfds\b/i.test(combinedTxt);
+        const requestedNights = nightsMatch ? Math.min(14, Math.max(2, parseInt(nightsMatch[1], 10))) : (weekendMentioned ? 2 : null);
+
+        if (isFlexibleDates && hasNoDates) {
+          const alreadyAskedFlexNights = historyForRegion.some(m => m.role === 'assistant' && /quantas\s+di[aá]rias|m[ií]nimo\s+padr[aã]o\s+[eé]\s+de\s+2\s+di[aá]rias/i.test(m.content));
+          if (!requestedNights && !alreadyAskedFlexNights) {
+            const reply = mentionedMonthName
+              ? `Que ótimo ter essa flexibilidade em *${mentionedMonthName}*! 😊 Para eu sugerir boas datas disponíveis dentro do mês, *quantas diárias* você gostaria de ficar? (nosso mínimo padrão é de 2 diárias)`
+              : 'Que ótimo ter essa flexibilidade! 😊 Para eu sugerir boas datas disponíveis para você, *qual mês* você prefere e *quantas diárias* gostaria de ficar? (nosso mínimo padrão é de 2 diárias)';
+            appendMessage(phoneNumber, 'assistant', reply);
+            return { type: 'reply', content: reply };
+          }
+
+          // Já temos o mínimo de diárias (ou o cliente insistiu "pode escolher vocês"): sugere datas concretas disponíveis!
+          const nightsToTry = requestedNights || 2;
+          const today = new Date();
+          today.setHours(12, 0, 0, 0);
+          let baseDate;
+          if (mentionedMonthName && MONTH_MAP[mentionedMonthName] !== undefined) {
+            const targetM = MONTH_MAP[mentionedMonthName];
+            let targetY = today.getFullYear();
+            if (targetM < today.getMonth()) targetY += 1;
+            const startDay = (targetY === today.getFullYear() && targetM === today.getMonth())
+              ? Math.min(25, today.getDate() + 3)
+              : 10;
+            baseDate = new Date(targetY, targetM, startDay, 12, 0, 0);
+          } else {
+            // Próxima sexta-feira (ou +4 dias)
+            const dow = today.getDay();
+            const daysToFri = (5 - dow + 7) % 7 || 7;
+            baseDate = new Date(today.getTime() + daysToFri * 86400000);
+          }
+
+          const toIsoLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          const toBrShort = (iso) => { const p = iso.split('-'); return `${p[2]}/${p[1]}`; };
+
+          let suggestedIn = null;
+          let suggestedOut = null;
+          for (const offset of [0, 3, 7, 10]) {
+            const cIn = new Date(baseDate.getTime() + offset * 86400000);
+            const cOut = new Date(cIn.getTime() + nightsToTry * 86400000);
+            const inIso = toIsoLocal(cIn);
+            const outIso = toIsoLocal(cOut);
+            try {
+              const av = await checkAvailability(inIso, outIso);
+              if (av && av.available) {
+                persistResult(phoneNumber, 'availability', { checkIn: inIso, checkOut: outIso }, av);
+                suggestedIn = inIso;
+                suggestedOut = outIso;
+                break;
+              }
+            } catch (_) {
+              if (!suggestedIn) { suggestedIn = inIso; suggestedOut = outIso; }
+              break;
+            }
+          }
+          if (!suggestedIn) {
+            suggestedIn = toIsoLocal(baseDate);
+            suggestedOut = toIsoLocal(new Date(baseDate.getTime() + nightsToTry * 86400000));
+          }
+          updateState(phoneNumber, { checkIn: suggestedIn, checkOut: suggestedOut });
+          const stNow = getState(phoneNumber);
+          const hasGuestCountNow = Boolean(stNow && stNow.adults);
+          const reply = hasGuestCountNow
+            ? `Que ótimo! Como suas datas são flexíveis, separei uma excelente opção de *${toBrShort(suggestedIn)}* a *${toBrShort(suggestedOut)}* (${nightsToTry} noites) com disponibilidade! Quer que eu já te passe as melhores suítes e o valor para essas datas?`
+            : `Que ótimo! Como suas datas são flexíveis, separei uma excelente opção de *${toBrShort(suggestedIn)}* a *${toBrShort(suggestedOut)}* (${nightsToTry} noites) com disponibilidade! Quantas pessoas vão se hospedar para eu já te indicar as melhores suítes e o valor?`;
+          appendMessage(phoneNumber, 'assistant', reply);
+          return { type: 'reply', content: reply };
+        }
+
         // Se o cliente já mencionou um mês (ex: "dezembro"), NÃO usar modo consultivo nem falar de temporadas.
         // Pedir os dias diretamente — isso evita a resposta errada quando o cliente diz "tem vaga para dezembro?".
-        const mentionedMonth = /\b(janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/i.test(cleanText + ' ' + historyForRegion.map(m => m.content).join(' '));
+        const mentionedMonth = Boolean(mentionedMonthName);
         const askDatesReply = 'Claro, posso verificar a disponibilidade. Me diz as datas de entrada e saída que já consulto para você.';
         let reply;
         if (mentionedMonth || !hasNoDates) {

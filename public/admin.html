@@ -61,6 +61,7 @@
 <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8Z"/><circle cx="7" cy="7" r="1.5"/></symbol>
 <symbol id="i-bed" viewBox="0 0 24 24"><path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20M6 8v9"/></symbol>
 <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+<symbol id="i-bulb" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.45 1 1.15 1 1.9V17h5v-1.2c0-.75.4-1.45 1-1.9A6 6 0 0 0 12 3Z" fill="rgba(251, 191, 36, 0.34)"/><path d="M9.5 17h5M10 20h4M12 1v1M4.2 5.2l.8.8M19.8 5.2l-.8.8M2 11h1M21 11h1"/></symbol>
 </defs></svg>
 
 <!-- LOGIN SPLIT SCREEN -->
@@ -126,14 +127,25 @@
         <button class="nav-item" data-screen="kanban"><svg class="ico"><use href="#i-kanban"/></svg> Funil Kanban <span id="nav-kanban-badge" class="nav-badge danger">0</span></button>
         <button class="nav-item" data-screen="simulator"><svg class="ico"><use href="#i-sparkles"/></svg> Simulador &amp; Cotação</button>
         <button class="nav-item" data-screen="calendar"><svg class="ico"><use href="#i-calendar"/></svg> Calendário HospedInn</button>
-        <button class="nav-item" data-screen="resources"><svg class="ico"><use href="#i-folder"/></svg> Recursos &amp; Respostas</button>
+      </nav>
+    </div>
+
+    <div class="rail-spacer"></div>
+
+    <!-- Collapsible Group: Recursos — minimizado por padrão -->
+    <div class="rail-group rail-group-ia collapsed" id="rail-group-res" data-group="res">
+      <button type="button" class="rail-section-btn" data-toggle-group="res" aria-expanded="false">
+        <span style="display:inline-flex;align-items:center;gap:6px"><svg class="ico ico-sm" style="width:13px;height:13px"><use href="#i-folder"/></svg> Recursos</span>
+        <svg class="ico ico-sm rail-chev"><use href="#i-chevron"/></svg>
+      </button>
+      <nav class="rail-nav" aria-label="Recursos">
+        <button class="nav-item" data-screen="reactivation"><svg class="ico"><use href="#i-restore"/></svg> Reativação <span id="nav-reactivation-badge" class="nav-badge">0</span></button>
+        <button class="nav-item" data-screen="resources"><svg class="ico"><use href="#i-folder"/></svg> Mensagens &amp; Mídia</button>
         <button class="nav-item" data-screen="pricing"><svg class="ico"><use href="#i-tag"/></svg> Tarifário &amp; Valores</button>
         <button class="nav-item" id="nav-open-catalog"><svg class="ico"><use href="#i-grid"/></svg> Catálogo WhatsApp</button>
         <button class="nav-item" data-screen="panel"><svg class="ico"><use href="#i-home"/></svg> Visão Geral &amp; KPIs</button>
       </nav>
     </div>
-
-    <div class="rail-spacer"></div>
 
     <!-- Collapsible Group: Inteligência (IA) — minimizado por padrão e afastado -->
     <div class="rail-group rail-group-ia collapsed" id="rail-group-ia" data-group="ia">
@@ -492,9 +504,13 @@
             </div>
             <div class="inbox-tabs">
               <button class="inbox-tab active" data-conv-filter="todos">Todos (<span id="tab-cnt-all">0</span>)</button>
-              <button class="inbox-tab" data-conv-filter="humano">Equipe (<span id="tab-cnt-hum">0</span>)</button>
+              <button class="inbox-tab" data-conv-filter="humano">Humano (<span id="tab-cnt-hum">0</span>)</button>
               <button class="inbox-tab" data-conv-filter="ia">IA (<span id="tab-cnt-ia">0</span>)</button>
             </div>
+            <button type="button" class="inbox-unanswered-bar" id="btn-conv-unanswered" title="Mostrar apenas conversas aguardando resposta (pode combinar com Humano ou IA)">
+              <span class="iub-left"><span class="kb-qf-dot is-red"></span>Sem resposta</span>
+              <span class="kb-qf-cnt" id="tab-cnt-unanswered">0</span>
+            </button>
             <div id="inbox-tag-filter-bar" class="inbox-tag-filter-bar"></div>
           </div>
           <div id="conv-list" class="inbox-items"><div class="empty-note">Carregando...</div></div>
@@ -627,6 +643,7 @@
                   <select id="folio-stage-select" style="display:none" aria-hidden="true">
                     <option value="" id="folio-stage-auto-opt">Automático</option>
                     <option value="novo">Novo Lead</option>
+                    <option value="tentativa_contato">Tentativa de Contato</option>
                     <option value="qualificacao">Em Qualificação</option>
                     <option value="cotacao">Cotação Enviada</option>
                     <option value="fechamento">Fechamento (Equipe)</option>
@@ -709,8 +726,12 @@
           <div class="folio-tab-pane" id="ftab-cotar">
             <div class="fq-card">
               <div class="fq-grid">
-                <div class="fq-field"><label for="fq-in">Check-in</label><input type="date" id="fq-in" class="input"></div>
-                <div class="fq-field"><label for="fq-out">Check-out</label><input type="date" id="fq-out" class="input"></div>
+                <div class="fq-field" style="grid-column:1 / -1">
+                  <label>Período (Check-in a Check-out)</label>
+                  <div id="fq-date-mount"></div>
+                  <input type="date" id="fq-in" class="input drp-native-hidden">
+                  <input type="date" id="fq-out" class="input drp-native-hidden">
+                </div>
                 <div class="fq-field"><label for="fq-adults">Adultos</label><input type="number" id="fq-adults" class="input" min="1" max="10" value="2"></div>
                 <div class="fq-field"><label for="fq-children">Crianças (idades)</label><input type="text" id="fq-children" class="input" placeholder="Ex.: 5, 8"></div>
               </div>
@@ -753,11 +774,17 @@
             <select id="kanban-tag-filter" class="select" style="height:32px;width:auto;min-width:132px;font-size:12px;padding:0 26px 0 10px" title="Filtrar Kanban por tag">
               <option value="">Todas as tags</option>
             </select>
-            <div class="kb-date-filter" title="Filtrar leads por período de check-in / check-out">
-              <input type="date" id="kanban-date-from" class="kb-date-in" aria-label="Data inicial">
-              <span style="font-size:11px;color:var(--ink-3)">→</span>
-              <input type="date" id="kanban-date-to" class="kb-date-in" aria-label="Data final">
-              <button type="button" id="kanban-date-clear" class="kb-date-clr" title="Limpar filtro de datas" style="display:none">×</button>
+            <button type="button" class="kb-qfilter" id="kb-filter-unanswered" title="Filtrar apenas leads sem resposta (hóspede falou por último)">
+              <span class="kb-qf-dot is-red"></span>Sem resposta <span class="kb-qf-cnt" id="kb-cnt-unanswered">0</span>
+            </button>
+            <button type="button" class="kb-qfilter" id="kb-filter-human" title="Filtrar apenas leads atribuídos ao atendimento humano">
+              <svg class="k-ico"><use href="#i-user"/></svg>Humano <span class="kb-qf-cnt" id="kb-cnt-human">0</span>
+            </button>
+            <div class="kb-date-filter-wrap" title="Filtrar leads pela data em que a conversa foi iniciada">
+              <div id="kb-date-mount"></div>
+              <input type="date" id="kanban-date-from" class="drp-native-hidden" aria-label="Data inicial">
+              <input type="date" id="kanban-date-to" class="drp-native-hidden" aria-label="Data final">
+              <button type="button" id="kanban-date-clear" style="display:none" aria-hidden="true">×</button>
             </div>
             <button type="button" class="btn btn-ghost btn-sm" onclick="window.AdminTags && window.AdminTags.openManagerModal()" title="Gerenciar tags"><svg class="ico ico-sm"><use href="#i-tag"/></svg> Tags</button>
             <button class="btn btn-ghost btn-sm" id="btn-expand-kanban" title="Expandir Kanban para a tela inteira">Tela cheia</button>
@@ -765,6 +792,198 @@
           </div>
         </div>
         <div id="kanban-board" class="kanban-board"></div>
+      </div>
+    </div>
+
+    <!-- ==================== 2B-1. REATIVAÇÃO & TENTATIVA DE CONTATO ==================== -->
+    <div id="view-reactivation" class="screen">
+      <div class="stage">
+        <div class="stage-head">
+          <div>
+            <h1>Reativação &amp; Tentativa de Contato</h1>
+            <p class="stage-sub">Leads que interagiram e ficaram sem resposta entram automaticamente em <strong>Tentativa de Contato</strong>. Quando responderem, retornam para a etapa exata onde pararam.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <span class="pill pill-neutral" id="rx-hours-pill">Horário comercial: —</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="rx-btn-dry">Simular ciclo</button>
+            <button type="button" class="btn btn-brand btn-sm" id="rx-btn-run"><svg class="ico ico-sm"><use href="#i-restore"/></svg> Executar agora</button>
+          </div>
+        </div>
+
+        <div class="rx-grid">
+          <!-- CARD 1: ENTRADA & FILTROS -->
+          <div class="card">
+            <div class="card-head">
+              <h2>1. Entrada &amp; Horário Comercial</h2>
+            </div>
+            <div class="rx-form">
+              <label class="rx-toggle-row">
+                <div>
+                  <strong>Ativar automação de Tentativa de Contato</strong>
+                  <div class="rx-help">Move leads inativos (que já tiveram interação) das etapas selecionadas abaixo para a coluna Tentativa de Contato.</div>
+                </div>
+                <input type="checkbox" id="rx-enabled" class="rx-chk">
+              </label>
+
+              <label class="rx-toggle-row">
+                <div>
+                  <strong>Enviar mensagens de reativação no WhatsApp</strong>
+                  <div class="rx-help">Desligado = apenas organiza o Kanban. Ligado = dispara as tentativas dentro do horário comercial.</div>
+                </div>
+                <input type="checkbox" id="rx-send-msgs" class="rx-chk">
+              </label>
+
+              <div class="rx-num-grid">
+                <div class="field">
+                  <label for="rx-inactivity">Tempo sem resposta (h)</label>
+                  <input type="number" id="rx-inactivity" class="input" min="1" max="72" value="1">
+                </div>
+                <div class="field">
+                  <label for="rx-retry">Intervalo tentativas (h)</label>
+                  <input type="number" id="rx-retry" class="input" min="1" max="168" value="24">
+                </div>
+                <div class="field">
+                  <label for="rx-max">Máx. tentativas</label>
+                  <input type="number" id="rx-max" class="input" min="1" max="5" value="3">
+                </div>
+              </div>
+
+              <div class="rx-hours-box">
+                <div class="rx-hours-title">Colunas que entram em Tentativa de Contato</div>
+                <div class="rx-excl-tags" id="rx-source-stages">
+                  <button type="button" class="rx-stage-chip active" data-stage="novo">Novo Lead</button>
+                  <button type="button" class="rx-stage-chip active" data-stage="qualificacao">Em Qualificação</button>
+                  <button type="button" class="rx-stage-chip active" data-stage="cotacao">Cotação Enviada</button>
+                  <button type="button" class="rx-stage-chip" data-stage="duvidas">Dúvidas</button>
+                </div>
+              </div>
+
+              <div class="rx-hours-box">
+                <div class="rx-hours-title">Janela de Horário Comercial (Brasília)</div>
+                <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
+                  <div class="field">
+                    <label for="rx-start-h">Início (hora)</label>
+                    <input type="number" id="rx-start-h" class="input" min="0" max="23" value="9">
+                  </div>
+                  <div class="field">
+                    <label for="rx-end-h">Fim (hora)</label>
+                    <input type="number" id="rx-end-h" class="input" min="1" max="24" value="19">
+                  </div>
+                </div>
+                <div class="rx-days" id="rx-days">
+                  <button type="button" class="rx-day-btn" data-dow="0">Dom</button>
+                  <button type="button" class="rx-day-btn active" data-dow="1">Seg</button>
+                  <button type="button" class="rx-day-btn active" data-dow="2">Ter</button>
+                  <button type="button" class="rx-day-btn active" data-dow="3">Qua</button>
+                  <button type="button" class="rx-day-btn active" data-dow="4">Qui</button>
+                  <button type="button" class="rx-day-btn active" data-dow="5">Sex</button>
+                  <button type="button" class="rx-day-btn active" data-dow="6">Sáb</button>
+                </div>
+              </div>
+
+              <div class="rx-hours-box">
+                <div class="rx-hours-title">Etiquetas que NÃO entram na reativação</div>
+                <div class="rx-help" style="margin-top:-4px">Leads com qualquer etiqueta marcada abaixo não serão movidos para Tentativa de Contato nem receberão follow-up automático.</div>
+                <div class="rx-excl-tags" id="rx-excl-tags"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- CARD 2: SAÍDAS INTELIGENTES & MENSAGENS -->
+          <div class="card">
+            <div class="card-head">
+              <h2>2. Saídas Automáticas &amp; Mensagens</h2>
+              <span class="rx-var-hint">Variáveis: <code>{nome}</code> · <code>{suite}</code></span>
+            </div>
+            <div class="rx-form">
+              <div class="rx-hours-box">
+                <div class="rx-hours-title">Regras de Saída da Reativação</div>
+
+                <div class="rx-rule-line">
+                  <span class="rx-rule-badge is-ok">Respondeu</span>
+                  <span class="rx-help" style="margin:0">Retorna automaticamente para a etapa exata da jornada onde o hóspede parou.</span>
+                </div>
+
+                <label class="rx-toggle-row" style="padding:8px 10px">
+                  <div>
+                    <strong>IA identificou "Sem interesse / Desistência"</strong>
+                    <div class="rx-help">Quando o hóspede disser que não quer mais, fechou em outro lugar ou desistiu, move e etiqueta automaticamente.</div>
+                  </div>
+                  <input type="checkbox" id="rx-lost-enabled" class="rx-chk" checked>
+                </label>
+
+                <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
+                  <div class="field">
+                    <label for="rx-lost-stage">Mover desinteressado para</label>
+                    <select id="rx-lost-stage" class="select">
+                      <option value="perdida">Perdida / Sem Vaga</option>
+                      <option value="sem_contato">Sem Contato (Follow-up)</option>
+                      <option value="revisao_ia">Revisão IA (Alerta)</option>
+                      <option value="duvidas">Dúvidas</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="rx-lost-tag">Aplicar etiqueta automática</label>
+                    <select id="rx-lost-tag" class="select">
+                      <option value="">Nenhuma etiqueta</option>
+                      <option value="Sem interesse">Sem interesse</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
+                  <div class="field">
+                    <label for="rx-exhausted-stage">Após esgotar tentativas sem resposta</label>
+                    <select id="rx-exhausted-stage" class="select">
+                      <option value="sem_contato">Mover para Sem Contato</option>
+                      <option value="perdida">Mover para Perdida / Sem Vaga</option>
+                      <option value="">Manter em Tentativa de Contato</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="rx-exhausted-tag">Aplicar etiqueta após esgotar</label>
+                    <select id="rx-exhausted-tag" class="select">
+                      <option value="">Nenhuma etiqueta</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <label class="rx-toggle-row">
+                <div>
+                  <strong>Retomada contextual com IA</strong>
+                  <div class="rx-help">A IA lê o histórico real da conversa e gera uma mensagem personalizada retomando exatamente de onde o hóspede parou (usa os modelos abaixo como referência/fallback).</div>
+                </div>
+                <input type="checkbox" id="rx-use-ai" class="rx-chk" checked>
+              </label>
+              <div class="field">
+                <label for="rx-msg-1">1ª Tentativa (primeiro toque de reativação)</label>
+                <textarea id="rx-msg-1" class="input rx-textarea" rows="2"></textarea>
+              </div>
+              <div class="field">
+                <label for="rx-msg-2">2ª Tentativa (acompanhamento)</label>
+                <textarea id="rx-msg-2" class="input rx-textarea" rows="2"></textarea>
+              </div>
+              <div class="field">
+                <label for="rx-msg-3">3ª Tentativa (último toque gentil)</label>
+                <textarea id="rx-msg-3" class="input rx-textarea" rows="2"></textarea>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+                <button type="button" class="btn btn-brand" id="rx-btn-save"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar configurações</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="card-head">
+            <h2>Leads em Tentativa de Contato (<span id="rx-leads-cnt">0</span>)</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="rx-btn-refresh"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
+          </div>
+          <div id="rx-leads-list" class="rx-leads-list">
+            <div class="empty-note" style="padding:18px">Nenhum lead em Tentativa de Contato no momento.</div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1359,6 +1578,7 @@
               <select id="lm-stage-select" class="select lm-stage-select">
                 <option value="">↺ Automático · IA ativa</option>
                 <option value="novo">● Novo Lead · IA ativa</option>
+                <option value="tentativa_contato">● Tentativa de Contato · Reativação</option>
                 <option value="qualificacao">● Em Qualificação · IA ativa</option>
                 <option value="cotacao">● Cotação Enviada · IA ativa</option>
                 <option value="sem_contato">● Sem Contato · Follow-up</option>
@@ -1529,15 +1749,11 @@
           <span class="er-sec-lbl">Período &amp; Hóspedes</span>
           <span class="er-nights-badge" id="er-nights-badge">—</span>
         </div>
-        <div class="er-grid-2">
-          <div class="field">
-            <label for="er-in">Check-in</label>
-            <input type="date" id="er-in" class="input">
-          </div>
-          <div class="field">
-            <label for="er-out">Check-out</label>
-            <input type="date" id="er-out" class="input">
-          </div>
+        <div class="field" style="margin-bottom:10px">
+          <label>Período da reserva (Check-in a Check-out)</label>
+          <div id="er-date-mount"></div>
+          <input type="date" id="er-in" class="input drp-native-hidden">
+          <input type="date" id="er-out" class="input drp-native-hidden">
         </div>
         <div class="er-grid-guests">
           <div class="field">
@@ -1817,6 +2033,7 @@ function showScreen(name){
   if(name==='panel') fetchAll();
   if(name==='conversations') loadConversations(true);
   if(name==='kanban') loadKanban();
+  if(name==='reactivation') loadReactivationScreen();
   if(name==='calendar' && window.HospedinCalendar) window.HospedinCalendar.load();
   if(name==='simulator' && window.HospedinCalendar && window.HospedinCalendar.initSimulator) window.HospedinCalendar.initSimulator();
   if(name==='resources' && window.AdminResources) window.AdminResources.load();
@@ -1825,6 +2042,10 @@ function showScreen(name){
   if(['incidents','prompt','llm-config','functions'].indexOf(name)!==-1){
     var iaGrp=$('rail-group-ia');
     if(iaGrp) iaGrp.classList.remove('collapsed');
+  }
+  if(['reactivation','resources','pricing','panel'].indexOf(name)!==-1){
+    var resGrp=$('rail-group-res');
+    if(resGrp) resGrp.classList.remove('collapsed');
   }
   if(name==='incidents') loadIncidents();
   if(name==='prompt') loadPromptEditor();
@@ -2346,7 +2567,31 @@ function prettyPhone(phone){
   return d||'—';
 }
 function syncInboxTabs(){
-  document.querySelectorAll('.inbox-tab').forEach(function(b){ b.classList.toggle('active', b.dataset.convFilter===convState.filter); });
+  document.querySelectorAll('.inbox-tab[data-conv-filter]').forEach(function(b){ b.classList.toggle('active', b.dataset.convFilter===convState.filter); });
+}
+function parseAvailabilityToken(str){
+  var m = String(str||'').match(/\[AVAILABILITY_CHECK:(\{[\s\S]*?\})\]/i);
+  if(!m) return null;
+  var rest = String(str||'').replace(m[0], '').trim();
+  try {
+    var obj = JSON.parse(m[1]);
+    var parts = [];
+    if(obj.room) parts.push('Suíte ' + obj.room);
+    if(obj.checkIn && obj.checkOut){
+      parts.push(fmtISODate(obj.checkIn).slice(0,5) + ' a ' + fmtISODate(obj.checkOut).slice(0,5));
+    }
+    if(obj.guests != null && obj.guests !== ''){
+      var g = Number(obj.guests);
+      parts.push(g + (g === 1 ? ' hóspede' : ' hóspedes'));
+    }
+    if(obj.ages) parts.push('idades: ' + obj.ages);
+    return {
+      label: 'Consulta de disponibilidade' + (parts.length ? ' · ' + parts.join(' · ') : ''),
+      rest: rest
+    };
+  } catch(e){
+    return { label: 'Consulta de disponibilidade', rest: rest };
+  }
 }
 function formatPreviewText(raw){
   var s=String(raw||'').trim();
@@ -2354,6 +2599,9 @@ function formatPreviewText(raw){
   if(/^\[AUDIO:[^\]]+\]/i.test(s) || /^\[🎤\s*Áudio/i.test(s)) return '🎤 Áudio';
   if(/^\[IMG:[^\]]+\]/i.test(s) || /^\[Imagem enviada:/i.test(s)) return '📷 Imagem';
   if(/^\[DOC:[^\]]+\]/i.test(s) || /^\[Documento enviado:/i.test(s)) return '📄 Documento';
+  if(/^\[LOCATION_SENT\]$/i.test(s)) return '📍 Localização da pousada enviada';
+  var av = parseAvailabilityToken(s);
+  if(av) return av.rest ? av.rest.replace(/\*/g,'') : av.label;
   return s.replace(/\*/g,'');
 }
 
@@ -2368,6 +2616,7 @@ function markConvSeen(phone, ts){
     localStorage.setItem('admin_seen_convs', JSON.stringify(map));
   } catch(e){}
 }
+var UNREAD_REPLIED_TTL_MS = 2 * 60 * 1000; // 2 min após resposta da IA/equipe, sinalização some suavemente
 function isConvUnread(c){
   if(!c || !c.phone_number) return false;
   var incomingTs = c.last_user_message_at || (c.last_role === 'user' ? c.last_message_at : null);
@@ -2376,9 +2625,50 @@ function isConvUnread(c){
   if(typeof modalLeadPhone !== 'undefined' && modalLeadPhone && c.phone_number===modalLeadPhone) return false;
   var seen=getSeenMap();
   var seenTs=seen[String(c.phone_number)];
-  if(!seenTs) return true;
-  return new Date(incomingTs).getTime() > new Date(seenTs).getTime();
+  var incTime = new Date(incomingTs).getTime();
+  if(isNaN(incTime)) return false;
+  if(seenTs && incTime <= new Date(seenTs).getTime()) return false;
+  // Se a IA ou equipe já respondeu depois do hóspede, mantém alerta apenas brevemente (2 min)
+  if(c.last_role && c.last_role !== 'user' && c.last_message_at){
+    var replyTime = new Date(c.last_message_at).getTime();
+    if(!isNaN(replyTime) && (Date.now() - replyTime) > UNREAD_REPLIED_TTL_MS){
+      return false;
+    }
+  }
+  return true;
 }
+function smoothFadeCardUnread(phone){
+  if(!phone) return;
+  document.querySelectorAll('.k-card.is-unread[data-phone="'+String(phone).replace(/"/g,'')+'"]').forEach(function(el){
+    el.classList.add('is-unread-fading');
+    setTimeout(function(){
+      el.classList.remove('is-unread', 'is-unread-fading');
+      var pill = el.querySelector('.k-replied-pill');
+      if(pill) pill.remove();
+      var mc = el.querySelector('.k-msg-card.is-unread');
+      if(mc) mc.classList.remove('is-unread');
+    }, 460);
+  });
+}
+setInterval(function(){
+  if(!kanbanData || !Array.isArray(kanbanData.items) || !kanbanData.items.length) return;
+  var changed = false;
+  document.querySelectorAll('.k-card.is-unread[data-phone]').forEach(function(el){
+    var ph = el.dataset.phone;
+    var it = kanbanData.items.find(function(x){ return x.phone_number === ph; });
+    if(it && !isConvUnread(it)){
+      changed = true;
+      smoothFadeCardUnread(ph);
+    }
+  });
+  if(changed){
+    setTimeout(function(){
+      updateUnreadBadge(convState.items && convState.items.length ? convState.items : kanbanData.items);
+      if(!kanbanData.dragging) renderKanbanBoard();
+      renderConvList();
+    }, 480);
+  }
+}, 15000);
 function updateUnreadBadge(items){
   var list=items||convState.items||[];
   var unread=list.filter(isConvUnread).length;
@@ -2458,6 +2748,7 @@ function renderConvList(){
   var items=convState.items.filter(function(c){
     if(convState.filter==='humano'&&!c.humanTakeover) return false;
     if(convState.filter==='ia'&&c.humanTakeover) return false;
+    if(convState.onlyUnanswered && c.last_role!=='user') return false;
     if(activeTagId && !(Array.isArray(c.tags) && c.tags.some(function(t){ return Number(t.id) === activeTagId; }))) return false;
     var tagNames = Array.isArray(c.tags) ? c.tags.map(function(t){ return t.name; }).join(' ').toLowerCase() : '';
     if(q && String(c.phone_number||'').indexOf(q)===-1 && String(c.push_name||'').toLowerCase().indexOf(q)===-1 && String(c.last_message||'').toLowerCase().indexOf(q)===-1 && tagNames.indexOf(q)===-1) return false;
@@ -2501,6 +2792,7 @@ function loadConversations(restoreSaved){
     $('tab-cnt-all').textContent=String(convState.items.length);
     $('tab-cnt-hum').textContent=String(pending);
     $('tab-cnt-ia').textContent=String(iaCount);
+    if($('tab-cnt-unanswered')) $('tab-cnt-unanswered').textContent=String(convState.items.filter(function(c){ return c.last_role==='user'; }).length);
     updateUnreadBadge(convState.items);
     renderHomeQueue();
     renderConvList();
@@ -2516,9 +2808,16 @@ function loadConversations(restoreSaved){
 }
 $('btn-refresh-convs').addEventListener('click', function(){ loadConversations(); showToast('Lista atualizada'); });
 $('conv-search').addEventListener('input', function(){ convState.search=this.value; renderConvList(); });
-document.querySelectorAll('.inbox-tab').forEach(function(b){
+document.querySelectorAll('.inbox-tab[data-conv-filter]').forEach(function(b){
   b.addEventListener('click', function(){ convState.filter=this.dataset.convFilter; syncInboxTabs(); renderConvList(); });
 });
+if($('btn-conv-unanswered')){
+  $('btn-conv-unanswered').addEventListener('click', function(){
+    convState.onlyUnanswered = !convState.onlyUnanswered;
+    this.classList.toggle('active', !!convState.onlyUnanswered);
+    renderConvList();
+  });
+}
 
 function computeLeadFunnelStage(state, humanTakeover){
   if(state && state.kanbanStage){
@@ -2716,6 +3015,26 @@ function appendChatContent(parent, rawText){
     parent.appendChild(a);
     if(docM[3] && docM[3].trim()){
       var dcap=document.createElement('span'); dcap.textContent=docM[3].trim(); parent.appendChild(dcap);
+    }
+    return;
+  }
+  if(/^\[LOCATION_SENT\]$/i.test(text.trim())){
+    var locPill = document.createElement('div');
+    locPill.className = 'chat-tool-pill';
+    locPill.innerHTML = '<svg class="k-ico"><use href="#i-send"/></svg><span>Localização da pousada enviada</span>';
+    parent.appendChild(locPill);
+    return;
+  }
+  var avTok = parseAvailabilityToken(text);
+  if(avTok){
+    var pill = document.createElement('div');
+    pill.className = 'chat-tool-pill';
+    pill.innerHTML = '<svg class="k-ico"><use href="#i-calendar"/></svg><span>' + esc(avTok.label) + '</span>';
+    parent.appendChild(pill);
+    if(avTok.rest){
+      var spRest = document.createElement('span');
+      spRest.textContent = avTok.rest;
+      parent.appendChild(spRest);
     }
     return;
   }
@@ -3266,6 +3585,7 @@ $('btn-save-functions').addEventListener('click', function(){
 // KANBAN & COMMERCIAL KPIs
 var KANBAN_COLS=[
   {id:'novo', label:'Novo Lead', pausesAi:false},
+  {id:'tentativa_contato', label:'Tentativa de Contato', pausesAi:false},
   {id:'qualificacao', label:'Em Qualificação', pausesAi:false},
   {id:'cotacao', label:'Cotação Enviada', pausesAi:false},
   {id:'fechamento', label:'Fechamento (Equipe)', pausesAi:true},
@@ -3276,7 +3596,7 @@ var KANBAN_COLS=[
   {id:'perdida', label:'Perdida / Sem Vaga', pausesAi:true},
   {id:'colaboradores', label:'Colaboradores / Fornecedores', pausesAi:true}
 ];
-var kanbanData={items:[], kpis:null, search:'', dateFrom:'', dateTo:'', dragging:false};
+var kanbanData={items:[], kpis:null, search:'', dateFrom:'', dateTo:'', onlyUnanswered:false, onlyHuman:false, dragging:false};
 
 function renderCommercialKpis(kpis){
   if(!kpis) return;
@@ -3339,21 +3659,48 @@ function moveKanbanCard(phone, stage){
   }).catch(function(){ showToast('Erro ao atualizar etapa','error'); });
 }
 
+var kanbanScrollMem = { left: 0, cols: {} };
+function captureKanbanScroll(){
+  var board = $('kanban-board');
+  if(!board) return;
+  kanbanScrollMem.left = board.scrollLeft;
+  board.querySelectorAll('.k-col[data-stage]').forEach(function(colEl){
+    var box = colEl.querySelector('.k-cards');
+    if(box) kanbanScrollMem.cols[colEl.dataset.stage] = box.scrollTop;
+  });
+}
+function restoreKanbanScroll(){
+  var board = $('kanban-board');
+  if(!board) return;
+  board.scrollLeft = kanbanScrollMem.left || 0;
+  board.querySelectorAll('.k-col[data-stage]').forEach(function(colEl){
+    var box = colEl.querySelector('.k-cards');
+    var st = colEl.dataset.stage;
+    if(box && kanbanScrollMem.cols[st] != null) box.scrollTop = kanbanScrollMem.cols[st];
+  });
+}
+
 function renderKanbanBoard(){
   var board=$('kanban-board'); if(!board) return;
-  var prevScroll=board.scrollLeft;
+  captureKanbanScroll();
   var q=kanbanData.search.trim().toLowerCase();
   var kbTagId = (window.AdminTags && window.AdminTags.getKanbanFilterId) ? window.AdminTags.getKanbanFilterId() : null;
   var dFrom = kanbanData.dateFrom || '';
   var dTo = kanbanData.dateTo || '';
+  if($('kb-cnt-unanswered')) $('kb-cnt-unanswered').textContent = String(kanbanData.items.filter(function(i){ return i.last_role === 'user'; }).length);
+  if($('kb-cnt-human')) $('kb-cnt-human').textContent = String(kanbanData.items.filter(function(i){ return !!i.humanTakeover; }).length);
   var items=kanbanData.items.filter(function(it){
+    if(kanbanData.onlyUnanswered && it.last_role !== 'user') return false;
+    if(kanbanData.onlyHuman && !it.humanTakeover) return false;
     if(kbTagId && !(Array.isArray(it.tags) && it.tags.some(function(t){ return Number(t.id) === kbTagId; }))) return false;
     if(dFrom || dTo){
-      var ci = it.checkIn || '';
-      var co = it.checkOut || ci;
-      if(!ci) return false;
-      if(dFrom && co < dFrom) return false;
-      if(dTo && ci > dTo) return false;
+      var startedRaw = it.first_message_at || it.last_message_at || '';
+      if(!startedRaw) return false;
+      var sd = new Date(startedRaw);
+      if(isNaN(sd.getTime())) return false;
+      var startedISO = sd.getFullYear() + '-' + String(sd.getMonth()+1).padStart(2,'0') + '-' + String(sd.getDate()).padStart(2,'0');
+      if(dFrom && startedISO < dFrom) return false;
+      if(dTo && startedISO > dTo) return false;
     }
     if(!q) return true;
     var tagStr = Array.isArray(it.tags) ? it.tags.map(function(t){ return t.name; }).join(' ') : '';
@@ -3415,6 +3762,7 @@ function renderKanbanBoard(){
         var card=document.createElement('div');
         var primaryTag = (Array.isArray(it.tags) && it.tags.length) ? it.tags[0] : null;
         var cardUnread = isConvUnread(it);
+        card.dataset.phone = it.phone_number;
         card.className='k-card'+(it.humanTakeover && !primaryTag ? ' is-human' : '')+(primaryTag ? ' has-tag-color' : '')+(cardUnread ? ' is-unread' : '');
         card.draggable=true;
         if(primaryTag && /^#[0-9a-fA-F]{6}$/.test(primaryTag.color||'')){
@@ -3444,10 +3792,13 @@ function renderKanbanBoard(){
 
         var metaItems = [];
         if(it.checkIn && it.checkOut){
-          metaItems.push('<span class="k-meta-item"><svg class="k-ico"><use href="#i-calendar"/></svg>' + esc(fmtISODate(it.checkIn).slice(0,5) + ' → ' + fmtISODate(it.checkOut).slice(0,5) + (it.nights ? ' (' + it.nights + 'n)' : '')) + '</span>');
+          var nightsTxt = it.nights ? (' · ' + it.nights + (it.nights === 1 ? ' noite' : ' noites')) : '';
+          metaItems.push('<span class="k-meta-item"><svg class="k-ico"><use href="#i-calendar"/></svg>' + esc(fmtISODate(it.checkIn).slice(0,5) + ' a ' + fmtISODate(it.checkOut).slice(0,5) + nightsTxt) + '</span>');
         }
         if(it.adults != null){
-          metaItems.push('<span class="k-meta-item"><svg class="k-ico"><use href="#i-users"/></svg>' + esc(it.adults + ' ad' + (it.children > 0 ? ', ' + it.children + ' cr' : '')) + '</span>');
+          var adTxt = it.adults + (it.adults === 1 ? ' adulto' : ' adultos');
+          var chTxt = it.children > 0 ? (' e ' + it.children + (it.children === 1 ? ' criança' : ' crianças')) : '';
+          metaItems.push('<span class="k-meta-item"><svg class="k-ico"><use href="#i-users"/></svg>' + esc(adTxt + chTxt) + '</span>');
         }
         var fuTag = (it.followupAttempts > 0) ? '<span class="k-fu-tag">Follow-up ' + it.followupAttempts + 'x</span>' : '';
 
@@ -3458,7 +3809,7 @@ function renderKanbanBoard(){
             ? '<div class="k-suite-row"><span class="k-suite"><svg class="k-ico"><use href="#i-bed"/></svg>' + (it.room ? 'Suíte ' + esc(it.room) : 'Cotação') + '</span>' + (it.quoteTotal != null ? '<span class="k-price">' + fmtBRL(it.quoteTotal) + '</span>' : '') + '</div>'
             : '';
           var metaRow = (metaItems.length || fuTag)
-            ? '<div class="k-meta-line">' + metaItems.join('') + fuTag + '</div>'
+            ? '<div class="k-meta-stack">' + metaItems.join('') + fuTag + '</div>'
             : '';
           dealHtml = '<div class="k-deal-strip">' + suiteRow + metaRow + '</div>';
         }
@@ -3474,10 +3825,6 @@ function renderKanbanBoard(){
             : '<button type="button" class="k-tag-add-inline k-tag-quick-btn" title="Adicionar etiqueta ao card"><svg class="k-ico"><use href="#i-tag"/></svg>Etiqueta</button>') +
         '</div>';
 
-        var summaryHtml = it.summary
-          ? '<div class="k-summary"><svg class="k-ico"><use href="#i-sparkles"/></svg><span>' + esc(it.summary) + '</span></div>'
-          : '';
-
         var tm = '';
         if(it.last_message_at){
           var dt = new Date(it.last_message_at), nowD = new Date();
@@ -3489,24 +3836,17 @@ function renderKanbanBoard(){
           }
         }
         var subPhone = it.push_name ? '<div class="k-sub-phone">' + prettyPhone(it.phone_number) + '</div>' : '';
-        var canQuickConfirm = (col.id === 'cotacao' || col.id === 'fechamento' || col.id === 'revisao_ia' || col.id === 'sem_contato');
-        var winBtnHtml = canQuickConfirm
-          ? '<button type="button" class="k-act-pill win k-win-btn" title="Marcar venda fechada e confirmar reserva"><svg class="k-ico"><use href="#i-check"/></svg>Confirmar</button>'
-          : '';
         var previewTxt = formatPreviewText(it.last_message || '').trim();
         var isGuestLast = it.last_role === 'user';
         var lastSenderLabel = isGuestLast ? 'Hóspede' : (it.humanTakeover ? 'Equipe' : 'IA');
-        var lastSenderIco = isGuestLast ? '#i-user' : (it.humanTakeover ? '#i-send' : '#i-bot');
-        var unreadPillHtml = cardUnread
-          ? '<span class="k-replied-pill" title="Hóspede enviou nova mensagem"><span class="k-replied-dot"></span>Respondeu</span>'
-          : '';
-        var msgBoxHtml = previewTxt
-          ? '<div class="k-msg-card ' + (isGuestLast ? 'from-guest' : 'from-out') + (cardUnread ? ' is-unread' : '') + '">' +
-              '<div class="k-msg-head">' +
-                '<span class="k-msg-sender"><svg class="k-ico"><use href="' + lastSenderIco + '"/></svg>' + (isGuestLast ? 'Última msg · Hóspede' : 'Última resposta · ' + lastSenderLabel) + '</span>' +
-                unreadPillHtml +
-              '</div>' +
-              '<div class="k-msg-line">' + esc(previewTxt) + '</div>' +
+        var statusTriggerHtml = cardUnread
+          ? '<button type="button" class="k-preview-trigger is-unread" title="Passe o mouse para ver resumo e últimas mensagens"><span class="k-replied-dot"></span>Respondeu' + (tm ? '<span class="k-trig-tm">· ' + tm + '</span>' : '') + '</button>'
+          : '<button type="button" class="k-preview-trigger" title="Passe o mouse para ver resumo e últimas mensagens"><svg class="k-ico"><use href="#i-chat"/></svg>' + esc(lastSenderLabel) + (tm ? '<span class="k-trig-tm">· ' + tm + '</span>' : '') + '</button>';
+
+        var insightHtml = it.summary
+          ? '<div class="k-insight-box" title="Resumo da tratativa">' +
+              '<span class="k-insight-ico"><svg class="k-ico"><use href="#i-bulb"/></svg></span>' +
+              '<span class="k-insight-txt">' + esc(it.summary) + '</span>' +
             '</div>'
           : '';
 
@@ -3523,13 +3863,22 @@ function renderKanbanBoard(){
           '</div>' +
           kbTagsHtml +
           dealHtml +
-          summaryHtml +
-          msgBoxHtml +
+          insightHtml +
           noteHtml +
           '<div class="k-foot">' +
-            '<span class="k-time">' + (tm ? '<svg class="k-ico"><use href="#i-clock"/></svg>' + tm : '') + '</span>' +
-            '<div class="k-foot-acts">' + winBtnHtml + '</div>' +
+            statusTriggerHtml +
           '</div>';
+
+        var trig = card.querySelector('.k-preview-trigger');
+        if(trig){
+          trig.addEventListener('mouseenter', function(){ scheduleKanbanPreview(trig, it); });
+          trig.addEventListener('mouseleave', function(){ scheduleHideKanbanPreview(); });
+          trig.addEventListener('click', function(e){
+            e.stopPropagation();
+            hideKanbanPreview(true);
+            openLeadModal(it.phone_number, it.humanTakeover);
+          });
+        }
 
         var rst = card.querySelector('.k-auto-reset');
         if(rst) rst.addEventListener('click', function(e){ e.stopPropagation(); moveKanbanCard(it.phone_number, null); });
@@ -3540,11 +3889,6 @@ function renderKanbanBoard(){
             window.AdminTags.openTagPopover(tagBtn, it.phone_number, it.tags || []);
           }
         });
-        var winBtn = card.querySelector('.k-win-btn');
-        if(winBtn) winBtn.addEventListener('click', function(e){
-          e.stopPropagation();
-          markSaleClosed(it.phone_number);
-        });
         card.addEventListener('click', function(){
           openLeadModal(it.phone_number, it.humanTakeover);
         });
@@ -3553,7 +3897,83 @@ function renderKanbanBoard(){
     }
     board.appendChild(colEl);
   });
-  board.scrollLeft=prevScroll;
+  restoreKanbanScroll();
+  requestAnimationFrame(restoreKanbanScroll);
+}
+
+// PREVIEW FLUTUANTE ESTILO WHATSAPP AO PASSAR O MOUSE NO STATUS DO CARD
+var _kPrevEl = null, _kPrevShowT = null, _kPrevHideT = null;
+function ensureKanbanPreviewEl(){
+  if(_kPrevEl) return _kPrevEl;
+  var el = document.createElement('div');
+  el.className = 'k-hover-popover';
+  el.addEventListener('mouseenter', function(){ clearTimeout(_kPrevHideT); });
+  el.addEventListener('mouseleave', function(){ scheduleHideKanbanPreview(); });
+  document.body.appendChild(el);
+  _kPrevEl = el;
+  return el;
+}
+function hideKanbanPreview(immediate){
+  clearTimeout(_kPrevShowT);
+  clearTimeout(_kPrevHideT);
+  if(!_kPrevEl) return;
+  _kPrevEl.classList.remove('open');
+  if(immediate){ _kPrevEl.style.display = 'none'; }
+  else {
+    _kPrevHideT = setTimeout(function(){ if(_kPrevEl && !_kPrevEl.classList.contains('open')) _kPrevEl.style.display = 'none'; }, 180);
+  }
+}
+function scheduleHideKanbanPreview(){
+  clearTimeout(_kPrevShowT);
+  clearTimeout(_kPrevHideT);
+  _kPrevHideT = setTimeout(function(){ hideKanbanPreview(false); }, 160);
+}
+function scheduleKanbanPreview(anchor, it){
+  if(kanbanData.dragging) return;
+  clearTimeout(_kPrevHideT);
+  clearTimeout(_kPrevShowT);
+  _kPrevShowT = setTimeout(function(){
+    if(kanbanData.dragging || !document.body.contains(anchor)) return;
+    var pop = ensureKanbanPreviewEl();
+    var msgs = Array.isArray(it.recentMessages) && it.recentMessages.length
+      ? it.recentMessages
+      : (it.last_message ? [{ role: it.last_role || 'user', content: it.last_message, timestamp: it.last_message_at }] : []);
+    var bubblesHtml = msgs.map(function(m){
+      var isU = m.role === 'user';
+      var tStr = '';
+      if(m.timestamp){
+        var d = new Date(m.timestamp);
+        if(!isNaN(d.getTime())) tStr = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      }
+      return '<div class="khp-bubble ' + (isU ? 'is-in' : 'is-out') + '">' +
+        '<div class="khp-b-txt">' + esc(formatPreviewText(m.content || '')) + '</div>' +
+        (tStr ? '<span class="khp-b-tm">' + tStr + '</span>' : '') +
+      '</div>';
+    }).join('');
+    var sumHtml = it.summary
+      ? '<div class="khp-summary"><svg class="k-ico"><use href="#i-sparkles"/></svg><span>' + esc(it.summary) + '</span></div>'
+      : '';
+    pop.innerHTML =
+      '<div class="khp-head">' +
+        '<span class="khp-name">' + esc(it.push_name || prettyPhone(it.phone_number)) + '</span>' +
+        '<span class="khp-hint">Clique no card para abrir</span>' +
+      '</div>' +
+      sumHtml +
+      '<div class="khp-chat">' + (bubblesHtml || '<div class="khp-empty">Sem mensagens ainda</div>') + '</div>';
+    pop.style.display = 'flex';
+    var rect = anchor.getBoundingClientRect();
+    var pw = 320;
+    var ph = pop.offsetHeight || 240;
+    var left = rect.left;
+    if(left + pw > window.innerWidth - 14) left = window.innerWidth - pw - 14;
+    if(left < 12) left = 12;
+    var top = rect.top - ph - 10;
+    if(top < 12) top = rect.bottom + 10;
+    if(top + ph > window.innerHeight - 12) top = Math.max(12, window.innerHeight - ph - 12);
+    pop.style.left = Math.round(left) + 'px';
+    pop.style.top = Math.round(top) + 'px';
+    requestAnimationFrame(function(){ pop.classList.add('open'); });
+  }, 130);
 }
 
 (function initKanbanPan(){
@@ -3588,10 +4008,182 @@ function loadKanban(){
     if(!d) return;
     kanbanData.items=d.items||[];
     kanbanData.kpis=d.kpis||null;
+    var rxCnt = kanbanData.items.filter(function(i){ return i.kanbanStage === 'tentativa_contato'; }).length;
+    var rxBadge = $('nav-reactivation-badge');
+    if(rxBadge){ rxBadge.textContent = String(rxCnt); rxBadge.classList.toggle('show', rxCnt > 0); }
     renderCommercialKpis(kanbanData.kpis);
     renderKanbanBoard();
   }).catch(function(){});
 }
+
+// REATIVAÇÃO & TENTATIVA DE CONTATO
+function loadReactivationScreen(){
+  api('/admin/reactivation').then(function(d){
+    if(!d || !d.ok) return;
+    var c = d.config || {};
+    if($('rx-enabled')) $('rx-enabled').checked = !!c.reactivationEnabled;
+    if($('rx-send-msgs')) $('rx-send-msgs').checked = !!c.reactivationSendMessages;
+    if($('rx-use-ai')) $('rx-use-ai').checked = c.reactivationUseAi !== false;
+    if($('rx-inactivity')) $('rx-inactivity').value = c.reactivationInactivityHours ?? 1;
+    if($('rx-retry')) $('rx-retry').value = c.reactivationRetryHours ?? 24;
+    if($('rx-max')) $('rx-max').value = c.reactivationMaxAttempts ?? 3;
+    if($('rx-start-h')) $('rx-start-h').value = c.reactivationStartHour ?? 9;
+    if($('rx-end-h')) $('rx-end-h').value = c.reactivationEndHour ?? 19;
+    if($('rx-lost-enabled')) $('rx-lost-enabled').checked = c.reactivationLostEnabled !== false;
+    if($('rx-lost-stage')) $('rx-lost-stage').value = c.reactivationLostStage || 'perdida';
+    if($('rx-exhausted-stage')) $('rx-exhausted-stage').value = c.reactivationExhaustedStage !== undefined ? c.reactivationExhaustedStage : 'sem_contato';
+    if($('rx-msg-1')) $('rx-msg-1').value = c.reactivationMessage1 || '';
+    if($('rx-msg-2')) $('rx-msg-2').value = c.reactivationMessage2 || '';
+    if($('rx-msg-3')) $('rx-msg-3').value = c.reactivationMessage3 || '';
+    var srcStages = Array.isArray(c.reactivationSourceStages) && c.reactivationSourceStages.length ? c.reactivationSourceStages : ['novo','qualificacao','cotacao'];
+    document.querySelectorAll('#rx-source-stages .rx-stage-chip').forEach(function(b){
+      b.classList.toggle('active', srcStages.indexOf(b.dataset.stage) !== -1);
+    });
+    var days = Array.isArray(c.reactivationDays) ? c.reactivationDays : [1,2,3,4,5,6];
+    document.querySelectorAll('#rx-days .rx-day-btn').forEach(function(b){
+      b.classList.toggle('active', days.indexOf(Number(b.dataset.dow)) !== -1);
+    });
+    var tagsList = Array.isArray(d.allTags) ? d.allTags : [];
+    var lostTagSel = $('rx-lost-tag');
+    if(lostTagSel){
+      var curLostTag = c.reactivationLostTag !== undefined ? c.reactivationLostTag : 'Sem interesse';
+      lostTagSel.innerHTML = '<option value="">Nenhuma etiqueta</option>' + tagsList.map(function(t){
+        return '<option value="' + esc(t.name) + '">' + esc(t.name) + '</option>';
+      }).join('');
+      lostTagSel.value = curLostTag || '';
+    }
+    var exTagSel = $('rx-exhausted-tag');
+    if(exTagSel){
+      var curExTag = c.reactivationExhaustedTag || '';
+      exTagSel.innerHTML = '<option value="">Nenhuma etiqueta</option>' + tagsList.map(function(t){
+        return '<option value="' + esc(t.name) + '">' + esc(t.name) + '</option>';
+      }).join('');
+      exTagSel.value = curExTag;
+    }
+    var exclBox = $('rx-excl-tags');
+    if(exclBox){
+      var exclSet = new Set((Array.isArray(c.reactivationExcludedTags) ? c.reactivationExcludedTags : []).map(function(s){ return String(s).toLowerCase(); }));
+      exclBox.innerHTML = tagsList.map(function(t){
+        var isSel = exclSet.has(String(t.name || '').toLowerCase());
+        return '<button type="button" class="rx-tag-chip' + (isSel ? ' active' : '') + '" data-tname="' + esc(t.name) + '">' +
+          '<span class="rx-tag-dot" style="background:' + esc(t.color || '#64748b') + '"></span>' +
+          esc(t.name) +
+        '</button>';
+      }).join('');
+      exclBox.querySelectorAll('.rx-tag-chip').forEach(function(btn){
+        btn.addEventListener('click', function(){ btn.classList.toggle('active'); });
+      });
+    }
+    var hp = $('rx-hours-pill');
+    if(hp){
+      hp.textContent = d.withinBusinessHours
+        ? ('Dentro do horário comercial (' + String(d.currentHourBRT).padStart(2,'0') + 'h BRT)')
+        : ('Fora do horário comercial (' + String(d.currentHourBRT).padStart(2,'0') + 'h BRT)');
+      hp.className = 'pill ' + (d.withinBusinessHours ? 'pill-ok' : 'pill-warn');
+    }
+    var leads = Array.isArray(d.inAttemptLeads) ? d.inAttemptLeads : [];
+    if($('rx-leads-cnt')) $('rx-leads-cnt').textContent = String(leads.length);
+    var rxBadge = $('nav-reactivation-badge');
+    if(rxBadge){ rxBadge.textContent = String(leads.length); rxBadge.classList.toggle('show', leads.length > 0); }
+    var box = $('rx-leads-list');
+    if(box){
+      if(!leads.length){
+        box.innerHTML = '<div class="empty-note" style="padding:18px">Nenhum lead em Tentativa de Contato no momento.</div>';
+      } else {
+        box.innerHTML = leads.map(function(l){
+          var prevLabel = ((KANBAN_COLS.find(function(x){ return x.id === l.previousStage; }) || {}).label) || 'Novo Lead';
+          var maxA = c.reactivationMaxAttempts || 3;
+          return '<div class="rx-lead-row">' +
+            '<div class="rx-lead-info">' +
+              '<div class="rx-lead-name">' + esc(l.push_name || prettyPhone(l.phone_number)) + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + '</div>' +
+              '<div class="rx-lead-meta">Parou em: <strong>' + esc(prevLabel) + '</strong> · Tentativas: ' + l.attempts + '/' + maxA + (l.quoteTotal != null ? ' · ' + fmtBRL(l.quoteTotal) : '') + '</div>' +
+            '</div>' +
+            '<div style="display:flex;gap:6px">' +
+              '<button type="button" class="btn btn-ghost btn-sm rx-restore-lead" data-phone="' + esc(l.phone_number) + '" title="Devolver para a etapa onde parou">Devolver</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Abrir conversa</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+        box.querySelectorAll('.rx-open-lead').forEach(function(btn){
+          btn.addEventListener('click', function(){
+            openLeadModal(btn.dataset.phone, false);
+          });
+        });
+        box.querySelectorAll('.rx-restore-lead').forEach(function(btn){
+          btn.addEventListener('click', function(){
+            api('/admin/reactivation/restore/' + encodeURIComponent(btn.dataset.phone), { method: 'POST' }).then(function(r){
+              if(r && r.ok){ showToast('Lead devolvido para a jornada!', 'ok'); loadReactivationScreen(); loadKanban(); }
+            });
+          });
+        });
+      }
+    }
+  });
+}
+
+document.querySelectorAll('#rx-days .rx-day-btn').forEach(function(btn){
+  btn.addEventListener('click', function(){ btn.classList.toggle('active'); });
+});
+document.querySelectorAll('#rx-source-stages .rx-stage-chip').forEach(function(btn){
+  btn.addEventListener('click', function(){ btn.classList.toggle('active'); });
+});
+if($('rx-btn-refresh')) $('rx-btn-refresh').addEventListener('click', function(){ loadReactivationScreen(); });
+if($('rx-btn-save')) $('rx-btn-save').addEventListener('click', function(){
+  var days = [];
+  document.querySelectorAll('#rx-days .rx-day-btn.active').forEach(function(b){ days.push(Number(b.dataset.dow)); });
+  if(!days.length){ showToast('Selecione ao menos um dia da semana', 'error'); return; }
+  var sourceStages = [];
+  document.querySelectorAll('#rx-source-stages .rx-stage-chip.active').forEach(function(b){ sourceStages.push(b.dataset.stage); });
+  if(!sourceStages.length){ showToast('Selecione ao menos uma coluna de origem', 'error'); return; }
+  var excludedTags = [];
+  document.querySelectorAll('#rx-excl-tags .rx-tag-chip.active').forEach(function(b){ excludedTags.push(b.dataset.tname); });
+  var payload = {
+    reactivationEnabled: !!($('rx-enabled') && $('rx-enabled').checked),
+    reactivationSendMessages: !!($('rx-send-msgs') && $('rx-send-msgs').checked),
+    reactivationUseAi: !!($('rx-use-ai') && $('rx-use-ai').checked),
+    reactivationInactivityHours: Number($('rx-inactivity').value || 1),
+    reactivationRetryHours: Number($('rx-retry').value || 24),
+    reactivationMaxAttempts: Number($('rx-max').value || 3),
+    reactivationStartHour: Number($('rx-start-h').value || 9),
+    reactivationEndHour: Number($('rx-end-h').value || 19),
+    reactivationDays: days,
+    reactivationSourceStages: sourceStages,
+    reactivationExcludedTags: excludedTags,
+    reactivationLostEnabled: !!($('rx-lost-enabled') && $('rx-lost-enabled').checked),
+    reactivationLostStage: ($('rx-lost-stage') && $('rx-lost-stage').value) || 'perdida',
+    reactivationLostTag: ($('rx-lost-tag') && $('rx-lost-tag').value) || '',
+    reactivationExhaustedStage: $('rx-exhausted-stage') ? $('rx-exhausted-stage').value : 'sem_contato',
+    reactivationExhaustedTag: ($('rx-exhausted-tag') && $('rx-exhausted-tag').value) || '',
+    reactivationMessage1: ($('rx-msg-1').value || '').trim(),
+    reactivationMessage2: ($('rx-msg-2').value || '').trim(),
+    reactivationMessage3: ($('rx-msg-3').value || '').trim(),
+  };
+  api('/admin/reactivation/config', { method: 'POST', body: payload }).then(function(r){
+    if(r && r.ok){ showToast('Configurações de reativação salvas!', 'ok'); loadReactivationScreen(); }
+    else { showToast('Erro ao salvar configurações', 'error'); }
+  });
+});
+if($('rx-btn-dry')) $('rx-btn-dry').addEventListener('click', function(){
+  api('/admin/reactivation/run', { method: 'POST', body: { dryRun: true } }).then(function(r){
+    if(r && r.ok && r.result){
+      showToast('Simulação: ' + (r.result.eligibleCount || 0) + ' lead(s) elegíveis agora (' + (r.result.withinBusinessHours ? 'dentro' : 'fora') + ' do horário comercial)', 'ok');
+    }
+  });
+});
+if($('rx-btn-run')) $('rx-btn-run').addEventListener('click', function(){
+  api('/admin/reactivation/run', { method: 'POST', body: { dryRun: false } }).then(function(r){
+    if(r && r.ok && r.result){
+      var res = r.result;
+      if(res.skipped === 'disabled'){
+        showToast('Ative a automação de Tentativa de Contato e salve antes de executar.', 'error');
+      } else {
+        showToast('Ciclo executado: ' + (res.movedToAttempt || 0) + ' movido(s), ' + (res.sent || 0) + ' msg(s) enviada(s)', 'ok');
+        loadReactivationScreen();
+        loadKanban();
+      }
+    }
+  });
+});
 if($('btn-refresh-kanban')) $('btn-refresh-kanban').addEventListener('click', function(){ loadKanban(); showToast('Funil atualizado'); });
 if($('btn-expand-kanban')) $('btn-expand-kanban').addEventListener('click', function(){
   var shell=$('screen-panel');
@@ -3600,6 +4192,16 @@ if($('btn-expand-kanban')) $('btn-expand-kanban').addEventListener('click', func
   this.textContent=exp?'⤡ Mostrar menu':'⛶ Tela cheia';
 });
 if($('kanban-search')) $('kanban-search').addEventListener('input', function(){ kanbanData.search=this.value; renderKanbanBoard(); });
+if($('kb-filter-unanswered')) $('kb-filter-unanswered').addEventListener('click', function(){
+  kanbanData.onlyUnanswered = !kanbanData.onlyUnanswered;
+  this.classList.toggle('active', kanbanData.onlyUnanswered);
+  renderKanbanBoard();
+});
+if($('kb-filter-human')) $('kb-filter-human').addEventListener('click', function(){
+  kanbanData.onlyHuman = !kanbanData.onlyHuman;
+  this.classList.toggle('active', kanbanData.onlyHuman);
+  renderKanbanBoard();
+});
 (function bindKanbanDateFilter(){
   var df=$('kanban-date-from'), dt=$('kanban-date-to'), clr=$('kanban-date-clear');
   function sync(){
@@ -3958,9 +4560,10 @@ function openLeadModal(phone, humanTakeover){
   modalLeadHuman = !!humanTakeover;
   var kbMatch = (kanbanData && kanbanData.items || []).find(function(x){ return x.phone_number === phone; })
     || (convState && convState.items || []).find(function(x){ return x.phone_number === phone; });
+  captureKanbanScroll();
   markConvSeen(phone, (kbMatch && (kbMatch.last_user_message_at || kbMatch.last_message_at)) || new Date().toISOString());
+  smoothFadeCardUnread(phone);
   updateUnreadBadge(convState.items && convState.items.length ? convState.items : (kanbanData && kanbanData.items || []));
-  renderKanbanBoard();
   renderConvList();
   var pushName = (kbMatch && kbMatch.push_name) || '';
   $('lm-avatar').classList.add('has-wa-av');
@@ -3996,6 +4599,8 @@ function openLeadModal(phone, humanTakeover){
 function closeLeadModal(){
   $('lead-modal-overlay').classList.remove('active');
   modalLeadPhone = null;
+  restoreKanbanScroll();
+  requestAnimationFrame(restoreKanbanScroll);
 }
 $('lm-close').addEventListener('click', closeLeadModal);
 $('lead-modal-overlay').addEventListener('click', function(e){ if(e.target === this) closeLeadModal(); });
@@ -4086,7 +4691,7 @@ $('lm-send').addEventListener('click', function(){
   var inp = $('lm-reply'), msg = inp.value.trim(); if(!msg) return;
   this.disabled = true; inp.disabled = true;
   api('/admin/reply/' + encodeURIComponent(modalLeadPhone), {method:'POST', body:{text:msg}}).then(function(r){
-    if(r && r.ok){ inp.value = ''; showToast('Mensagem enviada', 'ok'); openLeadModal(modalLeadPhone, true); loadKanban(); }
+    if(r && r.ok){ inp.value = ''; markConvSeen(modalLeadPhone, new Date().toISOString()); showToast('Mensagem enviada', 'ok'); openLeadModal(modalLeadPhone, true); loadKanban(); }
     else{ showToast('Erro: ' + (r && r.error || 'falha no WhatsApp'), 'error'); }
   }).finally(function(){ $('lm-send').disabled = false; inp.disabled = false; });
 });
@@ -4989,6 +5594,7 @@ setInterval(function(){
       $('tab-cnt-all').textContent=String(d.conversations.length);
       $('tab-cnt-hum').textContent=String(pending);
       $('tab-cnt-ia').textContent=String(d.conversations.length-pending);
+      if($('tab-cnt-unanswered')) $('tab-cnt-unanswered').textContent=String(d.conversations.filter(function(c){ return c.last_role==='user'; }).length);
       renderConvList();
       if($('view-panel').classList.contains('active')) renderHomeQueue();
     }).catch(function(){});
@@ -5000,6 +5606,38 @@ setInterval(function(){
     if($('view-incidents').classList.contains('active')) loadIncidents();
   }
 }, 20000);
+})();
+</script>
+<script src="/datepicker.js"></script>
+<script>
+(function initDateRangePickers(){
+  if(!window.DateRangePicker) return;
+  var byId = function(id){ return document.getElementById(id); };
+  window.DateRangePicker.attachPair(byId('kanban-date-from'), byId('kanban-date-to'), {
+    mountTarget: byId('kb-date-mount'),
+    placeholder: 'Filtrar por período',
+    presets: true,
+    presetsMode: 'past',
+    compact: true,
+    clearable: true,
+    showNights: false
+  });
+  window.DateRangePicker.attachPair(byId('fq-in'), byId('fq-out'), {
+    mountTarget: byId('fq-date-mount'),
+    placeholder: 'Escolher check-in e check-out',
+    fullWidth: true,
+    showYear: true,
+    clearable: true
+  });
+  window.DateRangePicker.attachPair(byId('er-in'), byId('er-out'), {
+    mountTarget: byId('er-date-mount'),
+    placeholder: 'Escolher check-in e check-out',
+    fullWidth: true,
+    showYear: true,
+    clearable: false
+  });
+  // Mantém botões sincronizados quando valores são preenchidos via JS (ex.: abrir modal de edição)
+  document.addEventListener('click', function(){ setTimeout(function(){ window.DateRangePicker.syncAll(); }, 60); });
 })();
 </script>
 <script src="/calendar.js"></script>

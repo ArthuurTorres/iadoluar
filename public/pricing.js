@@ -85,8 +85,9 @@
       row.dataset.id = s.id || ('s_' + idx);
       row.innerHTML =
         '<input type="text" class="input pr-s-label" value="' + escHtml(s.label) + '" placeholder="Ex.: Carnaval 2027">' +
-        '<input type="date" class="input pr-s-from" value="' + escHtml(s.from) + '">' +
-        '<input type="date" class="input pr-s-to" value="' + escHtml(s.to) + '">' +
+        '<div class="pr-s-date-mount" style="grid-column:span 2;position:relative"></div>' +
+        '<input type="date" class="input pr-s-from drp-native-hidden" value="' + escHtml(s.from) + '">' +
+        '<input type="date" class="input pr-s-to drp-native-hidden" value="' + escHtml(s.to) + '">' +
         '<input type="number" class="input pr-s-price" min="1" step="0.01" value="' + escHtml(s.price) + '">' +
         '<input type="number" class="input pr-s-min" min="1" max="30" value="' + escHtml(s.minNights || 1) + '">' +
         '<button type="button" class="btn btn-ghost btn-sm btn-icon pr-s-del" title="Remover período" aria-label="Remover">✕</button>';
@@ -99,6 +100,16 @@
         row.remove();
       });
       box.appendChild(row);
+      if (window.DateRangePicker) {
+        window.DateRangePicker.attachPair(row.querySelector('.pr-s-from'), row.querySelector('.pr-s-to'), {
+          mountTarget: row.querySelector('.pr-s-date-mount'),
+          placeholder: 'Escolher período',
+          fullWidth: true,
+          showYear: true,
+          showNights: false,
+          clearable: false
+        });
+      }
     });
   }
 
@@ -111,13 +122,24 @@
     row.dataset.id = 's_' + Date.now();
     row.innerHTML =
       '<input type="text" class="input pr-s-label" value="" placeholder="Ex.: Feriado Tiradentes">' +
-      '<input type="date" class="input pr-s-from" value="' + today + '">' +
-      '<input type="date" class="input pr-s-to" value="' + today + '">' +
+      '<div class="pr-s-date-mount" style="grid-column:span 2;position:relative"></div>' +
+      '<input type="date" class="input pr-s-from drp-native-hidden" value="' + today + '">' +
+      '<input type="date" class="input pr-s-to drp-native-hidden" value="' + today + '">' +
       '<input type="number" class="input pr-s-price" min="1" step="0.01" value="349.90">' +
       '<input type="number" class="input pr-s-min" min="1" max="30" value="2">' +
       '<button type="button" class="btn btn-ghost btn-sm btn-icon pr-s-del" title="Remover período" aria-label="Remover">✕</button>';
     row.querySelector('.pr-s-del').addEventListener('click', function () { row.remove(); });
     box.appendChild(row);
+    if (window.DateRangePicker) {
+      window.DateRangePicker.attachPair(row.querySelector('.pr-s-from'), row.querySelector('.pr-s-to'), {
+        mountTarget: row.querySelector('.pr-s-date-mount'),
+        placeholder: 'Escolher período',
+        fullWidth: true,
+        showYear: true,
+        showNights: false,
+        clearable: false
+      });
+    }
     row.querySelector('.pr-s-label').focus();
   }
 

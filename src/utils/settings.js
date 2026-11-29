@@ -17,12 +17,24 @@ const LIMITS = {
   followupMoveOnlyDays: { min: 1, max: 30 },
   followupStartHour: { min: 0, max: 23 },
   followupEndHour: { min: 1, max: 24 },
+  reactivationInactivityHours: { min: 1, max: 72 },
+  reactivationRetryHours: { min: 1, max: 168 },
+  reactivationMaxAttempts: { min: 1, max: 5 },
+  reactivationStartHour: { min: 0, max: 23 },
+  reactivationEndHour: { min: 1, max: 24 },
 };
 
 const DEFAULT_FOLLOWUP_MESSAGE =
   'Olá! Passando só para saber se ficou alguma dúvida sobre as datas ou valores no Casarão do Luar. Se quiser ajustar alguma coisa, estou por aqui!';
 const DEFAULT_FOLLOWUP_MESSAGE_2 =
   'Oi! Só dando um último toque caso ainda esteja planejando sua viagem para Cabo Frio. Sem pressa alguma — quando quiser retomar, é só me chamar por aqui!';
+
+const DEFAULT_REACTIVATION_MSG_1 =
+  'Olá{nome}! Vi que paramos nossa conversa{suite} no Casarão do Luar. Ficou alguma dúvida que eu possa te ajudar a resolver?';
+const DEFAULT_REACTIVATION_MSG_2 =
+  'Oi{nome}! Passando rapidinho dentro do nosso horário comercial para saber se ainda tem interesse em retomar sua reserva{suite}. Se quiser ajustar datas ou opções, estou à disposição!';
+const DEFAULT_REACTIVATION_MSG_3 =
+  'Olá{nome}! Este é nosso último toque por aqui para não te incomodar 😊 Caso decida vir para Cabo Frio em breve, é só me chamar que retomamos exatamente de onde paramos!';
 
 // Padrão: respeita a variável de ambiente (se existir) para não quebrar deploys antigos.
 const DEFAULTS = {
@@ -40,6 +52,26 @@ const DEFAULTS = {
   followupEndHour: parseInt(process.env.FOLLOWUP_END_HOUR || '21', 10),
   followupMessage: DEFAULT_FOLLOWUP_MESSAGE,
   followupMessage2: DEFAULT_FOLLOWUP_MESSAGE_2,
+  reactivationEnabled: false,
+  reactivationSendMessages: false,
+  reactivationUseAi: true,
+  reactivationInactivityHours: 1,
+  reactivationRetryHours: 24,
+  reactivationMaxAttempts: 3,
+  reactivationStartHour: 9,
+  reactivationEndHour: 19,
+  reactivationDays: [1, 2, 3, 4, 5, 6],
+  reactivationSourceStages: ['novo', 'qualificacao', 'cotacao'],
+  reactivationExcludedTags: ['Aguardando parceiro'],
+  reactivationMoveAfterMax: true,
+  reactivationExhaustedStage: 'sem_contato',
+  reactivationExhaustedTag: '',
+  reactivationLostEnabled: true,
+  reactivationLostStage: 'perdida',
+  reactivationLostTag: 'Sem interesse',
+  reactivationMessage1: DEFAULT_REACTIVATION_MSG_1,
+  reactivationMessage2: DEFAULT_REACTIVATION_MSG_2,
+  reactivationMessage3: DEFAULT_REACTIVATION_MSG_3,
 };
 
 function readJson() {
@@ -67,17 +99,52 @@ function getSettings() {
       result[key] = Math.min(max, Math.max(min, Math.round(value)));
     }
   }
-  if (typeof stored.followupEnabled === 'boolean') {
-    result.followupEnabled = stored.followupEnabled;
+  const boolKeys = [
+    'followupEnabled',
+    'followupSendMessages',
+    'reactivationEnabled',
+    'reactivationSendMessages',
+    'reactivationUseAi',
+    'reactivationMoveAfterMax',
+    'reactivationLostEnabled',
+  ];
+  for (const bk of boolKeys) {
+    if (typeof stored[bk] === 'boolean') result[bk] = stored[bk];
   }
-  if (typeof stored.followupSendMessages === 'boolean') {
-    result.followupSendMessages = stored.followupSendMessages;
+  const strKeys = [
+    'followupMessage',
+    'followupMessage2',
+    'reactivationMessage1',
+    'reactivationMessage2',
+    'reactivationMessage3',
+  ];
+  for (const sk of strKeys) {
+    if (typeof stored[sk] === 'string' && stored[sk].trim()) {
+      result[sk] = stored[sk].trim().slice(0, 600);
+    }
   }
-  if (typeof stored.followupMessage === 'string' && stored.followupMessage.trim()) {
-    result.followupMessage = stored.followupMessage.trim().slice(0, 600);
+  if (typeof stored.reactivationExhaustedStage === 'string') {
+    result.reactivationExhaustedStage = stored.reactivationExhaustedStage.trim().slice(0, 40);
   }
-  if (typeof stored.followupMessage2 === 'string' && stored.followupMessage2.trim()) {
-    result.followupMessage2 = stored.followupMessage2.trim().slice(0, 600);
+  if (typeof stored.reactivationExhaustedTag === 'string') {
+    result.reactivationExhaustedTag = stored.reactivationExhaustedTag.trim().slice(0, 60);
+  }
+  if (typeof stored.reactivationLostStage === 'string' && stored.reactivationLostStage.trim()) {
+    result.reactivationLostStage = stored.reactivationLostStage.trim().slice(0, 40);
+  }
+  if (typeof stored.reactivationLostTag === 'string') {
+    result.reactivationLostTag = stored.reactivationLostTag.trim().slice(0, 60);
+  }
+  if (Array.isArray(stored.reactivationDays)) {
+    const validDays = [...new Set(stored.reactivationDays.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
+    if (validDays.length) result.reactivationDays = validDays;
+  }
+  if (Array.isArray(stored.reactivationSourceStages)) {
+    const validStages = [...new Set(stored.reactivationSourceStages.map(s => String(s || '').trim()).filter(Boolean))];
+    if (validStages.length) result.reactivationSourceStages = validStages;
+  }
+  if (Array.isArray(stored.reactivationExcludedTags)) {
+    result.reactivationExcludedTags = [...new Set(stored.reactivationExcludedTags.map(s => String(s || '').trim()).filter(Boolean))];
   }
   return result;
 }
@@ -89,14 +156,62 @@ function getSettings() {
 function updateSettings(patch) {
   const current = getSettings();
   const next = { ...current };
+  const boolSet = new Set([
+    'followupEnabled',
+    'followupSendMessages',
+    'reactivationEnabled',
+    'reactivationSendMessages',
+    'reactivationUseAi',
+    'reactivationMoveAfterMax',
+    'reactivationLostEnabled',
+  ]);
+  const strSet = new Set([
+    'followupMessage',
+    'followupMessage2',
+    'reactivationMessage1',
+    'reactivationMessage2',
+    'reactivationMessage3',
+  ]);
   for (const [key, raw] of Object.entries(patch || {})) {
-    if (key === 'followupEnabled' && typeof raw === 'boolean') {
-      next.followupEnabled = raw;
+    if (boolSet.has(key) && typeof raw === 'boolean') {
+      next[key] = raw;
       continue;
     }
-    if ((key === 'followupMessage' || key === 'followupMessage2') && typeof raw === 'string') {
+    if (strSet.has(key) && typeof raw === 'string') {
       const cleaned = raw.trim().slice(0, 600);
       if (cleaned) next[key] = cleaned;
+      continue;
+    }
+    if (key === 'reactivationExhaustedStage' && typeof raw === 'string') {
+      next.reactivationExhaustedStage = raw.trim().slice(0, 40);
+      next.reactivationMoveAfterMax = Boolean(next.reactivationExhaustedStage);
+      continue;
+    }
+    if (key === 'reactivationExhaustedTag' && typeof raw === 'string') {
+      next.reactivationExhaustedTag = raw.trim().slice(0, 60);
+      continue;
+    }
+    if (key === 'reactivationLostStage' && typeof raw === 'string') {
+      const cleaned = raw.trim().slice(0, 40);
+      if (cleaned) next.reactivationLostStage = cleaned;
+      continue;
+    }
+    if (key === 'reactivationLostTag' && typeof raw === 'string') {
+      next.reactivationLostTag = raw.trim().slice(0, 60);
+      continue;
+    }
+    if (key === 'reactivationDays' && Array.isArray(raw)) {
+      const validDays = [...new Set(raw.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
+      if (validDays.length) next.reactivationDays = validDays;
+      continue;
+    }
+    if (key === 'reactivationSourceStages' && Array.isArray(raw)) {
+      const validStages = [...new Set(raw.map(s => String(s || '').trim()).filter(Boolean))];
+      if (validStages.length) next.reactivationSourceStages = validStages;
+      continue;
+    }
+    if (key === 'reactivationExcludedTags' && Array.isArray(raw)) {
+      next.reactivationExcludedTags = [...new Set(raw.map(s => String(s || '').trim()).filter(Boolean))];
       continue;
     }
     if (!LIMITS[key]) continue;

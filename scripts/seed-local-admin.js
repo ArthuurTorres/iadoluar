@@ -19,6 +19,7 @@ handoff.clearAllHandoffs();
 const demoGuests = [
   {
     phone: '5521998421104',
+    name: 'Camila Rocha',
     handoff: true,
     notes: 'Prefere quarto no andar térreo; sinal combinado para hoje.',
     state: {
@@ -36,7 +37,7 @@ const demoGuests = [
     quotePresented: true,
     handoffConfirmed: true,
     messages: [
-      { role: 'user', content: 'Olá! Gostaria de saber disponibilidade para 18/12 a 21/12, somos 2 adultos e 1 criança de 6 anos.' },
+      { role: 'user', content: 'Olá, gostaria de verificar disponibilidade para 18/12 a 21/12, somos 2 adultos e 1 criança de 6 anos.' },
       { role: 'assistant', content: 'Olá! Seja muito bem-vinda ao Casarão do Luar 🌙✨ Antes de consultar, você já conhece a nossa região aqui em Cabo Frio?' },
       { role: 'user', content: 'Sim, já conhecemos! Adoramos a Praia do Peró.' },
       { role: 'assistant', content: 'Que maravilha! Consultei aqui na HospedInn e temos disponibilidade de 18/12/2026 a 21/12/2026 (3 noites) nas suítes Conchas e Dunas. Para 2 adultos e 1 criança de 6 anos na Suíte Conchas, o valor total fica R$ 1.499,70 com café da manhã incluso. Gostaria de seguir com essa opção?' },
@@ -46,6 +47,7 @@ const demoGuests = [
   },
   {
     phone: '5511987314420',
+    name: 'Rafael Mendes',
     handoff: true,
     notes: 'Família de 4 adultos; pediu estacionamento.',
     state: {
@@ -68,6 +70,7 @@ const demoGuests = [
   },
   {
     phone: '5521991158832',
+    name: 'Mariana Costa',
     handoff: false,
     manualStage: 'confirmada',
     notes: 'Sinal de 50% (R$ 899,85) confirmado via Pix.',
@@ -91,6 +94,7 @@ const demoGuests = [
   },
   {
     phone: '5522997103388',
+    name: 'Lucas Almeida',
     handoff: false,
     state: {
       regionAsked: true,
@@ -113,6 +117,7 @@ const demoGuests = [
   },
   {
     phone: '5531992047712',
+    name: 'Fernanda Lima',
     handoff: false,
     state: {
       regionAsked: true,
@@ -132,6 +137,7 @@ const demoGuests = [
   },
   {
     phone: '5521976550091',
+    name: 'Bruno Oliveira',
     handoff: false,
     state: {
       regionAsked: true,
@@ -140,6 +146,7 @@ const demoGuests = [
     messages: [
       { role: 'user', content: 'Boa noite! Vocês aceitam pet de pequeno porte?' },
       { role: 'assistant', content: 'Boa noite! Seja bem-vindo ao Casarão do Luar 🌙 Sim, somos pet friendly para pets de pequeno porte mediante taxa única de higienização. Você já conhece a nossa região aqui no Peró? Se quiser, pode me passar as datas desejadas para eu verificar disponibilidade!' },
+      { role: 'user', content: 'Que ótimo! Seria para o próximo fim de semana, de sexta a domingo.' },
     ],
   },
 ];
@@ -147,7 +154,11 @@ const demoGuests = [
 for (const g of demoGuests) {
   for (const m of g.messages) {
     context.appendMessage(g.phone, m.role, m.content);
+    if (m.role === 'user') {
+      context.applyDeterministicAutoTags(g.phone, m.content);
+    }
   }
+  if (g.name) context.setPushName(g.phone, g.name);
   context.updateState(g.phone, g.state);
   if (g.availability) {
     context.persistResult(g.phone, 'availability', { checkIn: g.state.checkIn, checkOut: g.state.checkOut, adults: g.state.adults }, g.availability);
@@ -160,6 +171,21 @@ for (const g of demoGuests) {
   if (g.handoff) handoff.triggerHandoff(g.phone, 'demo_seed');
   if (g.manualStage) context.setKanbanStage(g.phone, g.manualStage);
   if (g.notes) context.setConversationNotes(g.phone, g.notes);
+}
+
+// Aplica etiquetas realistas nos leads demo para visualizar cores dos cards
+const allTags = context.listTags();
+const findTag = (name) => allTags.find((t) => t.name.toLowerCase() === name.toLowerCase());
+const demoTagAssignments = [
+  { phone: '5521998421104', tags: ['Meta Ads', 'VIP'] },
+  { phone: '5511987314420', tags: ['Feriado / Pacote'] },
+  { phone: '5521991158832', tags: ['Comprovante Pix'] },
+  { phone: '5522997103388', tags: ['Instagram'] },
+  { phone: '5521976550091', tags: ['Indicação'] },
+];
+for (const assign of demoTagAssignments) {
+  const ids = assign.tags.map((n) => findTag(n)).filter(Boolean).map((t) => t.id);
+  if (ids.length) context.setConversationTags(assign.phone, ids);
 }
 
 const logFile = path.join(__dirname, '..', 'logs', 'app.log');

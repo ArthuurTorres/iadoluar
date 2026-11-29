@@ -240,6 +240,28 @@ function getDb() {
       db.prepare('INSERT OR IGNORE INTO tags (name, color, category) VALUES (?, ?, ?)').run('Meta Ads', '#1877f2', 'origem');
       db.prepare('INSERT INTO schema_version (version) VALUES (13)').run();
     }
+    // Migration v14: previous_kanban_stage para retorno automático após Tentativa de Contato
+    const hasVersion14 = db.prepare('SELECT version FROM schema_version WHERE version = 14').get();
+    if (!hasVersion14) {
+      const cols = db.prepare('PRAGMA table_info(conversation_state)').all();
+      if (!cols.some(c => c.name === 'previous_kanban_stage')) {
+        db.exec('ALTER TABLE conversation_state ADD COLUMN previous_kanban_stage TEXT');
+      }
+      db.prepare('INSERT INTO schema_version (version) VALUES (14)').run();
+    }
+    // Migration v15: tags padrão Aguardando parceiro e Sem interesse
+    const hasVersion15 = db.prepare('SELECT version FROM schema_version WHERE version = 15').get();
+    if (!hasVersion15) {
+      db.prepare('INSERT OR IGNORE INTO tags (name, color, category) VALUES (?, ?, ?)').run('Aguardando parceiro', '#6366f1', 'status');
+      db.prepare('INSERT OR IGNORE INTO tags (name, color, category) VALUES (?, ?, ?)').run('Sem interesse', '#dc2626', 'perda');
+      db.prepare('INSERT INTO schema_version (version) VALUES (15)').run();
+    }
+    // Migration v16: garante tag Sem interesse mesmo em bancos que já rodaram v15
+    const hasVersion16 = db.prepare('SELECT version FROM schema_version WHERE version = 16').get();
+    if (!hasVersion16) {
+      db.prepare('INSERT OR IGNORE INTO tags (name, color, category) VALUES (?, ?, ?)').run('Sem interesse', '#dc2626', 'perda');
+      db.prepare('INSERT INTO schema_version (version) VALUES (16)').run();
+    }
   }
   return db;
 }
@@ -336,7 +358,7 @@ function clearHistory(phoneNumber) {
 // --- Structured state management ---
 
 const STAGES = ['greeting', 'collecting', 'quoting', 'confirming', 'handed_off'];
-const KANBAN_STAGES = ['novo', 'qualificacao', 'cotacao', 'fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'confirmada', 'perdida', 'colaboradores'];
+const KANBAN_STAGES = ['novo', 'tentativa_contato', 'qualificacao', 'cotacao', 'fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'confirmada', 'perdida', 'colaboradores'];
 
 const stmtGetState = () => getDb().prepare(`
   SELECT phone_number, stage, check_in, check_out, adults, children,
@@ -451,6 +473,8 @@ function extractGuestsFromText(text) {
   const couplePatterns = [
     /eu\s+e\s+(?:minh[ao]|meu)\s+(?:esposa|marido|companheira|companheiro|namorada|namorado)/i,
     /somos\s+(?:um\s+)?casal/i,
+    /(?:^|[\s,.;!?])(?:apenas\s+|s[oó]\s+)?(?:um\s+)?casal(?:$|[\s,.;!?])/i,
+    /para\s+(?:um\s+)?casal/i,
     /n[oó]s\s+dois/i,
     /somos\s+dois\s+adultos/i,
   ];
@@ -458,7 +482,7 @@ function extractGuestsFromText(text) {
 
   // Filhos/crianças mencionados explicitamente
   const childrenExplicit = /(\d+)\s*(?:filhos?|crian[cç]as?|kids?)/i.test(text);
-  const hasChildrenMention = /filhos?|crian[cç]as?|kids?/i.test(text);
+  const hasChildrenMention = /filhos?|crian[cç]as?|kids?|beb[eê]/i.test(text);
 
 	  // "Eu e meus X filhos" ou "eu e minha esposa e meus X filhos" → extrai número de filhos
 	  // Aceita dígitos e números por extenso; possessivos meus/nossos/seus/os; texto intermediário opcional
@@ -482,8 +506,11 @@ function extractGuestsFromText(text) {
     const childCount = parseInt(coupleWithChildren[1], 10);
     result.children = childCount;
     result.adults = 2;
+  } else if (hasCouple && !childrenExplicit && !hasChildrenMention) {
+    // Casal sem filhos/crianças mencionados → 2 adultos e 0 crianças (evita perguntar novamente se há crianças)
+    result.adults = 2;
+    result.children = 0;
   } else if (hasCouple && !childrenExplicit) {
-    // Casal sem filhos explícitos → 2 adultos
     result.adults = 2;
   }
 
@@ -1136,6 +1163,7 @@ function listConversations() {
     SELECT
       c1.phone_number,
       COUNT(*) as message_count,
+      MIN(c1.timestamp) as first_message_at,
       MAX(c1.timestamp) as last_message_at,
       MAX(CASE WHEN c1.role = 'user' THEN c1.timestamp END) as last_user_message_at,
       (SELECT content FROM conversations c2
@@ -1325,6 +1353,26 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
     GROUP BY phone_number
   `).all();
   const userTextMap = new Map(userMsgRows.map(r => [r.phone_number, r.user_text || '']));
+  const recentMsgRows = getDb().prepare(`
+    SELECT phone_number, id, role, content, timestamp
+    FROM (
+      SELECT phone_number, id, role, content, timestamp,
+             ROW_NUMBER() OVER (PARTITION BY phone_number ORDER BY timestamp DESC, id DESC) AS rn
+      FROM conversations
+      WHERE COALESCE(deleted, 0) = 0
+    )
+    WHERE rn <= 3
+    ORDER BY phone_number, timestamp ASC, id ASC
+  `).all();
+  const recentMsgsMap = new Map();
+  for (const rm of recentMsgRows) {
+    if (!recentMsgsMap.has(rm.phone_number)) recentMsgsMap.set(rm.phone_number, []);
+    recentMsgsMap.get(rm.phone_number).push({
+      role: rm.role,
+      content: String(rm.content || '').slice(0, 260),
+      timestamp: rm.timestamp,
+    });
+  }
   const stateRows = getDb().prepare(`
     SELECT phone_number, stage, check_in, check_out, adults, children,
            children_ages, selected_room, last_availability, last_quote, updated_at,
@@ -1344,8 +1392,8 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
     followupSentAt: r.followup_sent_at || null,
   }]));
 
-  const stageCounts = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
-  const stageValues = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
+  const stageCounts = { novo: 0, tentativa_contato: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
+  const stageValues = { novo: 0, tentativa_contato: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
   const roomStats = {};
 
   let totalQuotedValue = 0;
@@ -1400,6 +1448,7 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
       phone_number: r.phone_number,
       push_name: r.push_name || null,
       message_count: r.message_count,
+      first_message_at: r.first_message_at || r.last_message_at || null,
       last_message_at: r.last_message_at,
       last_user_message_at: r.last_user_message_at || null,
       last_message: r.last_message,
@@ -1431,6 +1480,7 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
             userText: userTextMap.get(r.phone_number) || '',
           }),
       notes: st ? (st.notes || '') : '',
+      recentMessages: recentMsgsMap.get(r.phone_number) || [],
       tags: Array.isArray(r.tags) ? r.tags : [],
     };
   });
@@ -1935,10 +1985,11 @@ function applyDeterministicAutoTags(phoneNumber, messageText) {
   if (!norm) return [];
 
   const matched = [];
-  // Regra principal: mensagem padrão de anúncio Meta Ads ("Olá, gostaria de verificar disponibilidade")
+  // Regra principal: mensagem padrão de anúncio Meta Ads
+  // Ex.: "Olá! Quero verificar disponibilidade para fazer uma reserva." / "Olá, gostaria de verificar disponibilidade"
   if (
-    /\bola\b.*\bgostaria de verificar\b.*\bdisponibilidade\b/.test(norm) ||
-    /\bgostaria de verificar\b.*\bdisponibilidade\b/.test(norm)
+    /\b(quero|gostaria de)\s+verificar\b.*\bdisponibilidade\b/.test(norm) ||
+    /\bverificar\s+(a\s+)?disponibilidade\s+para\s+fazer\s+uma\s+reserva\b/.test(norm)
   ) {
     matched.push({ name: 'Meta Ads', color: '#1877f2', category: 'origem' });
   }
@@ -1960,6 +2011,13 @@ function applyDeterministicAutoTags(phoneNumber, messageText) {
   if (/\b(muito caro|achei caro|acima do orcamento|fora do orcamento|caro demais)\b/.test(norm)) {
     matched.push({ name: 'Achou caro', color: '#64748b', category: 'perda' });
   }
+  if (
+    (/\b(ver com|falar com|confirmar com|conversar com|consultar|perguntar para|perguntar pro|perguntar pra|alinhar com)\b/.test(norm) &&
+      /\b(marido|esposa|mulher|namorado|namorada|parceiro|parceira|noivo|noiva|familia|pessoal|amigos|grupo|socio|socia|companheiro|companheira)\b/.test(norm)) ||
+    /\b(vou pensar|vamos pensar|preciso pensar|pensar um pouco|vou analisar|vamos decidir|te aviso depois|ja te aviso)\b/.test(norm)
+  ) {
+    matched.push({ name: 'Aguardando parceiro', color: '#6366f1', category: 'status' });
+  }
 
   if (!matched.length) return [];
   const existingIds = new Set(getConversationTags(phoneNumber).map((t) => Number(t.id)));
@@ -1973,6 +2031,168 @@ function applyDeterministicAutoTags(phoneNumber, messageText) {
     }
   }
   return added;
+}
+
+function moveToContactAttempt(phoneNumber, fromStage = null) {
+  if (!phoneNumber) return false;
+  getState(phoneNumber);
+  const db = getDb();
+  const row = db.prepare('SELECT kanban_stage, previous_kanban_stage FROM conversation_state WHERE phone_number = ?').get(phoneNumber);
+  const prev = (row && row.previous_kanban_stage)
+    || (fromStage && fromStage !== 'tentativa_contato' ? fromStage : null)
+    || (row && row.kanban_stage && row.kanban_stage !== 'tentativa_contato' ? row.kanban_stage : null);
+  db.prepare(`
+    UPDATE conversation_state
+    SET kanban_stage = 'tentativa_contato',
+        previous_kanban_stage = ?,
+        updated_at = ?
+    WHERE phone_number = ?
+  `).run(prev, new Date().toISOString(), phoneNumber);
+  return true;
+}
+
+function restoreFromContactAttempt(phoneNumber) {
+  if (!phoneNumber) return { restored: false, stage: null };
+  const db = getDb();
+  const row = db.prepare('SELECT kanban_stage, previous_kanban_stage FROM conversation_state WHERE phone_number = ?').get(phoneNumber);
+  if (!row || row.kanban_stage !== 'tentativa_contato') {
+    return { restored: false, stage: row ? row.kanban_stage : null };
+  }
+  // Volta para o modo automático (ou etapa anterior manual se existir) preservando todo o estado da jornada
+  const restoreStage = (row.previous_kanban_stage && KANBAN_STAGES.includes(row.previous_kanban_stage) && row.previous_kanban_stage !== 'tentativa_contato')
+    ? null
+    : null;
+  db.prepare(`
+    UPDATE conversation_state
+    SET kanban_stage = ?,
+        previous_kanban_stage = NULL,
+        followup_attempts = 0,
+        followup_sent_at = NULL,
+        updated_at = ?
+    WHERE phone_number = ?
+  `).run(restoreStage, new Date().toISOString(), phoneNumber);
+  return { restored: true, previousStage: row.previous_kanban_stage || null };
+}
+
+function detectNoInterestMessage(messageText) {
+  const norm = normalizeForTagMatch(messageText);
+  if (!norm) return false;
+  return (
+    /\b(nao tenho mais interesse|sem interesse|nao tenho interesse|nao quero mais|nao vamos mais|nao vou mais viajar|nao vamos viajar|desisti|desistimos|pode cancelar|cancela|ja fechei em outro|ja fechamos em outro|ja reservei em outro|fechei outra pousada|fechei outro hotel|escolhemos outro|nao precisa mais|obrigado mas nao|obrigada mas nao)\b/.test(norm)
+  );
+}
+
+function getReactivationCandidates({ inactivityHours = 1, retryIntervalHours = 24, maxAttempts = 3, sourceStages = ['novo', 'qualificacao', 'cotacao'], excludedTagNames = [], now = new Date() } = {}) {
+  const rows = listConversations();
+  const excludedSet = new Set((Array.isArray(excludedTagNames) ? excludedTagNames : []).map(n => String(n || '').trim().toLowerCase()).filter(Boolean));
+  const db = getDb();
+  const stateRows = db.prepare(`
+    SELECT phone_number, stage, check_in, check_out, adults, children, selected_room,
+           last_availability, last_quote, quote_presented, handoff_confirmed,
+           kanban_stage, previous_kanban_stage, push_name,
+           COALESCE(followup_attempts, 0) AS followup_attempts,
+           followup_sent_at
+    FROM conversation_state
+  `).all();
+  const stateMap = new Map(stateRows.map(r => [r.phone_number, r]));
+  const nowMs = now.getTime();
+  const eligibleStagesToEnter = new Set(Array.isArray(sourceStages) && sourceStages.length ? sourceStages : ['novo', 'qualificacao', 'cotacao']);
+  const results = [];
+
+  for (const r of rows) {
+    // Precisa ter mínimo de interação (pelo menos 1 msg do hóspede + última msg da pousada/IA)
+    if (!r.last_user_message_at || r.last_role !== 'assistant' || (r.message_count || 0) < 2) continue;
+    if (excludedSet.size && Array.isArray(r.tags) && r.tags.some(t => excludedSet.has(String(t.name || '').trim().toLowerCase()))) {
+      continue;
+    }
+    const stRaw = stateMap.get(r.phone_number) || null;
+    const stObj = stRaw ? rowToState(stRaw) : null;
+    const derived = deriveKanbanStage(stObj, false);
+    const currentStage = (stRaw && stRaw.kanban_stage) ? stRaw.kanban_stage : derived.stage;
+
+    const lastMsgMs = r.last_message_at ? new Date(r.last_message_at).getTime() : 0;
+    if (!lastMsgMs || isNaN(lastMsgMs)) continue;
+    const hoursSinceLastMsg = (nowMs - lastMsgMs) / 3600000;
+    const attempts = stRaw ? Number(stRaw.followup_attempts || 0) : 0;
+    const lastAttemptMs = (stRaw && stRaw.followup_sent_at) ? new Date(stRaw.followup_sent_at).getTime() : 0;
+    const hoursSinceAttempt = lastAttemptMs ? (nowMs - lastAttemptMs) / 3600000 : hoursSinceLastMsg;
+    const room = (stRaw && stRaw.selected_room) || null;
+
+    if (currentStage === 'tentativa_contato') {
+      if (attempts >= maxAttempts) {
+        if (hoursSinceAttempt >= retryIntervalHours) {
+          results.push({
+            phone_number: r.phone_number,
+            push_name: r.push_name || (stRaw && stRaw.push_name) || null,
+            room,
+            kanbanStage: currentStage,
+            previousStage: (stRaw && stRaw.previous_kanban_stage) || null,
+            attempts,
+            action: 'exhausted',
+          });
+        }
+      } else if (attempts === 0 || hoursSinceAttempt >= retryIntervalHours) {
+        results.push({
+          phone_number: r.phone_number,
+          push_name: r.push_name || (stRaw && stRaw.push_name) || null,
+          room,
+          kanbanStage: currentStage,
+          previousStage: (stRaw && stRaw.previous_kanban_stage) || null,
+          attempts,
+          nextAttempt: attempts + 1,
+          action: 'send_attempt',
+        });
+      }
+      continue;
+    }
+
+    if (eligibleStagesToEnter.has(currentStage) && !(stRaw && stRaw.handoff_confirmed) && hoursSinceLastMsg >= inactivityHours) {
+      results.push({
+        phone_number: r.phone_number,
+        push_name: r.push_name || (stRaw && stRaw.push_name) || null,
+        room,
+        kanbanStage: currentStage,
+        previousStage: currentStage,
+        attempts: 0,
+        nextAttempt: 1,
+        hoursSinceLastMsg: Math.round(hoursSinceLastMsg * 10) / 10,
+        action: 'enter_and_attempt',
+      });
+    }
+  }
+  return results;
+}
+
+function listContactAttemptLeads() {
+  const rows = listConversations();
+  const db = getDb();
+  const stateRows = db.prepare(`
+    SELECT phone_number, selected_room, last_quote, kanban_stage, previous_kanban_stage,
+           push_name, COALESCE(followup_attempts, 0) AS followup_attempts, followup_sent_at
+    FROM conversation_state
+    WHERE kanban_stage = 'tentativa_contato'
+  `).all();
+  const map = new Map(rows.map(r => [r.phone_number, r]));
+  return stateRows.map(st => {
+    const conv = map.get(st.phone_number) || {};
+    let quoteTotal = null;
+    try {
+      const q = st.last_quote ? JSON.parse(st.last_quote) : null;
+      const obj = q && (q.result || q);
+      if (obj && obj.total != null) quoteTotal = Number(obj.total);
+    } catch (_) {}
+    return {
+      phone_number: st.phone_number,
+      push_name: conv.push_name || st.push_name || null,
+      room: st.selected_room || null,
+      quoteTotal,
+      previousStage: st.previous_kanban_stage || 'novo',
+      attempts: Number(st.followup_attempts || 0),
+      lastAttemptAt: st.followup_sent_at || null,
+      last_message_at: conv.last_message_at || null,
+      last_message: conv.last_message || '',
+    };
+  }).sort((a, b) => String(b.last_message_at || '').localeCompare(String(a.last_message_at || '')));
 }
 
 module.exports = {
@@ -1999,10 +2219,15 @@ module.exports = {
   KANBAN_STAGES,
   deriveKanbanStage,
   setKanbanStage,
+  moveToContactAttempt,
+  restoreFromContactAttempt,
+  getReactivationCandidates,
+  listContactAttemptLeads,
   setConversationNotes,
   setConversationSummary,
   ensureTagByName,
   applyDeterministicAutoTags,
+  detectNoInterestMessage,
   getKanbanAndKpis,
   recordAiIncident,
   listAiIncidents,

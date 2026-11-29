@@ -543,6 +543,7 @@
     getKanbanFilterId: function () { return state.kanbanFilterId; },
     renderPillsHtml: renderPillsHtml,
     renderLeadTags: renderLeadTags,
+    openTagPopover: openTagPopover,
     openManagerModal: openManagerModal
   };
 

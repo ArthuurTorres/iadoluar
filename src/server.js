@@ -51,10 +51,21 @@ const {
   removeConversationTag,
   setConversationTags,
   applyDeterministicAutoTags,
+  detectNoInterestMessage,
+  ensureTagByName,
+  restoreFromContactAttempt,
+  listContactAttemptLeads,
 } = require('./utils/context');
 const { refreshConversationSummaryAndTags } = require('./utils/aiSummary');
 const { runBackupNow, listBackups, startBackupScheduler } = require('./utils/backup');
-const { runFollowupCycle, startFollowupScheduler } = require('./utils/followup');
+const {
+  runFollowupCycle,
+  runReactivationCycle,
+  startFollowupScheduler,
+  isWithinReactivationHours,
+  getCurrentHourBRT,
+  getCurrentWeekdayBRT,
+} = require('./utils/followup');
 const promptHistory = require('./utils/promptHistory');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const { parseLines: parseLogLines, summarize: summarizeLogs, CATEGORIES: LOG_CATEGORIES } = require('./utils/logParser');
@@ -687,6 +698,34 @@ const evolutionWebhookHandler = async (req, res) => {
     // para que o painel receba a notificação e a mídia (foto/áudio/PDF) em tempo real.
     appendMessage(phoneNumber, 'user', persistedText || text, key && key.id ? key.id : null);
 
+    // Detecta desistência / sem interesse imediata ou retorna da Tentativa de Contato para a jornada
+    try {
+      const rxCfg = getSettings();
+      if (rxCfg.reactivationLostEnabled !== false && detectNoInterestMessage(text)) {
+        const lostStage = KANBAN_STAGES.includes(rxCfg.reactivationLostStage) ? rxCfg.reactivationLostStage : 'perdida';
+        setKanbanStage(phoneNumber, lostStage);
+        if (rxCfg.reactivationLostTag) {
+          const lostTag = ensureTagByName(rxCfg.reactivationLostTag, '#dc2626', 'perda');
+          if (lostTag) addConversationTag(phoneNumber, lostTag.id);
+        }
+        logInfo('[reactivation] Desinteresse detectado — movido automaticamente', {
+          phoneNumber,
+          lostStage,
+          lostTag: rxCfg.reactivationLostTag || null,
+        });
+      } else {
+        const restored = restoreFromContactAttempt(phoneNumber);
+        if (restored && restored.restored) {
+          logInfo('[reactivation] Hóspede respondeu — retornando da Tentativa de Contato para a jornada', {
+            phoneNumber,
+            previousStage: restored.previousStage,
+          });
+        }
+      }
+    } catch (restoreErr) {
+      logWarn('[reactivation] Erro ao avaliar retorno/desinteresse', { phoneNumber, error: restoreErr.message });
+    }
+
     // Auto-tagging determinístico imediato (ex.: "Olá, gostaria de verificar disponibilidade" -> Meta Ads)
     try {
       const autoAdded = applyDeterministicAutoTags(phoneNumber, text);
@@ -954,6 +993,106 @@ app.post('/admin/clear-memory', (req, res) => {
 });
 
 // Admin: temporizadores de conversa (debounce, digitação, delay humano)
+// Admin: Reativação / Tentativa de Contato
+app.get('/admin/reactivation', (_req, res) => {
+  try {
+    const settings = getSettings();
+    const inAttemptLeads = listContactAttemptLeads();
+    const now = new Date();
+    res.json({
+      ok: true,
+      config: {
+        reactivationEnabled: !!settings.reactivationEnabled,
+        reactivationSendMessages: !!settings.reactivationSendMessages,
+        reactivationUseAi: settings.reactivationUseAi !== false,
+        reactivationInactivityHours: settings.reactivationInactivityHours,
+        reactivationRetryHours: settings.reactivationRetryHours,
+        reactivationMaxAttempts: settings.reactivationMaxAttempts,
+        reactivationStartHour: settings.reactivationStartHour,
+        reactivationEndHour: settings.reactivationEndHour,
+        reactivationDays: settings.reactivationDays,
+        reactivationSourceStages: settings.reactivationSourceStages || ['novo', 'qualificacao', 'cotacao'],
+        reactivationExcludedTags: settings.reactivationExcludedTags || [],
+        reactivationMoveAfterMax: !!settings.reactivationMoveAfterMax,
+        reactivationExhaustedStage: settings.reactivationExhaustedStage !== undefined ? settings.reactivationExhaustedStage : 'sem_contato',
+        reactivationExhaustedTag: settings.reactivationExhaustedTag || '',
+        reactivationLostEnabled: settings.reactivationLostEnabled !== false,
+        reactivationLostStage: settings.reactivationLostStage || 'perdida',
+        reactivationLostTag: settings.reactivationLostTag !== undefined ? settings.reactivationLostTag : 'Sem interesse',
+        reactivationMessage1: settings.reactivationMessage1,
+        reactivationMessage2: settings.reactivationMessage2,
+        reactivationMessage3: settings.reactivationMessage3,
+      },
+      allTags: listTags(),
+      withinBusinessHours: isWithinReactivationHours(settings, now),
+      currentHourBRT: getCurrentHourBRT(now),
+      currentDayBRT: getCurrentWeekdayBRT(now),
+      inAttemptLeads,
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/admin/reactivation/config', (req, res) => {
+  try {
+    const allowed = [
+      'reactivationEnabled',
+      'reactivationSendMessages',
+      'reactivationUseAi',
+      'reactivationInactivityHours',
+      'reactivationRetryHours',
+      'reactivationMaxAttempts',
+      'reactivationStartHour',
+      'reactivationEndHour',
+      'reactivationDays',
+      'reactivationSourceStages',
+      'reactivationExcludedTags',
+      'reactivationMoveAfterMax',
+      'reactivationExhaustedStage',
+      'reactivationExhaustedTag',
+      'reactivationLostEnabled',
+      'reactivationLostStage',
+      'reactivationLostTag',
+      'reactivationMessage1',
+      'reactivationMessage2',
+      'reactivationMessage3',
+    ];
+    const patch = {};
+    for (const k of allowed) {
+      if (req.body && req.body[k] !== undefined) patch[k] = req.body[k];
+    }
+    const updated = updateSettings(patch);
+    res.json({ ok: true, config: updated });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/admin/reactivation/run', async (req, res) => {
+  try {
+    const dryRun = Boolean(req.body && req.body.dryRun);
+    const result = await runReactivationCycle({ dryRun });
+    if (!dryRun) {
+      broadcastAdminEvent('conversation_update', { source: 'reactivation_cycle' });
+    }
+    res.json({ ok: true, result });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/admin/reactivation/restore/:phone', (req, res) => {
+  try {
+    const phone = decodeURIComponent(req.params.phone || '');
+    const restored = restoreFromContactAttempt(phone);
+    broadcastAdminEvent('conversation_update', { phone, source: 'reactivation_restore' });
+    res.json({ ok: true, restored });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.get('/admin/settings', (req, res) => {
   res.json({ settings: getSettings() });
 });
@@ -2468,6 +2607,9 @@ app.get('/resources.js', (_req, res) => {
 });
 app.get('/tags.js', (_req, res) => {
   res.type('application/javascript').sendFile(path.join(__dirname, '..', 'public', 'tags.js'));
+});
+app.get('/datepicker.js', (_req, res) => {
+  res.type('application/javascript').sendFile(path.join(__dirname, '..', 'public', 'datepicker.js'));
 });
 
 // Admin panel (public page; endpoints still require token)
