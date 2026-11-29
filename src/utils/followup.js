@@ -1,4 +1,4 @@
-const { getFollowupCandidates, getInactiveLeadsForNoContact, markFollowupSent, setKanbanStage, appendMessage } = require('./context');
+const { getFollowupCandidates, getInactiveLeadsForNoContact, getInactiveNoAvailabilityLeads, markLeadNoAvailability, markFollowupSent, setKanbanStage, appendMessage } = require('./context');
 const { getSettings } = require('./settings');
 const { shouldSilence } = require('./handoff');
 const iaSwitch = require('./switch');
@@ -33,11 +33,32 @@ async function runFollowupCycle({ dryRun = false, now = new Date() } = {}) {
 
   // Modo somente organização no Kanban (sem enviar nenhuma mensagem automática)
   if (!settings.followupSendMessages) {
+    const noAvailHours = Number(settings.noAvailMoveHours || 6);
+    const noAvailInactive = getInactiveNoAvailabilityLeads(noAvailHours, now).filter(c => !shouldSilence(c.phone_number));
     const idleDays = Number(settings.followupMoveOnlyDays || 2);
-    const inactive = getInactiveLeadsForNoContact(idleDays, now).filter(c => !shouldSilence(c.phone_number));
+    const noAvailPhones = new Set(noAvailInactive.map(c => c.phone_number));
+    const inactive = getInactiveLeadsForNoContact(idleDays, now)
+      .filter(c => !shouldSilence(c.phone_number) && !noAvailPhones.has(c.phone_number));
+
     if (dryRun) {
-      return { sent: 0, movedToNoContact: 0, eligibleCount: inactive.length, eligible: inactive };
+      return { sent: 0, movedToNoContact: 0, movedToNoAvail: 0, eligibleCount: inactive.length + noAvailInactive.length, eligible: [...noAvailInactive, ...inactive] };
     }
+
+    let movedToNoAvail = 0;
+    for (const lead of noAvailInactive) {
+      try {
+        markLeadNoAvailability(lead.phone_number);
+        movedToNoAvail++;
+        logInfo('[followup] Lead sem vaga sem resposta movido para Perdida / Sem Vaga + tag Sem Vaga', {
+          phoneNumber: lead.phone_number,
+          noAvailHours,
+          previousStage: lead.kanbanStage,
+        });
+      } catch (err) {
+        logWarn('[followup] Erro ao mover lead sem vaga', { phoneNumber: lead.phone_number, error: err.message });
+      }
+    }
+
     let movedToNoContact = 0;
     for (const lead of inactive) {
       try {
@@ -52,7 +73,7 @@ async function runFollowupCycle({ dryRun = false, now = new Date() } = {}) {
         logWarn('[followup] Erro ao mover lead inativo', { phoneNumber: lead.phone_number, error: err.message });
       }
     }
-    return { sent: 0, movedToNoContact, eligibleCount: inactive.length };
+    return { sent: 0, movedToNoContact, movedToNoAvail, eligibleCount: inactive.length + noAvailInactive.length };
   }
 
   if (!iaSwitch.isEnabled()) return { sent: 0, movedToNoContact: 0, skipped: 'ia_disabled' };

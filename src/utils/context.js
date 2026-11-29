@@ -1514,6 +1514,63 @@ function getInactiveLeadsForNoContact(idleDays = 2, now = new Date()) {
   return out;
 }
 
+/**
+ * Move o lead para 'perdida' ("Perdida / Sem Vaga") e aplica automaticamente a tag "Sem Vaga".
+ */
+function markLeadNoAvailability(phoneNumber) {
+  setKanbanStage(phoneNumber, 'perdida');
+  try {
+    let tag = getDb().prepare('SELECT id, name, color, category FROM tags WHERE name = ? COLLATE NOCASE').get('Sem Vaga');
+    if (!tag) {
+      tag = createTag({ name: 'Sem Vaga', color: '#dc2626', category: 'perda' });
+    }
+    if (tag && tag.id) {
+      addConversationTag(phoneNumber, tag.id);
+    }
+    return { stage: 'perdida', tag };
+  } catch (_) {
+    return { stage: 'perdida', tag: null };
+  }
+}
+
+/**
+ * Retorna leads que receberam aviso de "lotação máxima" / sem vaga (com oferta de datas alternativas)
+ * e ficaram sem responder por pelo menos `idleHours` horas — para mover automaticamente para `perdida` + tag "Sem Vaga".
+ */
+function getInactiveNoAvailabilityLeads(idleHours = 6, now = new Date()) {
+  const hours = Math.max(1, Number(idleHours) || 6);
+  const cutoffIso = new Date(now.getTime() - hours * 3600 * 1000).toISOString();
+  const rows = getDb().prepare(`
+    SELECT c.phone_number, c.role AS last_role, c.content AS last_content, c.timestamp AS last_message_at
+    FROM conversations c
+    INNER JOIN (
+      SELECT phone_number, MAX(id) AS max_id
+      FROM conversations
+      GROUP BY phone_number
+    ) latest ON latest.max_id = c.id
+    WHERE c.role = 'assistant'
+      AND c.timestamp <= ?
+  `).all(cutoffIso);
+
+  const INITIAL_STAGES = new Set(['novo', 'qualificacao', 'cotacao']);
+  const out = [];
+  for (const r of rows) {
+    const state = getState(r.phone_number);
+    const derived = deriveKanbanStage(state, false);
+    if (!INITIAL_STAGES.has(derived.stage)) continue;
+    const availFalse = !!(state && state.lastAvailability && state.lastAvailability.result && state.lastAvailability.result.available === false);
+    const msgSaidFull = /lota[cç][aã]o\s+m[aá]xima|sem\s+(?:vaga|disponibilidade)|n[aã]o\s+temos\s+(?:vaga|disponibilidade)/i.test(String(r.last_content || ''));
+    if (!availFalse && !msgSaidFull) continue;
+    out.push({
+      phone_number: r.phone_number,
+      last_message_at: r.last_message_at,
+      kanbanStage: derived.stage,
+      action: 'move_no_availability',
+    });
+  }
+  return out;
+}
+
 function getFollowupCandidates(opts = 4, legacyMaxAgeHours = 48, legacyNow = new Date()) {
   const cfg = typeof opts === 'object' && opts !== null
     ? opts
@@ -1748,6 +1805,8 @@ module.exports = {
   getAiSpentSince,
   getFollowupCandidates,
   getInactiveLeadsForNoContact,
+  markLeadNoAvailability,
+  getInactiveNoAvailabilityLeads,
   markFollowupSent,
   listPendingQuoteFollowups,
   getMonthlyReport,

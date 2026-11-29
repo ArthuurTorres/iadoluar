@@ -475,6 +475,11 @@ const evolutionWebhookHandler = async (req, res) => {
         logInfo('[webhook] Skipping own bot message (fromMe=true)', { phoneNumber });
         return;
       }
+      // Ignora mensagem de ausência automática do WhatsApp Business para NÃO pausar a IA nem mover o lead para Fechamento!
+      if (/nossa\s+equipe\s+est[aá]\s+descansando|nosso\s+atendimento\s+funciona\s+de/i.test(outgoingText)) {
+        logInfo('[webhook] Ignoring WhatsApp Business auto-away message (keeping AI active)', { phoneNumber });
+        return;
+      }
       logInfo('[webhook] Manual human WhatsApp reply detected (fromMe=true) — auto-pausing AI', {
         phoneNumber,
         preview: outgoingText.substring(0, 80),

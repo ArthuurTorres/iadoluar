@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
-const { getHistory, getFullHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, isQuoteValidFor, appendMessageWithState, extractGuestsFromText, setKanbanStage, setConversationNotes, recordAiIncident, recordAiUsage } = require('./utils/context');
+const { getHistory, getFullHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, markLeadNoAvailability, isQuoteValidFor, appendMessageWithState, extractGuestsFromText, setKanbanStage, setConversationNotes, recordAiIncident, recordAiUsage } = require('./utils/context');
 const { shouldSilence, triggerHandoff } = require('./utils/handoff');
 const { getSettings } = require('./utils/settings');
 const { calculateQuote, formatQuote, extractChildrenAges, formatBRL, formatDateBR, toISO, buildPricingKnowledgeBlock } = require('./utils/pricing');
@@ -1312,6 +1312,26 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
   if (shouldSilence(phoneNumber)) {
     logInfo('[orchestrator] Handoff already triggered for this contact, silencing', { phoneNumber });
     return { type: 'silence' };
+  }
+
+  // RECUSA DE DATAS ALTERNATIVAS APÓS LOTAÇÃO MÁXIMA:
+  // Se a última oferta da IA foi de lotação máxima / datas alternativas e o hóspede recusou ("não", "não obg",
+  // "não, infelizmente", "só posso nessa data") sem propor nova data, move automaticamente para Perdida / Sem Vaga + tag "Sem Vaga".
+  const NO_AVAIL_DECLINE_RE = /^(?:n[aã]o(?:\s*,?\s*(?:obg|obrigad[oa]|infelizmente|d[aá]|posso|tenho\s+interesse|mesmo|valeu|consigo|queria|quero))*|infelizmente\s+n[aã]o.*|s[oó]\s+(?:posso|consigo|tenho)\s+(?:nessa|nesta|essa|esta)\s+data.*|obrigad[oa](?:\s+pela\s+cordialidade|\s+mesmo\s+assim|\s+de\s+qualquer\s+forma)?)[.!?\s]*$/i;
+  if (NO_AVAIL_DECLINE_RE.test(cleanText.trim()) && !extractDates(cleanText)) {
+    const stNoAvail = getState(phoneNumber);
+    const histNoAvail = getHistory(phoneNumber);
+    const lastAssist = [...histNoAvail].reverse().find(m => m.role === 'assistant');
+    const lastAvailFalse = !!(stNoAvail && stNoAvail.lastAvailability && stNoAvail.lastAvailability.result && stNoAvail.lastAvailability.result.available === false);
+    const lastMsgWasFull = !!(lastAssist && /lota[cç][aã]o\s+m[aá]xima|datas\s+pr[oó]ximas|outras\s+datas|segunda\s+op[cç][aã]o/i.test(String(lastAssist.content || '')));
+    if (lastAvailFalse || lastMsgWasFull) {
+      markLeadNoAvailability(phoneNumber);
+      logInfo('[orchestrator] Guest declined alternative dates after no-availability — moved to Perdida / Sem Vaga + tagged Sem Vaga', { phoneNumber });
+      const closeReply = 'Entendo perfeitamente! Agradeço muito pelo contato e pelo carinho. Se em uma próxima viagem para Cabo Frio quiser verificar novas datas, será um prazer receber vocês no Casarão do Luar! 🌙✨';
+      appendMessage(phoneNumber, 'assistant', closeReply);
+      await humanDelay();
+      return { type: 'reply', content: closeReply };
+    }
   }
 
   // FASE 0 — Extração estruturada da mensagem atual + atualização do estado
