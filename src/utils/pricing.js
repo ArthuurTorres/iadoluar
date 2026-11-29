@@ -259,6 +259,27 @@ function extractChildrenAges(text) {
 }
 
 /**
+ * Retorna o mínimo de diárias exigido pela temporada configurada no período [checkIn, checkOut).
+ */
+function getMinNightsForPeriod(checkIn, checkOut) {
+  const inDate = new Date(`${checkIn}T00:00:00`);
+  const outDate = new Date(`${checkOut}T00:00:00`);
+  if (isNaN(inDate.getTime()) || isNaN(outDate.getTime()) || outDate <= inDate) {
+    return { minNights: 1, seasonLabel: null };
+  }
+  let maxMin = 1;
+  let maxLabel = null;
+  for (let d = new Date(inDate); d < outDate; d.setDate(d.getDate() + 1)) {
+    const rate = findRate(toISO(d));
+    if (rate && Number(rate.minNights || 1) > maxMin) {
+      maxMin = Number(rate.minNights);
+      maxLabel = rate.label || null;
+    }
+  }
+  return { minNights: maxMin, seasonLabel: maxLabel };
+}
+
+/**
  * Calcula a cotação da estadia usando o tarifário ativo (data/pricing.json).
  */
 function calculateQuote(checkIn, checkOut, adults, childrenAges, options = {}) {
@@ -278,6 +299,18 @@ function calculateQuote(checkIn, checkOut, adults, childrenAges, options = {}) {
     const rate = findRate(iso);
     if (!rate) return { ok: false, reason: 'outside_table', missingDate: iso };
     nights.push({ date: iso, price: rate.price, label: rate.label, minNights: rate.minNights || 1 });
+  }
+
+  const requiredMin = nights.reduce((m, n) => Math.max(m, Number(n.minNights || 1)), 1);
+  if (!options.ignoreMinNights && nights.length < requiredMin) {
+    const reqNight = nights.find((n) => Number(n.minNights || 1) === requiredMin);
+    return {
+      ok: false,
+      reason: 'min_nights',
+      minNights: requiredMin,
+      nights: nights.length,
+      seasonLabel: reqNight ? reqNight.label : null,
+    };
   }
 
   const extras = extraPerNight(adults, childrenAges || []);
@@ -372,6 +405,7 @@ function buildPricingKnowledgeBlock() {
 
 module.exports = {
   calculateQuote,
+  getMinNightsForPeriod,
   formatQuote,
   extractChildrenAges,
   formatBRL,

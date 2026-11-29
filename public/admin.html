@@ -665,7 +665,7 @@
                     <button type="button" class="fs-opt" data-val="novo"><span class="fs-dot st-novo"></span><span class="fs-opt-name">Novo Lead</span><span class="fs-tag ia">IA ativa</span></button>
                     <button type="button" class="fs-opt" data-val="qualificacao"><span class="fs-dot st-qualificacao"></span><span class="fs-opt-name">Em Qualificação</span><span class="fs-tag ia">IA ativa</span></button>
                     <button type="button" class="fs-opt" data-val="cotacao"><span class="fs-dot st-cotacao"></span><span class="fs-opt-name">Cotação Enviada</span><span class="fs-tag ia">IA ativa</span></button>
-                    <button type="button" class="fs-opt" data-val="sem_contato"><span class="fs-dot st-sem_contato"></span><span class="fs-opt-name">Sem Contato</span><span class="fs-tag ia">Follow-up</span></button>
+                    <button type="button" class="fs-opt" data-val="sem_contato"><span class="fs-dot st-sem_contato"></span><span class="fs-opt-name">Sem Contato</span><span class="fs-tag hum">Pausa IA</span></button>
                     <div class="fs-sep"></div>
                     <div class="fs-group-lbl">Atendimento humano · Pausa IA</div>
                     <button type="button" class="fs-opt" data-val="fechamento"><span class="fs-dot st-fechamento"></span><span class="fs-opt-name">Fechamento (Equipe)</span><span class="fs-tag hum">Pausa IA</span></button>
@@ -683,6 +683,7 @@
                   <button class="btn btn-pix btn-sm" id="btn-send-pix" title="Calcular sinal 50% e enviar dados Pix no WhatsApp">Pix 50%</button>
                   <button class="btn btn-ghost btn-sm" id="btn-copy-resume" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg></button>
                 </div>
+                <button type="button" class="btn btn-brand btn-sm" id="btn-send-quote" style="width:100%;margin-top:6px" title="Montar mensagem oficial de orçamento com dados da suíte e enviar no WhatsApp"><svg class="ico ico-sm"><use href="#i-send"/></svg> Enviar Orçamento</button>
               </div>
             </div>
 
@@ -1604,10 +1605,20 @@
               </select>
             </div>
             <div class="folio-act-row">
-              <button type="button" class="btn btn-sale btn-sm" id="lm-close-sale" style="flex:1"><svg class="ico ico-sm"><use href="#i-check"/></svg> Confirmar Venda</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="lm-copy" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar</button>
+              <button type="button" class="btn btn-sale btn-sm" id="lm-close-sale" style="flex:1"><svg class="ico ico-sm"><use href="#i-check"/></svg> Confirmar</button>
+              <button type="button" class="btn btn-pix btn-sm" id="lm-send-pix" title="Calcular sinal 50% e enviar dados Pix no WhatsApp">Pix 50%</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="lm-copy" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg></button>
             </div>
+            <button type="button" class="btn btn-brand btn-sm" id="lm-send-quote" style="width:100%;margin-top:6px" title="Montar mensagem oficial de orçamento com dados da suíte e enviar no WhatsApp"><svg class="ico ico-sm"><use href="#i-send"/></svg> Enviar Orçamento</button>
           </div>
+        </div>
+
+        <!-- Atalhos rápidos (mesma lógica da aba Conversas) -->
+        <div class="folio-quick-grid">
+          <button type="button" class="folio-qbtn" id="lm-act-quote"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg><span>Cotar agora</span></button>
+          <button type="button" class="folio-qbtn" id="lm-act-cal"><svg class="ico ico-sm"><use href="#i-calendar"/></svg><span>Ver calendário</span></button>
+          <button type="button" class="folio-qbtn" id="lm-act-res"><svg class="ico ico-sm"><use href="#i-folder"/></svg><span>Recursos/Áudio</span></button>
+          <button type="button" class="folio-qbtn" id="lm-act-cat"><svg class="ico ico-sm"><use href="#i-grid"/></svg><span>Catálogo</span></button>
         </div>
 
         <!-- Tags do Lead -->
@@ -2654,6 +2665,24 @@ function isConvUnread(c){
   }
   return true;
 }
+function isConvUnanswered(c){
+  if(!c || !c.phone_number) return false;
+  if(c.last_role !== 'user') return false;
+  var incomingTs = c.last_user_message_at || c.last_message_at;
+  if(incomingTs){
+    var seen = getSeenMap();
+    var seenTs = seen[String(c.phone_number)];
+    var incTime = new Date(incomingTs).getTime();
+    if(seenTs && !isNaN(incTime) && incTime <= new Date(seenTs).getTime()) return false;
+  }
+  return true;
+}
+function updateUnansweredCounters(){
+  var convList = (convState && Array.isArray(convState.items)) ? convState.items : [];
+  var kbList = (kanbanData && Array.isArray(kanbanData.items)) ? kanbanData.items : convList;
+  if($('tab-cnt-unanswered')) $('tab-cnt-unanswered').textContent = String(convList.filter(isConvUnanswered).length);
+  if($('kb-cnt-unanswered')) $('kb-cnt-unanswered').textContent = String(kbList.filter(isConvUnanswered).length);
+}
 function smoothFadeCardUnread(phone){
   if(!phone) return;
   document.querySelectorAll('.k-card.is-unread[data-phone="'+String(phone).replace(/"/g,'')+'"]').forEach(function(el){
@@ -2765,7 +2794,7 @@ function renderConvList(){
   var items=convState.items.filter(function(c){
     if(convState.filter==='humano'&&!c.humanTakeover) return false;
     if(convState.filter==='ia'&&c.humanTakeover) return false;
-    if(convState.onlyUnanswered && c.last_role!=='user') return false;
+    if(convState.onlyUnanswered && !isConvUnanswered(c)) return false;
     if(activeTagId && !(Array.isArray(c.tags) && c.tags.some(function(t){ return Number(t.id) === activeTagId; }))) return false;
     var tagNames = Array.isArray(c.tags) ? c.tags.map(function(t){ return t.name; }).join(' ').toLowerCase() : '';
     if(q && String(c.phone_number||'').indexOf(q)===-1 && String(c.push_name||'').toLowerCase().indexOf(q)===-1 && String(c.last_message||'').toLowerCase().indexOf(q)===-1 && tagNames.indexOf(q)===-1) return false;
@@ -2809,7 +2838,7 @@ function loadConversations(restoreSaved){
     $('tab-cnt-all').textContent=String(convState.items.length);
     $('tab-cnt-hum').textContent=String(pending);
     $('tab-cnt-ia').textContent=String(iaCount);
-    if($('tab-cnt-unanswered')) $('tab-cnt-unanswered').textContent=String(convState.items.filter(function(c){ return c.last_role==='user'; }).length);
+    if($('tab-cnt-unanswered')) $('tab-cnt-unanswered').textContent=String(convState.items.filter(isConvUnanswered).length);
     updateUnreadBadge(convState.items);
     renderHomeQueue();
     renderConvList();
@@ -3176,7 +3205,8 @@ function showConversation(phone, humanTakeover){
   clearReplyQuote();
   currentConversation=phone; currentHumanTakeover=!!humanTakeover;
   var matchItem=convState.items.find(function(x){ return x.phone_number===phone; });
-  markConvSeen(phone, (matchItem&&matchItem.last_message_at)||new Date().toISOString());
+  markConvSeen(phone, (matchItem&&(matchItem.last_user_message_at||matchItem.last_message_at))||new Date().toISOString());
+  updateUnansweredCounters();
   updateUnreadBadge(convState.items);
   try { localStorage.setItem('admin_last_conv', phone); } catch(e){}
   $('conv-detail-empty').style.display='none';
@@ -3704,10 +3734,10 @@ function renderKanbanBoard(){
   var kbTagId = (window.AdminTags && window.AdminTags.getKanbanFilterId) ? window.AdminTags.getKanbanFilterId() : null;
   var dFrom = kanbanData.dateFrom || '';
   var dTo = kanbanData.dateTo || '';
-  if($('kb-cnt-unanswered')) $('kb-cnt-unanswered').textContent = String(kanbanData.items.filter(function(i){ return i.last_role === 'user'; }).length);
+  if($('kb-cnt-unanswered')) $('kb-cnt-unanswered').textContent = String(kanbanData.items.filter(isConvUnanswered).length);
   if($('kb-cnt-human')) $('kb-cnt-human').textContent = String(kanbanData.items.filter(function(i){ return !!i.humanTakeover; }).length);
   var items=kanbanData.items.filter(function(it){
-    if(kanbanData.onlyUnanswered && it.last_role !== 'user') return false;
+    if(kanbanData.onlyUnanswered && !isConvUnanswered(it)) return false;
     if(kanbanData.onlyHuman && !it.humanTakeover) return false;
     if(kbTagId && !(Array.isArray(it.tags) && it.tags.some(function(t){ return Number(t.id) === kbTagId; }))) return false;
     if(dFrom || dTo){
@@ -4146,8 +4176,9 @@ function loadReactivationScreen(){
           var prevLabel = ((KANBAN_COLS.find(function(x){ return x.id === l.previousStage; }) || {}).label) || 'Novo Lead';
           var maxA = c.reactivationMaxAttempts || 3;
           var histHtml = '';
-          if(Array.isArray(l.history) && l.history.length){
-            histHtml = '<div class="rx-hist-inline">' + l.history.slice(0, 3).map(formatRxHistItem).join('') + '</div>';
+          var sentHist = Array.isArray(l.history) ? l.history.filter(function(h){ return h && h.event_type === 'attempt_sent'; }) : [];
+          if(sentHist.length){
+            histHtml = '<div class="rx-hist-inline">' + sentHist.slice(0, 3).map(formatRxHistItem).join('') + '</div>';
           }
           return '<div class="rx-lead-row is-col">' +
             '<div class="rx-lead-top">' +
@@ -4488,17 +4519,24 @@ if($('chat-audio-input')) $('chat-audio-input').addEventListener('change', funct
   this.value='';
 });
 
+function getActiveCatalogPhone(){
+  var lmOv = $('lead-modal-overlay');
+  if(modalLeadPhone && lmOv && lmOv.classList.contains('active')) return modalLeadPhone;
+  return currentConversation || null;
+}
 function openCatalogModal(){
   var modal=$('catalog-modal'); if(!modal) return;
   modal.classList.add('active');
-  $('catalog-modal-sub').textContent=currentConversation
-    ? ('Clique em "Enviar no chat" para mandar direto para '+prettyPhone(currentConversation)+' ou suba a foto de cada suíte.')
+  var targetPh = getActiveCatalogPhone();
+  $('catalog-modal-sub').textContent=targetPh
+    ? ('Clique em "Enviar no chat" para mandar direto para '+prettyPhone(targetPh)+' ou suba a foto de cada suíte.')
     : 'Visualize os links oficiais do WhatsApp e suba a foto de cada suíte. Abra uma conversa para enviar direto ao hóspede.';
   loadCatalogModal();
 }
 function loadCatalogModal(){
   var grid=$('catalog-grid'); if(!grid) return;
   grid.innerHTML='<div class="empty-note">Carregando catálogo...</div>';
+  var targetPh = getActiveCatalogPhone();
   api('/admin/catalog').then(function(d){
     var items=(d&&d.items)||[];
     grid.innerHTML='';
@@ -4508,7 +4546,7 @@ function loadCatalogModal(){
       var thumbHtml=it.imageUrl
         ? '<img src="'+it.imageUrl+'" alt="Suíte '+esc(it.name)+'">'
         : '<span style="font-size:24px">🏡</span><span>Sem foto salva</span>';
-      var sendBtn=currentConversation
+      var sendBtn=targetPh
         ? '<button type="button" class="btn btn-brand btn-sm cat-send-btn" style="flex:1">Enviar no chat →</button>'
         : '';
       card.innerHTML='<div class="cat-thumb">'+thumbHtml+'<span class="cat-cap">até '+it.capacity+' pess.</span></div>'+
@@ -4526,12 +4564,17 @@ function loadCatalogModal(){
       });
       var sBtn=card.querySelector('.cat-send-btn');
       if(sBtn) sBtn.addEventListener('click', function(){
+        var sendTo = getActiveCatalogPhone();
+        if(!sendTo) return;
         sBtn.disabled=true;
-        api('/admin/conversations/'+encodeURIComponent(currentConversation)+'/catalog', {method:'POST', body:{roomId:it.id}}).then(function(r){
+        api('/admin/conversations/'+encodeURIComponent(sendTo)+'/catalog', {method:'POST', body:{roomId:it.id}}).then(function(r){
           if(r&&r.ok){
             showToast('Suíte '+it.name+' enviada no WhatsApp!','ok');
             $('catalog-modal').classList.remove('active');
-            showConversation(currentConversation, currentHumanTakeover);
+            if(currentConversation === sendTo) showConversation(sendTo, currentHumanTakeover);
+            if(modalLeadPhone === sendTo && $('lead-modal-overlay') && $('lead-modal-overlay').classList.contains('active')){
+              silentRefreshLeadModal(true);
+            }
           }else{ showToast((r&&r.error)||'Falha ao enviar suíte','error'); }
         }).catch(function(e){ showToast('Erro: '+e.message,'error'); })
         .finally(function(){ sBtn.disabled=false; });
@@ -4608,7 +4651,7 @@ function renderModalFolio(state, humanTakeover){
   $('lm-room').textContent=room;
   $('lm-stage-txt').textContent=stage;
   $('lm-stage-select').value=(state&&state.kanbanStage)?state.kanbanStage:'';
-  $('lm-notes').value=(state&&state.notes)?state.notes:'';
+  if(document.activeElement !== $('lm-notes')) $('lm-notes').value=(state&&state.notes)?state.notes:'';
   var fSt = computeLeadFunnelStage(state, humanTakeover);
   var lmPill = $('lm-funnel-pill');
   if(lmPill){
@@ -4647,6 +4690,7 @@ function openLeadModal(phone, humanTakeover){
   markConvSeen(phone, (kbMatch && (kbMatch.last_user_message_at || kbMatch.last_message_at)) || new Date().toISOString());
   smoothFadeCardUnread(phone);
   updateUnreadBadge(convState.items && convState.items.length ? convState.items : (kanbanData && kanbanData.items || []));
+  updateUnansweredCounters();
   renderConvList();
   var pushName = (kbMatch && kbMatch.push_name) || '';
   $('lm-avatar').classList.add('has-wa-av');
@@ -4657,23 +4701,29 @@ function openLeadModal(phone, humanTakeover){
   $('lm-reply').value = '';
   $('lm-reply').placeholder = 'Responder para ' + (pushName || prettyPhone(phone)) + '...';
   $('lm-msgs').innerHTML = '<div class="empty-note">Carregando conversa...</div>';
+  if($('lm-rx-history-card')) $('lm-rx-history-card').style.display = 'none';
+  if($('lm-rx-history')) $('lm-rx-history').innerHTML = '';
   $('lead-modal-overlay').classList.add('active');
+  startLeadModalAutoRefresh();
 
   api('/admin/conversations/' + encodeURIComponent(phone)).then(function(d){
     renderModalFolio(d && d.state, modalLeadHuman);
     if(window.AdminTags && window.AdminTags.renderLeadTags) window.AdminTags.renderLeadTags($('lm-tags-box'), phone, (d && d.tags) || []);
     var rxCard = $('lm-rx-history-card'), rxBox = $('lm-rx-history');
     var rxHist = (d && Array.isArray(d.reactivationHistory)) ? d.reactivationHistory : [];
+    var rxSent = rxHist.filter(function(h){ return h && h.event_type === 'attempt_sent'; });
     if(rxCard && rxBox){
-      if(rxHist.length){
+      if(rxSent.length){
         rxCard.style.display = 'block';
-        rxBox.innerHTML = rxHist.map(formatRxHistItem).join('');
+        rxBox.innerHTML = rxSent.map(formatRxHistItem).join('');
       } else {
         rxCard.style.display = 'none';
         rxBox.innerHTML = '';
       }
     }
     var msgs = (d && d.messages) || [], box = $('lm-msgs'); box.innerHTML = '';
+    var lastM = msgs.length ? msgs[msgs.length - 1] : null;
+    lastKnownModalMsgSig = msgs.length + '|' + ((lastM && (lastM.timestamp || lastM.id)) || '') + '|' + ((lastM && lastM.content) ? String(lastM.content).slice(0, 40) : '');
     if(!msgs.length){ box.innerHTML = '<div class="empty-note">Sem mensagens.</div>'; return; }
     var lastDay = null;
     msgs.forEach(function(m){
@@ -4690,9 +4740,22 @@ function openLeadModal(phone, humanTakeover){
   });
 }
 
+var modalRefreshTimer = null;
+function startLeadModalAutoRefresh(){
+  if(modalRefreshTimer){ clearInterval(modalRefreshTimer); modalRefreshTimer = null; }
+  modalRefreshTimer = setInterval(function(){
+    if(modalLeadPhone && !document.hidden) silentRefreshLeadModal();
+  }, 5000);
+}
+function stopLeadModalAutoRefresh(){
+  if(modalRefreshTimer){ clearInterval(modalRefreshTimer); modalRefreshTimer = null; }
+}
+
 function closeLeadModal(){
   $('lead-modal-overlay').classList.remove('active');
   modalLeadPhone = null;
+  lastKnownModalMsgSig = '';
+  stopLeadModalAutoRefresh();
   restoreKanbanScroll();
   requestAnimationFrame(restoreKanbanScroll);
 }
@@ -4952,6 +5015,61 @@ document.querySelectorAll('.qr-btn').forEach(function(btn){
 // AUTO-REFRESH SILENCIOSO + ALERTA DE NOVO HANDOFF
 var lastKnownPendingCount = null;
 var lastKnownMsgCount = 0;
+var lastKnownModalMsgSig = '';
+
+function silentRefreshLeadModal(force){
+  if(!modalLeadPhone) return;
+  var ov = $('lead-modal-overlay');
+  if(!ov || !ov.classList.contains('active')) return;
+  var targetPhone = modalLeadPhone;
+  var box = $('lm-msgs');
+  var atBottom = box ? (box.scrollHeight - box.scrollTop - box.clientHeight < 60) : true;
+  api('/admin/conversations/' + encodeURIComponent(targetPhone)).then(function(d){
+    if(modalLeadPhone !== targetPhone || !ov.classList.contains('active')) return;
+    if(d && typeof d.humanTakeover === 'boolean' && d.humanTakeover !== modalLeadHuman){
+      modalLeadHuman = d.humanTakeover;
+      syncLmModeBtns(modalLeadHuman);
+    }
+    if(d && d.state) renderModalFolio(d.state, modalLeadHuman);
+    if(window.AdminTags && window.AdminTags.renderLeadTags && d && Array.isArray(d.tags)){
+      window.AdminTags.renderLeadTags($('lm-tags-box'), targetPhone, d.tags);
+    }
+    var rxCard = $('lm-rx-history-card'), rxBox = $('lm-rx-history');
+    if(rxCard && rxBox && d && Array.isArray(d.reactivationHistory)){
+      var rxSent = d.reactivationHistory.filter(function(h){ return h && h.event_type === 'attempt_sent'; });
+      if(rxSent.length){
+        rxCard.style.display = 'block';
+        rxBox.innerHTML = rxSent.map(formatRxHistItem).join('');
+      } else {
+        rxCard.style.display = 'none';
+        rxBox.innerHTML = '';
+      }
+    }
+    var msgs = (d && d.messages) || [];
+    var lastM = msgs.length ? msgs[msgs.length - 1] : null;
+    var sig = msgs.length + '|' + ((lastM && (lastM.timestamp || lastM.id)) || '') + '|' + ((lastM && lastM.content) ? String(lastM.content).slice(0, 40) : '');
+    if(!force && sig === lastKnownModalMsgSig) return;
+    lastKnownModalMsgSig = sig;
+    if(lastM) markConvSeen(targetPhone, lastM.timestamp || new Date().toISOString());
+    updateUnreadBadge(convState.items && convState.items.length ? convState.items : (kanbanData && kanbanData.items || []));
+    if(!box) return;
+    var prevScrollTop = box.scrollTop;
+    box.innerHTML = '';
+    if(!msgs.length){ box.innerHTML = '<div class="empty-note">Sem mensagens.</div>'; return; }
+    var lastDay = null;
+    msgs.forEach(function(m){
+      var when = m.timestamp ? new Date(m.timestamp) : null;
+      var day = (when && !isNaN(when.getTime())) ? dayLabel(m.timestamp) : null;
+      if(day && day !== lastDay){ lastDay = day; var sep = document.createElement('div'); sep.className = 'msg-day'; sep.textContent = day; box.appendChild(sep); }
+      var div = document.createElement('div'); div.className = 'msg ' + (m.role === 'user' ? 'user' : 'assistant');
+      appendChatContent(div, m.content);
+      var tm = document.createElement('div'); tm.className = 'msg-time';
+      tm.textContent = (when && !isNaN(when.getTime())) ? when.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : '';
+      div.appendChild(tm); box.appendChild(div);
+    });
+    box.scrollTop = atBottom ? box.scrollHeight : prevScrollTop;
+  }).catch(function(){});
+}
 
 function silentRefreshChat(){
   if(!currentConversation) return;
@@ -5234,11 +5352,7 @@ function submitEditReservation(openPixAfter){
       loadConversations();
       loadKanban();
       if(openPixAfter){
-        if(currentConversation !== targetPhone){
-          currentConversation = targetPhone;
-          currentConversationState = r.state || {};
-        }
-        if($('btn-send-pix')) $('btn-send-pix').click();
+        openPixModalForLead(targetPhone, r.state || {});
       }
     } else {
       showToast((r && r.error) || 'Falha ao atualizar reserva', 'error');
@@ -5448,7 +5562,12 @@ function renderPixQrPngBase64(brCode, amountVal, holder){
     }).then(function(){
       close();
       showToast(sendQr ? 'QR Code + Pix Copia e Cola enviados!' : 'Dados do Pix enviados!', 'ok');
-      showConversation(phone, true);
+      if(currentConversation === phone) showConversation(phone, true);
+      if(modalLeadPhone === phone && $('lead-modal-overlay') && $('lead-modal-overlay').classList.contains('active')){
+        openLeadModal(phone, true);
+      }
+      loadConversations();
+      loadKanban();
     }).catch(function(err){
       showToast(err.message || 'Erro ao enviar Pix', 'error');
     }).finally(function(){
@@ -5458,23 +5577,27 @@ function renderPixQrPngBase64(brCode, amountVal, holder){
   });
 })();
 
-if($('btn-send-pix')) $('btn-send-pix').addEventListener('click', function(){
-  if(!currentConversation){ showToast('Selecione um atendimento primeiro', 'error'); return; }
+function openPixModalForLead(phone, stateObj){
+  if(!phone){ showToast('Selecione um atendimento primeiro', 'error'); return; }
   api('/admin/pricing').then(function(d){
     var cfg = (d && d.config) || window.__pricingConfig || {};
     window.__pricingConfig = cfg;
     var pol = (cfg && cfg.policies) || {};
     var pix = (cfg && cfg.pix) || {};
     var pct = Number(pol.depositPercent || 50);
-    var st = currentConversationState || {};
+    var st = stateObj || {};
     var quote = st.lastQuote && (st.lastQuote.result || st.lastQuote);
+    var qParams = (st.lastQuote && st.lastQuote.params) || {};
     var total = quote && quote.total != null ? Number(quote.total) : null;
     var depositVal = total != null ? Math.round(total * pct) / 100 : null;
-    var room = st.selectedRoom ? ('Suíte ' + st.selectedRoom) : (quote && quote.room ? ('Suíte ' + quote.room) : 'sua reserva');
-    var dates = (st.checkIn && st.checkOut) ? (fmtISODate(st.checkIn) + ' a ' + fmtISODate(st.checkOut)) : '';
+    var rawRoom = st.selectedRoom || (quote && quote.room) || qParams.room || '';
+    var room = rawRoom ? ('Suíte ' + String(rawRoom).replace(/^Suíte\s+/i, '').trim()) : 'sua reserva';
+    var cin = st.checkIn || qParams.checkIn || '';
+    var cout = st.checkOut || qParams.checkOut || '';
+    var dates = (cin && cout) ? (fmtISODate(cin) + ' a ' + fmtISODate(cout)) : '';
 
     pixModalState = {
-      phone: currentConversation,
+      phone: phone,
       brCode: '',
       amount: depositVal,
       pct: pct,
@@ -5499,6 +5622,152 @@ if($('btn-send-pix')) $('btn-send-pix').addEventListener('click', function(){
   }).catch(function(){
     showToast('Falha ao carregar configurações de Pix', 'error');
   });
+}
+
+if($('btn-send-pix')) $('btn-send-pix').addEventListener('click', function(){
+  openPixModalForLead(currentConversation, currentConversationState);
+});
+if($('lm-send-pix')) $('lm-send-pix').addEventListener('click', function(){
+  openPixModalForLead(modalLeadPhone, modalLeadState);
+});
+
+function buildElaboratedQuoteMessage(phone, stateObj, catalogItems){
+  var st = stateObj || {};
+  var quote = st.lastQuote && (st.lastQuote.result || st.lastQuote);
+  var qParams = (st.lastQuote && st.lastQuote.params) || {};
+  var cin = st.checkIn || qParams.checkIn || '';
+  var cout = st.checkOut || qParams.checkOut || '';
+  var nights = (quote && quote.nights) ? Number(quote.nights) : 0;
+  if(!nights && cin && cout){
+    var d1 = new Date(cin + 'T12:00:00'), d2 = new Date(cout + 'T12:00:00');
+    if(!isNaN(d1) && !isNaN(d2) && d2 > d1) nights = Math.round((d2 - d1) / 86400000);
+  }
+  var rawRoom = String(st.selectedRoom || (quote && quote.room) || qParams.room || '').replace(/^Suíte\s+/i, '').trim();
+  var catMatch = null;
+  if(rawRoom && Array.isArray(catalogItems)){
+    var normR = rawRoom.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    catMatch = catalogItems.find(function(c){
+      var cn = String(c.name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return cn === normR || normR.indexOf(cn) !== -1;
+    }) || null;
+  }
+  var total = (quote && quote.total != null) ? Number(quote.total) : null;
+  var adults = st.adults != null ? Number(st.adults) : (qParams.adults != null ? Number(qParams.adults) : null);
+  var children = st.children != null ? Number(st.children) : 0;
+  var ages = Array.isArray(st.childrenAges) ? st.childrenAges : (Array.isArray(qParams.childrenAges) ? qParams.childrenAges : []);
+  var guestsParts = [];
+  if(adults != null && adults > 0) guestsParts.push(adults + (adults === 1 ? ' adulto' : ' adultos'));
+  if(children > 0) guestsParts.push(children + (children === 1 ? ' criança' : ' crianças') + (ages.length ? (' (' + ages.join(', ') + ' anos)') : ''));
+
+  var item = (convState.items || []).find(function(c){ return c.phone_number === phone; })
+    || (kanbanData && kanbanData.items || []).find(function(c){ return c.phone_number === phone; });
+  var firstName = (item && item.push_name) ? String(item.push_name).trim().split(/\s+/)[0] : '';
+
+  var lines = [];
+  lines.push((firstName ? ('Olá, ' + firstName + '! ') : 'Olá! ') + 'Segue o resumo do seu orçamento no *Casarão do Luar* 🏡✨');
+  lines.push('');
+  if(cin) lines.push('📅 Check-in: ' + fmtISODate(cin) + ' (a partir das 14h)');
+  if(cout) lines.push('📅 Check-out: ' + fmtISODate(cout) + ' (até as 12h)');
+  if(nights) lines.push('🌙 ' + nights + (nights === 1 ? ' noite' : ' noites'));
+  if(guestsParts.length) lines.push('👥 Hóspedes: ' + guestsParts.join(' e '));
+  if(rawRoom){
+    var capTxt = (catMatch && catMatch.capacity) ? (' (até ' + catMatch.capacity + ' pessoas)') : '';
+    lines.push('✨ Suíte: *' + rawRoom + '*' + capTxt);
+    if(catMatch && catMatch.description) lines.push('📝 ' + catMatch.description);
+    if(catMatch && catMatch.link) lines.push('🔗 Ver fotos da suíte: ' + catMatch.link);
+  }
+  if(total != null){
+    lines.push('');
+    if(nights > 0) lines.push('💰 Diária média: ' + fmtBRL(total / nights));
+    lines.push('💳 *Total' + (nights ? (' (' + nights + (nights === 1 ? ' noite' : ' noites') + ')') : '') + ': ' + fmtBRL(total) + '*');
+    lines.push('🔐 Sinal para garantir a reserva (50%): ' + fmtBRL(Math.round(total * 50) / 100));
+  }
+  lines.push('');
+  lines.push('⚠️ Não inclui café da manhã.');
+  lines.push('');
+  lines.push('🛏️ *Todos os quartos incluem:*');
+  lines.push('❄️ Ar-condicionado');
+  lines.push('📺 Televisão');
+  lines.push('🥂 Frigobar');
+  lines.push('');
+  lines.push('🏊 A pousada também oferece piscina e área de churrasqueira para aproveitar ao máximo sua estadia!');
+  lines.push('');
+  lines.push('O que você achou da proposta? 😊');
+  return lines.join('\n');
+}
+
+function openSendQuoteModalForLead(phone, stateObj){
+  if(!phone){ showToast('Selecione um atendimento primeiro', 'error'); return; }
+  var loadCat = Array.isArray(window.__suiteCatalog)
+    ? Promise.resolve(window.__suiteCatalog)
+    : api('/admin/catalog').then(function(d){
+        var list = (d && Array.isArray(d.items)) ? d.items : ((d && Array.isArray(d.catalog)) ? d.catalog : []);
+        window.__suiteCatalog = list;
+        return list;
+      }).catch(function(){ return []; });
+
+  loadCat.then(function(catalogItems){
+    var msg = buildElaboratedQuoteMessage(phone, stateObj, catalogItems);
+    var item = (convState.items || []).find(function(c){ return c.phone_number === phone; })
+      || (kanbanData && kanbanData.items || []).find(function(c){ return c.phone_number === phone; });
+    var who = (item && item.push_name) ? (item.push_name + ' · ' + prettyPhone(phone)) : prettyPhone(phone);
+    openEditableWaModal({
+      title: 'Enviar Orçamento no WhatsApp',
+      subtitle: 'Destino: ' + who + ' — revise ou ajuste a mensagem antes de enviar.',
+      text: msg,
+      sendLabel: 'Enviar Orçamento →',
+      onSend: function(txt){
+        return api('/admin/reply/' + encodeURIComponent(phone), { method:'POST', body:{ text: txt } }).then(function(r){
+          if(r && r.ok){
+            showToast('Orçamento enviado no WhatsApp!', 'ok');
+            if(currentConversation === phone) showConversation(phone, true);
+            if(modalLeadPhone === phone && $('lead-modal-overlay') && $('lead-modal-overlay').classList.contains('active')){
+              openLeadModal(phone, true);
+            }
+            loadConversations();
+            loadKanban();
+            return true;
+          }
+          showToast((r && r.error) || 'Falha ao enviar orçamento', 'error');
+          return false;
+        });
+      }
+    });
+  });
+}
+
+if($('btn-send-quote')) $('btn-send-quote').addEventListener('click', function(){
+  openSendQuoteModalForLead(currentConversation, currentConversationState);
+});
+if($('lm-send-quote')) $('lm-send-quote').addEventListener('click', function(){
+  openSendQuoteModalForLead(modalLeadPhone, modalLeadState);
+});
+if($('lm-act-cat')) $('lm-act-cat').addEventListener('click', function(){
+  openCatalogModal();
+});
+if($('lm-act-cal')) $('lm-act-cal').addEventListener('click', function(){
+  closeLeadModal();
+  showScreen('calendar');
+});
+if($('lm-act-quote')) $('lm-act-quote').addEventListener('click', function(){
+  if(!modalLeadPhone) return;
+  var p = modalLeadPhone, h = modalLeadHuman;
+  closeLeadModal();
+  showScreen('conversations');
+  setTimeout(function(){
+    showConversation(p, h);
+    setTimeout(function(){ if($('folio-act-quote')) $('folio-act-quote').click(); }, 180);
+  }, 60);
+});
+if($('lm-act-res')) $('lm-act-res').addEventListener('click', function(){
+  if(!modalLeadPhone) return;
+  var p = modalLeadPhone, h = modalLeadHuman;
+  closeLeadModal();
+  showScreen('conversations');
+  setTimeout(function(){
+    showConversation(p, h);
+    setTimeout(function(){ if($('folio-act-res')) $('folio-act-res').click(); }, 180);
+  }, 60);
 });
 
 // ── RELATÓRIO MENSAL & FOLLOW-UPS PENDENTES ──
@@ -5615,6 +5884,9 @@ function connectAdminSse(){
       if(currentConversation && payload.phone === currentConversation){
         silentRefreshChat();
       }
+      if(modalLeadPhone && (!payload.phone || payload.phone === modalLeadPhone)){
+        silentRefreshLeadModal();
+      }
     });
     adminEventSource.addEventListener('conversation_update', function(ev){
       var payload = {};
@@ -5624,12 +5896,17 @@ function connectAdminSse(){
       if(currentConversation && payload.phone === currentConversation){
         silentRefreshChat();
       }
+      if(modalLeadPhone && (!payload.phone || payload.phone === modalLeadPhone)){
+        silentRefreshLeadModal();
+      }
     });
-    adminEventSource.addEventListener('handoff_update', function(){
+    adminEventSource.addEventListener('handoff_update', function(ev){
       loadConversations();
+      if(modalLeadPhone) silentRefreshLeadModal();
     });
     adminEventSource.addEventListener('tags_update', function(){
       if(window.AdminTags && window.AdminTags.load) window.AdminTags.load();
+      if(modalLeadPhone) silentRefreshLeadModal();
     });
     adminEventSource.addEventListener('status_update', function(ev){
       try {
@@ -5648,6 +5925,8 @@ document.addEventListener('visibilitychange', function(){
   if(!document.hidden && getToken()){
     if(!adminEventSource || adminEventSource.readyState === 2) connectAdminSse();
     loadConversations();
+    silentRefreshChat();
+    silentRefreshLeadModal();
   }
 });
 
@@ -5688,11 +5967,12 @@ setInterval(function(){
       $('tab-cnt-all').textContent=String(d.conversations.length);
       $('tab-cnt-hum').textContent=String(pending);
       $('tab-cnt-ia').textContent=String(d.conversations.length-pending);
-      if($('tab-cnt-unanswered')) $('tab-cnt-unanswered').textContent=String(d.conversations.filter(function(c){ return c.last_role==='user'; }).length);
+      if($('tab-cnt-unanswered')) $('tab-cnt-unanswered').textContent=String(d.conversations.filter(isConvUnanswered).length);
       renderConvList();
       if($('view-panel').classList.contains('active')) renderHomeQueue();
     }).catch(function(){});
     silentRefreshChat();
+    silentRefreshLeadModal();
     if(($('view-kanban').classList.contains('active') || $('view-panel').classList.contains('active')) && !kanbanData.dragging){
       loadKanban();
     }

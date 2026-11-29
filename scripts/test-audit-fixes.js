@@ -141,10 +141,10 @@ test('handoff.clearAllHandoffs clears both handoffs and overrides', () => {
   assert.strictEqual(handoff.isOverrideActive(phone), false);
 });
 
-test('LLM_TOOLS exposes the 4 hybrid tool schemas', () => {
-  assert.ok(Array.isArray(LLM_TOOLS) && LLM_TOOLS.length === 4);
+test('LLM_TOOLS exposes the 5 hybrid tool schemas', () => {
+  assert.ok(Array.isArray(LLM_TOOLS) && LLM_TOOLS.length === 5);
   const names = LLM_TOOLS.map(t => t.function.name);
-  assert.deepStrictEqual(names, ['check_availability', 'calculate_quote', 'send_location_pin', 'handoff_to_human']);
+  assert.deepStrictEqual(names, ['check_availability', 'calculate_quote', 'check_half_day', 'send_location_pin', 'handoff_to_human']);
 });
 
 (async () => {

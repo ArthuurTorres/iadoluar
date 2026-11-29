@@ -280,6 +280,12 @@ function getDb() {
       db.exec('CREATE INDEX IF NOT EXISTS idx_reactivation_history_phone ON reactivation_history(phone_number)');
       db.prepare('INSERT INTO schema_version (version) VALUES (17)').run();
     }
+    // Migration v18: tag padrão Carnaval
+    const hasVersion18 = db.prepare('SELECT version FROM schema_version WHERE version = 18').get();
+    if (!hasVersion18) {
+      db.prepare('INSERT OR IGNORE INTO tags (name, color, category) VALUES (?, ?, ?)').run('Carnaval', '#db2777', 'campanha');
+      db.prepare('INSERT INTO schema_version (version) VALUES (18)').run();
+    }
   }
   return db;
 }
@@ -488,19 +494,31 @@ function extractGuestsFromText(text) {
 
   // P1: Linguagem natural brasileira (antes dos parsers numéricos para não serem sobrescritos)
   // Casal / cônjuge → 2 adultos (somente se não houver menção explícita a crianças/filhos)
+  // Múltiplos casais (ex.: "2 casais", "dois casais", "3 casais", "dos parejas")
+  const multiCoupleMatch = text.match(/\b(?:(\d+)|(dois|duas|dos|tr[eê]s|quatro|cuatro))\s+(?:casais|parejas)\b/i);
+  const NUM_COUPLE_MAP = { dois: 2, duas: 2, dos: 2, tres: 3, 'três': 3, quatro: 4, cuatro: 4 };
+  const multiCoupleCount = multiCoupleMatch
+    ? (multiCoupleMatch[1] ? parseInt(multiCoupleMatch[1], 10) : (NUM_COUPLE_MAP[multiCoupleMatch[2].toLowerCase()] || 0))
+    : 0;
+
   const couplePatterns = [
     /eu\s+e\s+(?:minh[ao]|meu)\s+(?:esposa|marido|companheira|companheiro|namorada|namorado)/i,
+    /yo\s+y\s+mi\s+(?:esposa|esposo|marido|pareja|novia|novio)/i,
     /somos\s+(?:um\s+)?casal/i,
+    /somos\s+(?:una\s+)?pareja/i,
     /(?:^|[\s,.;!?])(?:apenas\s+|s[oó]\s+)?(?:um\s+)?casal(?:$|[\s,.;!?])/i,
+    /(?:^|[\s,.;!?])(?:solo\s+)?(?:una\s+)?pareja(?:$|[\s,.;!?])/i,
     /para\s+(?:um\s+)?casal/i,
+    /para\s+(?:una\s+)?pareja/i,
     /n[oó]s\s+dois/i,
     /somos\s+dois\s+adultos/i,
+    /somos\s+dos\s+adultos/i,
   ];
   const hasCouple = couplePatterns.some(p => p.test(text));
 
-  // Filhos/crianças mencionados explicitamente
-  const childrenExplicit = /(\d+)\s*(?:filhos?|crian[cç]as?|kids?)/i.test(text);
-  const hasChildrenMention = /filhos?|crian[cç]as?|kids?|beb[eê]/i.test(text);
+  // Filhos/crianças mencionados explicitamente (PT e ES)
+  const childrenExplicit = /(\d+)\s*(?:filhos?|crian[cç]as?|kids?|ni[nñ][oa]s?|hijos?|chicos?)/i.test(text);
+  const hasChildrenMention = /filhos?|crian[cç]as?|kids?|beb[eê]|ni[nñ][oa]s?|hijos?|chicos?/i.test(text);
 
 	  // "Eu e meus X filhos" ou "eu e minha esposa e meus X filhos" → extrai número de filhos
 	  // Aceita dígitos e números por extenso; possessivos meus/nossos/seus/os; texto intermediário opcional
@@ -511,7 +529,12 @@ function extractGuestsFromText(text) {
 	  } : null;
   // "casal com X filhos" → 2 adultos + X crianças
   const coupleWithChildren = text.match(/casal\s+com\s+(\d+)\s+filhos?/i);
-  if (meAndChildren) {
+  if (multiCoupleCount >= 2 && multiCoupleCount <= 6) {
+    result.adults = multiCoupleCount * 2;
+    if (!childrenExplicit && !hasChildrenMention) {
+      result.children = 0;
+    }
+  } else if (meAndChildren) {
     const childCount = parseInt(meAndChildren[1], 10);
     result.children = childCount;
     // Se há menção a casal/esposa junto, são 2 adultos; senão, 1 adulto
@@ -543,16 +566,22 @@ function extractGuestsFromText(text) {
     }
   }
 
-  // Fallback: "somos 4 pessoas" (evita "até 4 pessoas" = capacidade de suíte)
+  // Fallback: "somos 4 pessoas" / "1 pessoa" / "uma pessoa" / "sozinho(a)" / "2 personas" / "1 persona" (evita "até 4 pessoas" = capacidade de suíte)
   if (result.adults === undefined) {
-    const peopleMatch = [...text.matchAll(/(?<!at[ée]\s)(\d+)\s*pessoas?/gi)].pop();
+    const peopleMatch = [...text.matchAll(/(?<!at[ée]\s)(?<!hasta\s)(\d+)\s*(?:pessoas?|personas?)/gi)].pop();
     if (peopleMatch && peopleMatch[1]) {
       result.adults = parseInt(peopleMatch[1], 10);
+      if (result.adults === 1 && !childrenExplicit && !hasChildrenMention) {
+        result.children = 0;
+      }
+    } else if (!childrenExplicit && !hasChildrenMention && /(?:^|[\s,.;!?])(?:uma\s+pessoa|una\s+persona|s[oó]\s+eu|solo\s+yo|apenas\s+eu|somente\s+eu|sozinh[oa]|viajo\s+sol[oa]|individual)(?:$|[\s,.;!?])/i.test(text)) {
+      result.adults = 1;
+      result.children = 0;
     }
   }
 
-  // Crianças
-  const lastChild = [...text.matchAll(/(\d+)\s*(?:crian[cç]as?|kids?)/gi)].pop();
+  // Crianças (PT e ES)
+  const lastChild = [...text.matchAll(/(\d+)\s*(?:crian[cç]as?|kids?|ni[nñ][oa]s?|hijos?|chicos?)/gi)].pop();
   if (lastChild && lastChild[1]) {
     result.children = parseInt(lastChild[1], 10);
   }
@@ -1723,6 +1752,24 @@ function markLeadNoAvailability(phoneNumber) {
 }
 
 /**
+ * Aplica automaticamente a etiqueta "Carnaval" no lead (criando a tag se ainda não existir).
+ */
+function applyCarnavalTag(phoneNumber) {
+  try {
+    let tag = getDb().prepare('SELECT id, name, color, category FROM tags WHERE name = ? COLLATE NOCASE').get('Carnaval');
+    if (!tag) {
+      tag = createTag({ name: 'Carnaval', color: '#db2777', category: 'campanha' });
+    }
+    if (tag && tag.id) {
+      addConversationTag(phoneNumber, tag.id);
+    }
+    return tag || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
  * Retorna leads que receberam aviso de "lotação máxima" / sem vaga (com oferta de datas alternativas)
  * e ficaram sem responder por pelo menos `idleHours` horas — para mover automaticamente para `perdida` + tag "Sem Vaga".
  */
@@ -2308,6 +2355,7 @@ module.exports = {
   getFollowupCandidates,
   getInactiveLeadsForNoContact,
   markLeadNoAvailability,
+  applyCarnavalTag,
   getInactiveNoAvailabilityLeads,
   markFollowupSent,
   listPendingQuoteFollowups,

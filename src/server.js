@@ -488,6 +488,7 @@ const evolutionWebhookHandler = async (req, res) => {
         message.conversation ||
         message.extendedTextMessage?.text ||
         message.imageMessage?.caption ||
+        message.videoMessage?.caption ||
         message.documentMessage?.caption ||
         '';
       if (isBotSentMessage(phoneNumber, key.id, outgoingText)) {
@@ -499,12 +500,54 @@ const evolutionWebhookHandler = async (req, res) => {
         logInfo('[webhook] Ignoring WhatsApp Business auto-away message (keeping AI active)', { phoneNumber });
         return;
       }
+      const outAudioMsg =
+        message.audioMessage ||
+        message.pttMessage ||
+        message.ephemeralMessage?.message?.audioMessage ||
+        message.ephemeralMessage?.message?.pttMessage ||
+        null;
+      let persistedOutgoing = outgoingText;
+      if (outAudioMsg) {
+        const mimeOut = outAudioMsg.mimetype || 'audio/ogg';
+        let b64Out = outAudioMsg.base64 || message.base64 || data.base64 || null;
+        if (!b64Out && data.key) {
+          const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'casaraodoluar';
+          b64Out = await getMediaFromEvolution(data.key, instanceName);
+        }
+        if (!b64Out) {
+          b64Out = await decryptAudioLocally(outAudioMsg);
+        }
+        let savedOutAudio = null;
+        if (b64Out) {
+          try {
+            savedOutAudio = saveChatMediaFile(b64Out, mimeOut, 'team-audio.ogg');
+          } catch (saveErr) {
+            logWarn('[webhook] Failed to save outgoing manual audio', { phoneNumber, error: saveErr.message });
+          }
+        }
+        const durSec = outAudioMsg.seconds ? ` (${Math.round(Number(outAudioMsg.seconds))}s)` : '';
+        persistedOutgoing = savedOutAudio
+          ? `[AUDIO:/chat-media/${savedOutAudio}]${durSec ? `\n🎤 Áudio enviado${durSec}` : ''}`
+          : `[🎤 Áudio enviado pela equipe${durSec}]`;
+      } else if (!persistedOutgoing) {
+        if (message.imageMessage || message.ephemeralMessage?.message?.imageMessage) {
+          persistedOutgoing = '[📷 Imagem enviada pela equipe]';
+        } else if (message.videoMessage || message.ephemeralMessage?.message?.videoMessage) {
+          persistedOutgoing = '[🎬 Vídeo enviado pela equipe]';
+        } else if (message.documentMessage || message.ephemeralMessage?.message?.documentMessage) {
+          const fname = (message.documentMessage || message.ephemeralMessage?.message?.documentMessage)?.fileName || '';
+          persistedOutgoing = fname ? `[📄 Documento enviado: ${fname}]` : '[📄 Documento enviado pela equipe]';
+        } else if (message.stickerMessage) {
+          persistedOutgoing = '[Figurinha enviada pela equipe]';
+        }
+      }
       logInfo('[webhook] Manual human WhatsApp reply detected (fromMe=true) — auto-pausing AI', {
         phoneNumber,
-        preview: outgoingText.substring(0, 80),
+        hasAudio: !!outAudioMsg,
+        preview: String(persistedOutgoing || '').substring(0, 80),
       });
-      if (outgoingText) {
-        appendMessage(phoneNumber, 'assistant', outgoingText);
+      if (persistedOutgoing) {
+        appendMessage(phoneNumber, 'assistant', persistedOutgoing);
       }
       triggerHandoff(phoneNumber, 'human_whatsapp_reply');
       broadcastAdminEvent('conversation_update', { phone: phoneNumber, source: 'human_whatsapp' });
@@ -2102,6 +2145,7 @@ app.post('/admin/conversations/:phone/audio', requireAdmin, async (req, res) => 
     const histContent = savedFile ? `[AUDIO:/chat-media/${savedFile}]${dur ? `\n🎤 Áudio enviado${dur}` : ''}` : `[🎤 Áudio enviado pela equipe${dur}]`;
     appendMessage(phone, 'assistant', histContent);
     triggerHandoff(phone, 'admin_audio_reply');
+    broadcastAdminEvent('conversation_update', { phone, source: 'admin_audio' });
     logInfo('[admin] Áudio enviado pelo painel', { phone, durationSec, savedFile });
     res.json({ ok: true, mediaUrl: savedFile ? `/chat-media/${savedFile}` : null });
   } catch (err) {

@@ -1,13 +1,14 @@
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
-const { getHistory, getFullHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, markLeadNoAvailability, isQuoteValidFor, appendMessageWithState, extractGuestsFromText, setKanbanStage, setConversationNotes, recordAiIncident, recordAiUsage } = require('./utils/context');
+const { getHistory, getFullHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, markLeadNoAvailability, applyCarnavalTag, isQuoteValidFor, appendMessageWithState, extractGuestsFromText, setKanbanStage, setConversationNotes, recordAiIncident, recordAiUsage } = require('./utils/context');
 const { shouldSilence, triggerHandoff } = require('./utils/handoff');
 const { getSettings } = require('./utils/settings');
-const { calculateQuote, formatQuote, extractChildrenAges, formatBRL, formatDateBR, toISO, buildPricingKnowledgeBlock } = require('./utils/pricing');
+const { calculateQuote, getMinNightsForPeriod, formatQuote, extractChildrenAges, formatBRL, formatDateBR, toISO, buildPricingKnowledgeBlock } = require('./utils/pricing');
 const { checkAvailability, getRoomTypes } = require('./adapters/hospedinn');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const { ROOM_CATALOG, recommendRooms, computeJourneyStage, buildStageDirective } = require('./orchestrator/journey');
+const { detectSpanish, parseLanguageChoice, detectExplicitLanguageSwitch, buildLanguageQuestion, buildLanguageSystemDirective } = require('./utils/language');
 
 // Caminho do arquivo de prompt externo (editável via painel admin)
 const SYSTEM_PROMPT_FILE = path.join(__dirname, '..', 'data', 'system-prompt.txt');
@@ -67,7 +68,7 @@ const AUDIO_PATTERN = /(?:^|\s)(?:audio|áudio|voz)\s*$/i;
 
 // Texto que precede o pin: endereço ou diferenciais da pousada/região
 const LOCATION_CONTEXT_PATTERN = /pra[cç]a bandeira|rua dos tri[aâ]ngulos|endereço|500 metros|praia do forte|polo gastron|bairro da passagem|[aá]guas cristalinas|p[oô]r do sol|canal itajuru|gastron[oô]mico|curiosidade|sabia que|imperd[ií]vel|vale a pena|encantador|charme|vibe|clima acolhedor|para[í]so|lugar especial/i;
-const LOCATION_REQUEST_PATTERN = /(?:manda|envia|me\s+envie|me\s+envia|me\s+manda|pode\s+mandar|quero)\s+(?:o\s+|a\s+)?(?:pin|localiza[cç][aã]o|endere[cç]o)|(?:onde\s+(?:fica|\s+\w+\s+fica)|me\s+passa\s+o\s+endere[cç]o|qual\s+(?:[eé]\s+)?(?:o\s+|a\s+)?(?:endere[cç]o|localiza[cç][aã]o))/i;
+const LOCATION_REQUEST_PATTERN = /(?:manda|envia|me\s+envie|me\s+envia|me\s+manda|pode\s+mandar|quero)\s+(?:o\s+|a\s+)?(?:pin|localiza[cç][aã]o|endere[cç]o)|(?:onde\s+(?:fica|\s+\w+\s+fica)|me\s+passa\s+o\s+endere[cç]o|qual\s+(?:[eé]\s+)?(?:o\s+|a\s+)?(?:endere[cç]o|localiza[cç][aã]o))|^(?:o\s+|a\s+|la\s+)?(?:endere[cç]o|localiza[cç][aã]o|direcci[oó]n|ubicaci[oó]n)[?!.\s]*$/i;
 
 // ROOM_CATALOG e recommendRooms agora são importados de ./orchestrator/journey.js
 
@@ -223,28 +224,63 @@ const MONTH_MAP = {
   janeiro: '01', fevereiro: '02', março: '03', marco: '03', abril: '04',
   maio: '05', junho: '06', julho: '07', agosto: '08', setembro: '09',
   outubro: '10', novembro: '11', dezembro: '12',
-  jan: '01', fev: '02', mar: '03', abr: '04', jun: '06',
+  jan: '01', fev: '02', mar: '03', abr: '04', mai: '05', jun: '06',
   jul: '07', ago: '08', set: '09', out: '10', nov: '11', dez: '12',
 };
 
-const REGION_QUESTION_PATTERN = /conhece\s+(?:a\s+)?nossa\s+regi[aã]o|j[aá]\s+conhece\s+(?:a\s+)?regi[aã]o|conhece\s+cabo\s+frio/i;
+// Carnaval 2027: 05/02/2027 a 10/02/2027 — qualquer menção ou data nesse período vai direto para a equipe
+const CARNAVAL_START_ISO = '2027-02-05';
+const CARNAVAL_END_ISO = '2027-02-10';
+const CARNAVAL_TEXT_PATTERN = /\bcarnaval(?:es)?\b|\bferiad[aã]o\s+de\s+carnaval\b|\bblocos?\s+de\s+carnaval\b/i;
+
+function isCarnavalPeriod(checkIn, checkOut) {
+  if (!checkIn) return false;
+  const cin = String(checkIn).slice(0, 10);
+  const cout = checkOut ? String(checkOut).slice(0, 10) : cin;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cin)) return false;
+  if (cout === cin) return cin >= CARNAVAL_START_ISO && cin <= CARNAVAL_END_ISO;
+  return cin <= CARNAVAL_END_ISO && cout > CARNAVAL_START_ISO;
+}
+
+async function routeCarnavalToTeam(phoneNumber, triggerReason, isEs = false) {
+  logInfo('[orchestrator] Carnaval 2027 detected — routing directly to human team', { phoneNumber, triggerReason });
+  try { applyCarnavalTag(phoneNumber); } catch (_) {}
+  try {
+    const st = getState(phoneNumber) || {};
+    const prevNotes = st.notes ? st.notes + '\n' : '';
+    const noteTag = '[Carnaval 2027] Interesse no período de Carnaval (05/02 a 10/02/2027) — encaminhado para equipe.';
+    if (!prevNotes.includes('[Carnaval 2027]')) {
+      setConversationNotes(phoneNumber, (prevNotes + noteTag).trim());
+    }
+  } catch (_) {}
+  const reply = isEs
+    ? '¡Qué genial que estés pensando en pasar el Carnaval con nosotros en Cabo Frio! 🎉✨ Para el período de Carnaval (del 5 al 10 de febrero de 2027) trabajamos con paquetes y condiciones especiales, por eso ya te estoy derivando con nuestro equipo de atención. ¡En instantes alguien del equipo te escribe por aquí para pasarte todos los detalles! 💛'
+    : 'Que legal que você está pensando em passar o Carnaval com a gente em Cabo Frio! 🎉✨ Para o período de Carnaval (05 a 10 de fevereiro de 2027), trabalhamos com pacotes e condições especiais, por isso já estou te redirecionando para a nossa equipe de atendimento. Em instantes alguém da equipe fala com você por aqui para passar todos os detalhes! 💛';
+  appendMessage(phoneNumber, 'assistant', reply);
+  await humanDelay();
+  triggerHandoff(phoneNumber, 'carnaval_2027');
+  return { type: 'reply', content: reply };
+}
+
+const REGION_QUESTION_PATTERN = /conhece\s+(?:a\s+)?nossa\s+regi[aã]o|j[aá]\s+conhece\s+(?:a\s+)?regi[aã]o|conhece\s+cabo\s+frio|conoc[eé]s?\s+(?:la\s+|nuestra\s+)?regi[oó]n|conoc[eé]s?\s+cabo\s+frio/i;
 
 /**
- * Corrige erros comuns de digitação em nomes de meses em português (ex: "janiero" -> "janeiro").
+ * Corrige erros comuns de digitação em nomes de meses em português (ex: "janiero" -> "janeiro")
+ * e normaliza nomes de meses em espanhol (ex: "enero" -> "janeiro") para o parser de datas.
  */
 function normalizeMonthTypos(text) {
   return String(text || '')
-    .replace(/\b(?:janiero|janero|janieiro|janerio)\b/gi, 'janeiro')
-    .replace(/\b(?:feverero|feveiro|fereveiro|fevererio)\b/gi, 'fevereiro')
-    .replace(/\b(?:marso|marcco)\b/gi, 'marco')
+    .replace(/\b(?:janiero|janero|janieiro|janerio|enero)\b/gi, 'janeiro')
+    .replace(/\b(?:feverero|feveiro|fereveiro|fevererio|febrero)\b/gi, 'fevereiro')
+    .replace(/\b(?:marso|marcco|marzo)\b/gi, 'marco')
     .replace(/\b(?:abriu)\b/gi, 'abril')
-    .replace(/\b(?:maiu)\b/gi, 'maio')
+    .replace(/\b(?:maiu|mayo)\b/gi, 'maio')
     .replace(/\b(?:junio)\b/gi, 'junho')
     .replace(/\b(?:julio)\b/gi, 'julho')
-    .replace(/\b(?:setembo|setebro|setenbro)\b/gi, 'setembro')
-    .replace(/\b(?:outubo|otubro)\b/gi, 'outubro')
-    .replace(/\b(?:novembo|novebro|novenbro)\b/gi, 'novembro')
-    .replace(/\b(?:desembro|dezembo|dezebro|dezenbro)\b/gi, 'dezembro');
+    .replace(/\b(?:setembo|setebro|setenbro|septiembre)\b/gi, 'setembro')
+    .replace(/\b(?:outubo|otubro|octubre)\b/gi, 'outubro')
+    .replace(/\b(?:novembo|novebro|novenbro|noviembre)\b/gi, 'novembro')
+    .replace(/\b(?:desembro|dezembo|dezebro|dezenbro|diciembre)\b/gi, 'dezembro');
 }
 
 // Definição das ferramentas nativas (OpenAI Function Calling) para o modo híbrido.
@@ -264,6 +300,7 @@ const LLM_TOOLS = [
           children: { type: 'integer', description: 'Quantidade de crianças (0 se apenas adultos)' },
           childrenAges: { type: 'array', items: { type: 'integer' }, description: 'Idades das crianças, se informadas' },
           room: { type: 'string', description: 'Nome da suíte de preferência, se o cliente citou (ex: Conchas, Dunas, Peró, Foguete)' },
+          roomsCount: { type: 'integer', description: 'Quantidade de suítes separadas desejadas (padrão 1; use 2 quando dois casais pedirem quartos separados, etc.)' },
         },
         required: ['checkIn', 'checkOut', 'adults'],
       },
@@ -273,18 +310,49 @@ const LLM_TOOLS = [
     type: 'function',
     function: {
       name: 'calculate_quote',
-      description: 'Calcula o valor exato oficial pela tabela de diárias da pousada para uma suíte específica após disponibilidade confirmada. Nunca informe valores em R$ sem chamar esta ferramenta.',
+      description: 'Calcula o valor exato oficial pela tabela de diárias da pousada para uma suíte específica (ou múltiplas suítes separadas via parâmetro rooms) após disponibilidade confirmada. Nunca informe valores em R$ sem chamar esta ferramenta.',
       parameters: {
         type: 'object',
         properties: {
           checkIn: { type: 'string', description: 'Data de entrada YYYY-MM-DD' },
           checkOut: { type: 'string', description: 'Data de saída YYYY-MM-DD' },
-          room: { type: 'string', description: 'Nome da suíte (Conchas, Dunas, Japonês, Brava, Peró, Foguete, Siqueira, Forte)' },
-          adults: { type: 'integer', description: 'Quantidade de adultos' },
-          children: { type: 'integer', description: 'Quantidade de crianças' },
-          childrenAges: { type: 'array', items: { type: 'integer' }, description: 'Idades das crianças' },
+          room: { type: 'string', description: 'Nome da suíte para reserva de 1 quarto (Conchas, Dunas, Japonês, Brava, Peró, Foguete, Siqueira, Forte)' },
+          adults: { type: 'integer', description: 'Quantidade de adultos (para 1 quarto)' },
+          children: { type: 'integer', description: 'Quantidade de crianças (para 1 quarto)' },
+          childrenAges: { type: 'array', items: { type: 'integer' }, description: 'Idades das crianças (para 1 quarto)' },
+          rooms: {
+            type: 'array',
+            description: 'Use quando o grupo quiser quartos separados (ex.: 2 casais em 2 suítes). Gera um orçamento individual para cada suíte + total geral.',
+            items: {
+              type: 'object',
+              properties: {
+                room: { type: 'string', description: 'Nome da suíte' },
+                adults: { type: 'integer', description: 'Adultos nesta suíte' },
+                children: { type: 'integer', description: 'Crianças nesta suíte' },
+                childrenAges: { type: 'array', items: { type: 'integer' }, description: 'Idades das crianças nesta suíte' },
+              },
+              required: ['room', 'adults'],
+            },
+          },
         },
-        required: ['checkIn', 'checkOut', 'room', 'adults'],
+        required: ['checkIn', 'checkOut'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'check_half_day',
+      description: 'Verifica disponibilidade real na HospedInn para Meia Diária (Early Check-in a partir das 08:00 travando a noite anterior, e/ou Late Check-out até as 20:00 travando a noite seguinte) e calcula o valor exato da meia diária (50% de 1 diária ofertada). Sempre chame antes de confirmar early check-in ou late check-out.',
+      parameters: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: ['early_checkin', 'late_checkout', 'both'], description: 'Tipo de meia diária: early_checkin (entrar às 08:00), late_checkout (sair até 20:00) ou both (ambos)' },
+          checkIn: { type: 'string', description: 'Data de check-in da reserva (YYYY-MM-DD)' },
+          checkOut: { type: 'string', description: 'Data de check-out da reserva (YYYY-MM-DD)' },
+          room: { type: 'string', description: 'Nome da suíte (opcional se já definida no estado)' },
+        },
+        required: ['type'],
       },
     },
   },
@@ -330,6 +398,12 @@ async function executeLlmTool(name, args, ctx) {
       if (!validation.valid) {
         return { ok: false, error: validation.reason };
       }
+      if (isCarnavalPeriod(validation.checkIn, validation.checkOut)) {
+        try { applyCarnavalTag(phoneNumber); } catch (_) {}
+        triggerHandoff(phoneNumber, 'carnaval_2027');
+        toolState.handoffTriggered = true;
+        return { ok: false, handoff: true, error: 'O período de Carnaval (05/02 a 10/02/2027) possui pacote especial e é atendido exclusivamente pela nossa equipe. Informe ao hóspede que ele já foi redirecionado para a equipe.' };
+      }
       const adults = Math.max(0, parseInt(args.adults, 10) || 0);
       const children = Math.max(0, parseInt(args.children, 10) || 0);
       const childrenAges = Array.isArray(args.childrenAges) ? args.childrenAges.map(n => parseInt(n, 10)).filter(n => !isNaN(n) && n >= 0 && n <= 17) : [];
@@ -362,7 +436,8 @@ async function executeLlmTool(name, args, ctx) {
       const alternatives = result.available === false
         ? await findAlternativeDates(validation.checkIn, validation.checkOut, totalGuests)
         : [];
-      const formatted = formatAvailabilityReply(result, validation.checkIn, validation.checkOut, totalGuests, chosenRoom, alternatives);
+      const toolLang = (getState(phoneNumber) && getState(phoneNumber).language === 'es') ? 'es' : 'pt';
+      const formatted = formatAvailabilityReply(result, validation.checkIn, validation.checkOut, totalGuests, chosenRoom, alternatives, toolLang);
       const availRoomNames = availRooms.map(r => (typeof r === 'string' ? r : (r.name || ''))).filter(Boolean);
       persistResult(phoneNumber, 'availability', {
         checkIn: validation.checkIn,
@@ -372,26 +447,66 @@ async function executeLlmTool(name, args, ctx) {
         ages: childrenAges.join(','),
       }, { available: result.available === true, roomCount: availRoomNames.length, availableRooms: availRoomNames });
 
+      const roomsCount = Math.max(1, parseInt(args.roomsCount, 10) || 1);
+      const guestsPerRoom = roomsCount > 1 ? Math.max(1, Math.ceil(totalGuests / roomsCount)) : totalGuests;
       let filteredRecommended = recommendRooms(
-        totalGuests,
+        guestsPerRoom,
         availRoomNames,
         { allowOversized: !!chosenRoom }
       );
-      // CRÍTICO (1.8): se só sobraram suítes maiores (ex.: Forte/Foguete para casal),
-      // nunca devolve lista vazia — usa allowOversized=true sobre as suítes REALMENTE livres no Hospedin!
-      if (result.available === true && filteredRecommended.length === 0 && availRoomNames.length > 0) {
-        filteredRecommended = recommendRooms(totalGuests, availRoomNames, { allowOversized: true });
+      // Nunca recomenda suíte desproporcional (ex.: Foguete 6p / Forte 10p para casal/2 pessoas)
+      // a menos que o cliente tenha pedido essa suíte explicitamente pelo nome.
+      const hasSuitableRoom = result.available === true && filteredRecommended.length >= roomsCount;
+      if (result.available === true && !hasSuitableRoom && availRoomNames.length > 0) {
+        logInfo('[orchestrator] Not enough suitable suites available for group/roomsCount', {
+          phoneNumber,
+          totalGuests,
+          roomsCount,
+          guestsPerRoom,
+          availRoomNames,
+        });
+        return {
+          ok: true,
+          available: false,
+          noSuitableRoomForGroup: true,
+          checkIn: validation.checkIn,
+          checkOut: validation.checkOut,
+          totalGuests,
+          roomsCount,
+          recommendedRooms: [],
+          message: roomsCount > 1
+            ? `Para ${roomsCount} suítes separadas (${guestsPerRoom} pessoas por quarto) entre ${validation.checkIn} e ${validation.checkOut}, só encontramos ${filteredRecommended.length} suíte(s) do porte adequado livres (${filteredRecommended.map(r => r.name).join(', ') || 'nenhuma'}). Informe com transparência e ofereça datas próximas ou alternativa de acomodação.`
+            : `Para ${totalGuests} pessoa(s) entre ${validation.checkIn} e ${validation.checkOut}, não há suítes do porte adequado disponíveis (somente suítes grandes de 6 a 10 pessoas). NÃO recomende Foguete, Siqueira ou Forte para 2 pessoas; informe que não temos suíte ideal livre nessas datas e ofereça datas próximas.`,
+        };
       }
 
+      const alreadyListedInHistory = getHistory(phoneNumber).some(
+        m => m.role === 'assistant' && /wa\.me\/p\/|recomenda[cç][oõ]es\s+para\s+voc[eê]|recomendaciones\s+para\s+vos/i.test(String(m.content || ''))
+      );
+      const multiRoomListText = roomsCount > 1
+        ? `Perfeito! Para ${roomsCount} suítes separadas (~${guestsPerRoom} pessoas por quarto), temos estas *${filteredRecommended.length} opções ideais disponíveis*:\n\n` +
+          filteredRecommended.map(r => `• *${r.name}* (até ${r.capacity} pessoas): ${r.link}`).join('\n') +
+          `\n\nQuais ${roomsCount} suítes vocês preferem escolher? Assim já monto um orçamento separado para cada quarto!`
+        : null;
       return {
         ok: true,
-        available: result.available === true,
+        available: hasSuitableRoom,
         checkIn: validation.checkIn,
         checkOut: validation.checkOut,
         totalGuests,
+        roomsCount,
+        guestsPerRoom,
         availableRooms: filteredRecommended.map(r => `${r.name} (até ${r.capacity} pessoas)`),
+        allCatalogRoomsAvailable: availRoomNames.length >= ROOM_CATALOG.length,
+        totalAvailableRoomsCount: availRoomNames.length,
+        totalCatalogRoomsCount: ROOM_CATALOG.length,
+        allAvailableRoomNames: availRoomNames,
         alternatives,
-        suggestedReply: formatted,
+        suggestedReply: roomsCount > 1
+          ? multiRoomListText
+          : (alreadyListedInHistory
+            ? 'Você JÁ enviou a lista de suítes recomendadas nesta conversa. NÃO repita o bloco de links! Responda diretamente à pergunta do hóspede usando os campos allCatalogRoomsAvailable / allAvailableRoomNames / availableRooms.'
+            : formatted),
       };
     }
 
@@ -400,6 +515,150 @@ async function executeLlmTool(name, args, ctx) {
       if (!validation.valid) {
         return { ok: false, error: validation.reason };
       }
+      if (isCarnavalPeriod(validation.checkIn, validation.checkOut)) {
+        try { applyCarnavalTag(phoneNumber); } catch (_) {}
+        triggerHandoff(phoneNumber, 'carnaval_2027');
+        toolState.handoffTriggered = true;
+        return { ok: false, handoff: true, error: 'O período de Carnaval (05/02 a 10/02/2027) possui pacote especial e é atendido exclusivamente pela nossa equipe. Informe ao hóspede que ele já foi redirecionado para a equipe.' };
+      }
+
+      // MÚLTIPLAS SUÍTES SEPARADAS (ex.: 2 casais em 2 quartos diferentes -> 1 orçamento para cada suíte + total geral)
+      if (Array.isArray(args.rooms) && args.rooms.length > 1) {
+        const normSuite = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const seenRoomNames = new Set();
+        const parsedEntries = [];
+        let sumAdults = 0, sumChildren = 0;
+
+        for (const entry of args.rooms) {
+          const rObj = roomByName(entry && entry.room);
+          if (!rObj) {
+            return { ok: false, error: `Suíte "${entry && entry.room}" não encontrada no catálogo. Suítes válidas: ${ROOM_CATALOG.map(r => r.name).join(', ')}.` };
+          }
+          if (seenRoomNames.has(rObj.name)) {
+            return { ok: false, error: `A Suíte ${rObj.name} foi selecionada mais de uma vez nas mesmas datas. Escolha suítes diferentes para cada quarto.` };
+          }
+          seenRoomNames.add(rObj.name);
+          const rAdults = Math.max(0, parseInt(entry.adults, 10) || 0);
+          const rChildren = Math.max(0, parseInt(entry.children, 10) || 0);
+          const rAges = Array.isArray(entry.childrenAges) ? entry.childrenAges.map(n => parseInt(n, 10)).filter(n => !isNaN(n) && n >= 0 && n <= 17) : [];
+          if (rChildren > 0 && rAges.length < rChildren) {
+            return { ok: false, error: `Preciso saber a idade das crianças da Suíte ${rObj.name} antes de calcular o valor exato.` };
+          }
+          if (rAdults + rChildren <= 0) {
+            return { ok: false, error: `Informe quantos hóspedes ficarão na Suíte ${rObj.name}.` };
+          }
+          if (rAdults + rChildren > rObj.capacity) {
+            return { ok: false, error: `A Suíte ${rObj.name} comporta no máximo ${rObj.capacity} hóspedes.` };
+          }
+          sumAdults += rAdults;
+          sumChildren += rChildren;
+          parsedEntries.push({ room: rObj, adults: rAdults, children: rChildren, childrenAges: rAges });
+        }
+
+        // Verifica disponibilidade real na HospedInn para todas as suítes escolhidas
+        const availRes = await checkAvailability(validation.checkIn, validation.checkOut, sumAdults + sumChildren);
+        if (!availRes || availRes.error || availRes.available == null) {
+          return { ok: false, error: 'Falha ao confirmar disponibilidade antes da cotação.' };
+        }
+        const liveAvailRooms = Array.isArray(availRes.availableRooms) ? availRes.availableRooms : [];
+        if (availRes.available === false) {
+          return { ok: false, available: false, error: 'Sem disponibilidade para este período.' };
+        }
+        for (const pe of parsedEntries) {
+          const isFree = liveAvailRooms.some(r => normSuite(r).includes(normSuite(pe.room.name)));
+          if (liveAvailRooms.length > 0 && !isFree) {
+            const opts = recommendRooms(pe.adults + pe.children, liveAvailRooms, { allowOversized: false }).map(r => r.name);
+            return {
+              ok: false,
+              error: `A Suíte ${pe.room.name} NÃO está disponível para ${validation.checkIn} a ${validation.checkOut}. Suítes compatíveis disponíveis: ${opts.join(', ') || 'nenhuma'}.`,
+              availableRooms: opts,
+            };
+          }
+        }
+
+        const stMulti = getState(phoneNumber) || {};
+        const isEsMulti = stMulti.language === 'es';
+        const roomQuotes = [];
+        let grandTotal = 0;
+        let nightsRef = 0;
+        for (const pe of parsedEntries) {
+          const q = calculateQuote(validation.checkIn, validation.checkOut, pe.adults, pe.childrenAges, { capacity: pe.room.capacity });
+          if (!q || !q.ok) {
+            return { ok: false, error: (q && q.reason) || `Período fora da tabela de preços para a Suíte ${pe.room.name}.` };
+          }
+          grandTotal += Number(q.total);
+          nightsRef = q.nights;
+          const body = formatQuote(q, {
+            roomName: pe.room.name,
+            roomCapacity: pe.room.capacity,
+            checkIn: validation.checkIn,
+            checkOut: validation.checkOut,
+            adults: pe.adults,
+            childrenAges: pe.childrenAges,
+          });
+          roomQuotes.push({
+            room: pe.room.name,
+            adults: pe.adults,
+            children: pe.children,
+            childrenAges: pe.childrenAges,
+            nights: q.nights,
+            total: q.total,
+            totalFormatted: formatBRL(q.total),
+            formatted: body,
+          });
+        }
+        grandTotal = Math.round(grandTotal * 100) / 100;
+        const combinedRoomNames = parsedEntries.map(pe => pe.room.name).join(' + ');
+        try {
+          updateState(phoneNumber, {
+            checkIn: validation.checkIn,
+            checkOut: validation.checkOut,
+            adults: sumAdults,
+            children: sumChildren,
+            selectedRoom: combinedRoomNames,
+          });
+        } catch (_) {}
+        persistResult(phoneNumber, 'quote', {
+          checkIn: validation.checkIn,
+          checkOut: validation.checkOut,
+          adults: sumAdults,
+          childrenAges: [],
+          room: combinedRoomNames,
+        }, {
+          total: grandTotal,
+          nights: nightsRef,
+          room: combinedRoomNames,
+          multiRoom: true,
+          roomQuotes: roomQuotes.map(rq => ({ room: rq.room, adults: rq.adults, children: rq.children, total: rq.total })),
+        });
+
+        toolState.quoteGenerated = true;
+        toolState.availabilityChecked = true;
+        toolState.available = true;
+
+        const sections = roomQuotes.map((rq, idx) =>
+          `${isEsMulti ? `*Presupuesto ${idx + 1} — Suite ${rq.room}*` : `*Orçamento ${idx + 1} — Suíte ${rq.room}*`}\n${rq.formatted}`
+        ).join('\n\n──────────\n\n');
+        const totalLine = isEsMulti
+          ? `\n\n💳 *Total general (${roomQuotes.length} suites · ${nightsRef} noches): ${formatBRL(grandTotal)}*`
+          : `\n\n💳 *Total geral (${roomQuotes.length} suítes · ${nightsRef} noites): ${formatBRL(grandTotal)}*`;
+        const amenities = isEsMulti
+          ? '\n\n🛏️ *Todas las habitaciones incluyen:*\n❄️ Aire acondicionado\n📺 Televisión\n🥂 Minibar\n\n🏊 ¡La posada también cuenta con piscina y zona de parrilla!\n\n¿Qué les pareció la propuesta?'
+          : '\n\n🛏️ *Todos os quartos incluem:*\n❄️ Ar-condicionado\n📺 Televisão\n🥂 Frigobar\n\n🏊 A pousada também oferece piscina e área de churrasqueira para aproveitar ao máximo sua estadia!\n\nO que vocês acharam da proposta?';
+
+        return {
+          ok: true,
+          multiRoom: true,
+          rooms: roomQuotes,
+          checkIn: validation.checkIn,
+          checkOut: validation.checkOut,
+          nights: nightsRef,
+          total: grandTotal,
+          totalFormatted: formatBRL(grandTotal),
+          formattedQuote: `${sections}${totalLine}${amenities}`,
+        };
+      }
+
       const chosenRoom = roomByName(args.room);
       if (!chosenRoom) {
         return { ok: false, error: `Suíte "${args.room}" não encontrada no catálogo. Suítes válidas: ${ROOM_CATALOG.map(r => r.name).join(', ')}.` };
@@ -454,12 +713,19 @@ async function executeLlmTool(name, args, ctx) {
       const targetNorm = normSuite(chosenRoom.name);
       const isRoomActuallyAvailable = liveAvailableRooms.some(r => normSuite(r).includes(targetNorm));
       if (liveAvailableRooms.length > 0 && !isRoomActuallyAvailable) {
-        const realOpts = recommendRooms(totalGuests, liveAvailableRooms, { allowOversized: true }).map(r => r.name);
+        const realOpts = recommendRooms(totalGuests, liveAvailableRooms, { allowOversized: false }).map(r => r.name);
         logWarn('[orchestrator] Blocked quote for unavailable suite', { phoneNumber, requestedRoom: chosenRoom.name, availableRooms: liveAvailableRooms });
+        if (!realOpts.length) {
+          return {
+            ok: false,
+            error: `A Suíte ${chosenRoom.name} NÃO está disponível para ${validation.checkIn} a ${validation.checkOut} e não há outras suítes do porte adequado para ${totalGuests} pessoa(s) nessas datas. Ofereça datas próximas.`,
+            availableRooms: [],
+          };
+        }
         return {
           ok: false,
-          error: `A Suíte ${chosenRoom.name} NÃO está disponível para ${validation.checkIn} a ${validation.checkOut}. Suítes REALMENTE disponíveis no Hospedin: ${(realOpts.length ? realOpts : liveAvailableRooms).join(', ')}. Ofereça e cote SOMENTE uma dessas suítes disponíveis.`,
-          availableRooms: realOpts.length ? realOpts : liveAvailableRooms,
+          error: `A Suíte ${chosenRoom.name} NÃO está disponível para ${validation.checkIn} a ${validation.checkOut}. Suítes compatíveis REALMENTE disponíveis no Hospedin: ${realOpts.join(', ')}. Ofereça e cote SOMENTE uma dessas suítes disponíveis.`,
+          availableRooms: realOpts,
         };
       }
 
@@ -493,6 +759,197 @@ async function executeLlmTool(name, args, ctx) {
         total: quote.total,
         totalFormatted: formatBRL(quote.total),
         formattedQuote: quote.content,
+      };
+    }
+
+    if (name === 'check_half_day') {
+      const curState = getState(phoneNumber) || {};
+      const hdType = ['early_checkin', 'late_checkout', 'both'].includes(args.type) ? args.type : 'early_checkin';
+      const rawIn = args.checkIn || curState.checkIn;
+      const rawOut = args.checkOut || curState.checkOut;
+      if (!rawIn || !rawOut) {
+        return {
+          ok: false,
+          error: 'Para verificar a disponibilidade da meia diária, preciso primeiro saber as datas de check-in e check-out da reserva (pois precisamos checar a noite anterior para early check-in às 08:00 ou a noite seguinte para late check-out até 20:00).',
+        };
+      }
+      const validation = validateDates(rawIn, rawOut);
+      if (!validation.valid) {
+        return { ok: false, error: validation.reason };
+      }
+      const cin = validation.checkIn;
+      const cout = validation.checkOut;
+      const shiftIso = (iso, days) => {
+        const d = new Date(`${iso}T12:00:00Z`);
+        d.setUTCDate(d.getUTCDate() + days);
+        return d.toISOString().slice(0, 10);
+      };
+      const prevDay = shiftIso(cin, -1);
+      const nextDay = shiftIso(cout, 1);
+
+      const adults = curState.adults != null ? curState.adults : 2;
+      const children = curState.children != null ? curState.children : 0;
+      const childrenAges = Array.isArray(curState.childrenAges) ? curState.childrenAges : [];
+      const totalGuests = Math.max(1, adults + children);
+      const chosenRoom = roomByName(args.room || curState.selectedRoom);
+      const normSuite = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+      const checks = [];
+      if (hdType === 'early_checkin' || hdType === 'both') {
+        if (isCarnavalPeriod(prevDay, cin)) {
+          try { applyCarnavalTag(phoneNumber); } catch (_) {}
+          triggerHandoff(phoneNumber, 'carnaval_2027');
+          toolState.handoffTriggered = true;
+          return { ok: false, handoff: true, error: 'A noite anterior necessária para o early check-in toca o período de Carnaval (05/02 a 10/02/2027). Encaminhado para a equipe.' };
+        }
+        const avEarly = await checkAvailability(prevDay, cin, totalGuests);
+        if (!avEarly || avEarly.error || avEarly.available == null) {
+          return { ok: false, error: 'Falha ao consultar a disponibilidade da noite anterior na HospedInn.' };
+        }
+        const roomsEarly = Array.isArray(avEarly.availableRooms) ? avEarly.availableRooms : [];
+        const suiteFreeEarly = chosenRoom
+          ? roomsEarly.some(r => normSuite(r).includes(normSuite(chosenRoom.name)))
+          : (avEarly.available === true && recommendRooms(totalGuests, roomsEarly).length > 0);
+        checks.push({
+          kind: 'early_checkin',
+          lockFrom: prevDay,
+          lockTo: cin,
+          available: avEarly.available === true && suiteFreeEarly,
+          otherSuitableRooms: recommendRooms(totalGuests, roomsEarly).map(r => r.name),
+        });
+      }
+
+      if (hdType === 'late_checkout' || hdType === 'both') {
+        if (isCarnavalPeriod(cout, nextDay)) {
+          try { applyCarnavalTag(phoneNumber); } catch (_) {}
+          triggerHandoff(phoneNumber, 'carnaval_2027');
+          toolState.handoffTriggered = true;
+          return { ok: false, handoff: true, error: 'A noite seguinte necessária para o late check-out toca o período de Carnaval (05/02 a 10/02/2027). Encaminhado para a equipe.' };
+        }
+        const avLate = await checkAvailability(cout, nextDay, totalGuests);
+        if (!avLate || avLate.error || avLate.available == null) {
+          return { ok: false, error: 'Falha ao consultar a disponibilidade da noite seguinte na HospedInn.' };
+        }
+        const roomsLate = Array.isArray(avLate.availableRooms) ? avLate.availableRooms : [];
+        const suiteFreeLate = chosenRoom
+          ? roomsLate.some(r => normSuite(r).includes(normSuite(chosenRoom.name)))
+          : (avLate.available === true && recommendRooms(totalGuests, roomsLate).length > 0);
+        checks.push({
+          kind: 'late_checkout',
+          lockFrom: cout,
+          lockTo: nextDay,
+          available: avLate.available === true && suiteFreeLate,
+          otherSuitableRooms: recommendRooms(totalGuests, roomsLate).map(r => r.name),
+        });
+      }
+
+      const allAvailable = checks.every(c => c.available);
+      toolState.availabilityChecked = true;
+
+      // Calcula exatamente 50% do valor de 1 diária ofertada
+      const prevQuote = curState.lastQuote && (curState.lastQuote.result || curState.lastQuote);
+      let baseTotal = null;
+      let baseNights = null;
+      if (prevQuote && prevQuote.baseTotal != null && prevQuote.nights > 0) {
+        baseTotal = Number(prevQuote.baseTotal);
+        baseNights = Number(prevQuote.nights);
+      } else if (prevQuote && prevQuote.total != null && prevQuote.nights > 0) {
+        baseTotal = Number(prevQuote.total);
+        baseNights = Number(prevQuote.nights);
+      } else if (chosenRoom) {
+        const qCalc = calculateQuote(cin, cout, adults, childrenAges, { capacity: chosenRoom.capacity });
+        if (qCalc && qCalc.ok && qCalc.nights > 0) {
+          baseTotal = Number(qCalc.total);
+          baseNights = Number(qCalc.nights);
+        }
+      }
+
+      const nightlyRate = (baseTotal != null && baseNights > 0) ? (baseTotal / baseNights) : null;
+      const halfDayUnitFee = nightlyRate != null ? Math.round(nightlyRate * 50) / 100 : null;
+      const halfDayTotalFee = halfDayUnitFee != null
+        ? (hdType === 'both' ? Math.round(halfDayUnitFee * 200) / 100 : halfDayUnitFee)
+        : null;
+      const newTotal = (baseTotal != null && halfDayTotalFee != null)
+        ? Math.round((baseTotal + halfDayTotalFee) * 100) / 100
+        : null;
+
+      const fmtBR = (iso) => { const p = String(iso).split('-'); return p.length === 3 ? `${p[2]}/${p[1]}` : iso; };
+
+      if (!allAvailable) {
+        const blocked = checks.filter(c => !c.available);
+        return {
+          ok: true,
+          available: false,
+          type: hdType,
+          room: chosenRoom ? chosenRoom.name : null,
+          blockedChecks: blocked.map(b => ({
+            kind: b.kind,
+            lockNight: `${fmtBR(b.lockFrom)}→${fmtBR(b.lockTo)}`,
+            otherSuitableRooms: b.otherSuitableRooms,
+          })),
+          message: `Infelizmente ${chosenRoom ? `a Suíte ${chosenRoom.name}` : 'o período'} não tem disponibilidade livre na noite adjacente (${blocked.map(b => `${fmtBR(b.lockFrom)}→${fmtBR(b.lockTo)}`).join(', ')}) para travar a meia diária sem conflito. Explique com gentileza que temos outra reserva colada nessa data, ofereça manter o horário padrão (check-in 14:00 / check-out 12:00) ou verificar outra suíte disponível.`,
+        };
+      }
+
+      // Disponível! Registra no estado, atualiza total do orçamento (para o Pix 50% já refletir) e anota trava para a equipe
+      toolState.quoteGenerated = true;
+      const lockSummary = checks.map(c =>
+        c.kind === 'early_checkin'
+          ? `Early Check-in 08h (travar ${fmtBR(c.lockFrom)}→${fmtBR(c.lockTo)})`
+          : `Late Check-out 20h (travar ${fmtBR(c.lockFrom)}→${fmtBR(c.lockTo)})`
+      ).join(' + ');
+
+      try {
+        updateState(phoneNumber, {
+          halfDay: {
+            type: hdType,
+            unitFee: halfDayUnitFee,
+            totalFee: halfDayTotalFee,
+            lockNights: checks.map(c => ({ kind: c.kind, from: c.lockFrom, to: c.lockTo })),
+            checkInTime: (hdType === 'early_checkin' || hdType === 'both') ? '08:00' : '14:00',
+            checkOutTime: (hdType === 'late_checkout' || hdType === 'both') ? '20:00' : '12:00',
+          },
+        });
+        if (newTotal != null && chosenRoom) {
+          persistResult(phoneNumber, 'quote', {
+            checkIn: cin,
+            checkOut: cout,
+            adults,
+            childrenAges,
+            room: chosenRoom.name,
+          }, {
+            total: newTotal,
+            baseTotal,
+            halfDayFee: halfDayTotalFee,
+            halfDayType: hdType,
+            nights: baseNights,
+            room: chosenRoom.name,
+          });
+        }
+        const prevNotes = curState.notes ? curState.notes + '\n' : '';
+        const hdNote = `[Meia Diária] ${lockSummary}${halfDayTotalFee != null ? ` · +${formatBRL(halfDayTotalFee)}` : ''}${newTotal != null ? ` (Novo total: ${formatBRL(newTotal)})` : ''}`;
+        if (!prevNotes.includes(hdNote)) {
+          setConversationNotes(phoneNumber, (prevNotes + hdNote).trim());
+        }
+      } catch (_) {}
+
+      return {
+        ok: true,
+        available: true,
+        type: hdType,
+        room: chosenRoom ? chosenRoom.name : null,
+        checkInTime: (hdType === 'early_checkin' || hdType === 'both') ? '08:00' : '14:00',
+        checkOutTime: (hdType === 'late_checkout' || hdType === 'both') ? '20:00' : '12:00',
+        lockNights: checks.map(c => `${fmtBR(c.lockFrom)}→${fmtBR(c.lockTo)}`),
+        halfDayUnitFee,
+        halfDayUnitFeeFormatted: halfDayUnitFee != null ? formatBRL(halfDayUnitFee) : null,
+        halfDayTotalFee,
+        halfDayTotalFeeFormatted: halfDayTotalFee != null ? formatBRL(halfDayTotalFee) : null,
+        baseTotal,
+        baseTotalFormatted: baseTotal != null ? formatBRL(baseTotal) : null,
+        newTotal,
+        newTotalFormatted: newTotal != null ? formatBRL(newTotal) : null,
+        note: 'Meia diária confirmada como disponível na HospedInn! Informe ao hóspede o horário liberado (check-in a partir das 08:00 e/ou check-out até as 20:00), o valor exato da meia diária (50% de 1 diária) e o novo valor total da estadia.',
       };
     }
 
@@ -739,7 +1196,9 @@ function detectAudio(text) {
 }
 
 function extractDates(text) {
-  const normalized = normalizeMonthTypos(text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''));
+  const rawNorm = normalizeMonthTypos(text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+  // Separa dia colado no nome/abreviação do mês (ex.: "31dez até 3jan" -> "31 de dez ate 3 de jan")
+  const normalized = rawNorm.replace(/\b(\d{1,2})\s*(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\b/gi, '$1 de $2');
   const currentYear = new Date().getFullYear();
 
   // Pattern 1: "de DD a DD de MES [de YYYY]"
@@ -924,7 +1383,21 @@ function validateDates(checkIn, checkOut) {
   if (outDate <= inDate) {
     return { valid: false, reason: 'A data de saída precisa ser depois da entrada. Pode ajustar?' };
   }
-  return { valid: true, checkIn: toISO(inDate), checkOut: toISO(outDate) };
+
+  const finalIn = toISO(inDate);
+  const finalOut = toISO(outDate);
+  const nights = Math.round((outDate.getTime() - inDate.getTime()) / 86400000);
+  const { minNights, seasonLabel } = getMinNightsForPeriod(finalIn, finalOut);
+  if (minNights > 1 && nights < minNights) {
+    return {
+      valid: false,
+      minNightsViolation: true,
+      minNights,
+      seasonLabel,
+      reason: `Para ${seasonLabel ? `*${seasonLabel}*` : 'esse período'}, trabalhamos com o mínimo de *${minNights} diárias*. Gostaria de estender a estadia para ${minNights} noites para eu verificar a disponibilidade certinha para você?`,
+    };
+  }
+  return { valid: true, checkIn: finalIn, checkOut: finalOut };
 }
 
 // Cliente pedindo valor: só responde com cotação real, nunca com estimativa.
@@ -1016,10 +1489,14 @@ function buildQuoteReply({ history, checkIn, checkOut, room, state }) {
     adults,
     childrenAges,
   });
-  const amenities = '\n\n🛏️ *Todos os quartos incluem:*\n❄️ Ar-condicionado\n📺 Televisão\n🥂 Frigobar\n\n🏊 A pousada também oferece piscina e área de churrasqueira para aproveitar ao máximo sua estadia!';
+  const isEsQuote = s.language === 'es';
+  const amenities = isEsQuote
+    ? '\n\n🛏️ *Todas las habitaciones incluyen:*\n❄️ Aire acondicionado\n📺 Televisión\n🥂 Minibar\n\n🏊 ¡La posada también cuenta con piscina y zona de parrilla para disfrutar al máximo tu estadía!'
+    : '\n\n🛏️ *Todos os quartos incluem:*\n❄️ Ar-condicionado\n📺 Televisão\n🥂 Frigobar\n\n🏊 A pousada também oferece piscina e área de churrasqueira para aproveitar ao máximo sua estadia!';
+  const closingQ = isEsQuote ? '\n\n¿Qué te pareció la propuesta?' : '\n\nO que você achou da proposta?';
   return {
     ok: true,
-    content: `${body}${amenities}\n\nO que você achou da proposta?`,
+    content: `${body}${amenities}${closingQ}`,
     total: quote.total,
     roomsTotal: quote.roomsTotal,
     extrasPerNight: quote.extrasPerNight,
@@ -1135,61 +1612,83 @@ async function findAlternativeDates(checkIn, checkOut, totalGuests) {
   return alternatives.sort((a, b) => a.checkIn.localeCompare(b.checkIn));
 }
 
-function formatAvailabilityReply(result, checkIn, checkOut, totalGuests, selectedRoom = null, alternatives = []) {
+function formatAvailabilityReply(result, checkIn, checkOut, totalGuests, selectedRoom = null, alternatives = [], lang = 'pt') {
   if (!result || result.error) {
     return null;
   }
+  const isEs = lang === 'es';
   const fmtDate = (iso) => { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; };
 
   if (result.available === true) {
-    // Recomenda suítes do catálogo baseadas no perfil (best fit)
     const availableRoomNames = result.availableRooms && Array.isArray(result.availableRooms) ? result.availableRooms : null;
-    // Se o cliente já escolheu uma suíte, filtra apenas ela (se disponível) em vez de listar todas
-    // C2: selectedRoom pode chegar como objeto do catálogo (novo) ou string (chamadas legadas).
     const selectedRoomName = selectedRoom && typeof selectedRoom === 'object' ? selectedRoom.name : selectedRoom;
     const recommended = selectedRoomName && availableRoomNames && availableRoomNames.some(n => n.toLowerCase() === selectedRoomName.toLowerCase())
       ? recommendRooms(totalGuests, [selectedRoomName], { allowOversized: true })
       : recommendRooms(totalGuests, availableRoomNames);
-    // Quantidade de quartos exibida deve refletir APENAS as suítes compatíveis com o grupo,
-    // não o total bruto da API (que inclui suítes pequenas demais para o grupo)
     const compatibleCount = recommended.length;
-    let roomInfo = 'Temos disponibilidade para essas datas!';
+    let roomInfo = isEs ? '¡Tenemos disponibilidad para esas fechas!' : 'Temos disponibilidade para essas datas!';
     if (compatibleCount > 0) {
-      const label = compatibleCount === 1 ? 'opção de suíte' : 'opções de suítes';
-      roomInfo = `Temos *${compatibleCount} ${label}* que comportam seu grupo para esse período`;
+      if (isEs) {
+        const label = compatibleCount === 1 ? 'opción de suite' : 'opciones de suites';
+        roomInfo = `Tenemos *${compatibleCount} ${label}* ideales para tu grupo en ese período`;
+      } else {
+        const label = compatibleCount === 1 ? 'opção de suíte' : 'opções de suítes';
+        roomInfo = `Temos *${compatibleCount} ${label}* que comportam seu grupo para esse período`;
+      }
     } else if (result.roomCount && result.roomCount > 0) {
-      // Fallback: se nenhuma suíte do catálogo atende mas há disponibilidade na API
-      roomInfo = `Temos disponibilidade, mas preciso verificar uma suíte adequada para ${totalGuests || 'seu'} grupo`;
+      roomInfo = isEs
+        ? `Tenemos disponibilidad, pero necesito confirmar la mejor suite para ${totalGuests || 'tu'} grupo`
+        : `Temos disponibilidade, mas preciso verificar uma suíte adequada para ${totalGuests || 'seu'} grupo`;
     }
-    let reply = `Que ótima notícia! ${roomInfo}`;
+    let reply = isEs ? `¡Qué excelente noticia! ${roomInfo}` : `Que ótima notícia! ${roomInfo}`;
     if (recommended.length > 0) {
-      reply += '\n\n🏡 *Recomendações para você:*';
+      reply += isEs ? '\n\n🏡 *Recomendaciones para vos:*' : '\n\n🏡 *Recomendações para você:*';
       recommended.forEach((r) => {
-        reply += `\n• *${r.name}* (até ${r.capacity} pessoas): ${r.link}`;
+        reply += isEs
+          ? `\n• *${r.name}* (hasta ${r.capacity} personas): ${r.link}`
+          : `\n• *${r.name}* (até ${r.capacity} pessoas): ${r.link}`;
       });
-      reply += '\n\nQual dessas opções combina mais com você? Pode escolher pelo link ou me dizer o nome da suíte que prefere!';
+      reply += isEs
+        ? '\n\n¿Cuál de estas opciones te gusta más? ¡Podés mirar los enlaces o decirme el nombre de la suite que preferís!'
+        : '\n\nQual dessas opções combina mais com você? Pode escolher pelo link ou me dizer o nome da suíte que prefere!';
+      if (!selectedRoomName && totalGuests >= 4) {
+        reply += isEs
+          ? '\n_(Si son parejas y prefieren hospedarse en suites separadas, avisame y les paso opciones para cada pareja con un presupuesto separado por habitación.)_'
+          : '\n_(Se forem casais e preferirem ficar em suítes separadas, é só me avisar que eu mostro as suítes de casal e monto um orçamento separado para cada quarto!)_';
+      }
     } else {
-      // Separador consistente para permitir divisão multi_reply mesmo sem recomendações
-      reply += '\n\nGostaria que eu verificasse alguma suíte específica ou prefere que eu recomende as melhores opções para seu grupo?';
+      reply += isEs
+        ? '\n\n¿Querés que revise alguna suite en particular o preferís que te recomiende las mejores opciones para tu grupo?'
+        : '\n\nGostaria que eu verificasse alguma suíte específica ou prefere que eu recomende as melhores opções para seu grupo?';
     }
     return reply;
   }
   if (result.available === false) {
     const nightsCount = Math.max(1, Math.round((new Date(checkOut + 'T12:00:00') - new Date(checkIn + 'T12:00:00')) / 86400000));
-    let reply = `Poxa, nesse período (${fmtDate(checkIn)} a ${fmtDate(checkOut)}) estamos com lotação máxima 😔`;
+    let reply = isEs
+      ? `¡Qué pena! Para ese período (${fmtDate(checkIn)} al ${fmtDate(checkOut)}) estamos completos 😔`
+      : `Poxa, nesse período (${fmtDate(checkIn)} a ${fmtDate(checkOut)}) estamos com lotação máxima 😔`;
     if (Array.isArray(alternatives) && alternatives.length > 0) {
-      reply += `\n\nMas tenho boas notícias! Encontrei disponibilidade mantendo suas *${nightsCount} ${nightsCount === 1 ? 'diária' : 'diárias'}* nestas datas próximas:`;
+      reply += isEs
+        ? `\n\n¡Pero tengo buenas noticias! Encontré disponibilidad manteniendo tus *${nightsCount} ${nightsCount === 1 ? 'noche' : 'noches'}* en estas fechas cercanas:`
+        : `\n\nMas tenho boas notícias! Encontrei disponibilidade mantendo suas *${nightsCount} ${nightsCount === 1 ? 'diária' : 'diárias'}* nestas datas próximas:`;
       alternatives.forEach((alt, idx) => {
-        const prefix = alternatives.length > 1 ? `Opção ${idx + 1}: ` : '';
-        reply += `\n🗓️ ${prefix}${fmtDate(alt.checkIn)} a ${fmtDate(alt.checkOut)}`;
+        const prefix = alternatives.length > 1 ? (isEs ? `Opción ${idx + 1}: ` : `Opção ${idx + 1}: `) : '';
+        reply += `\n🗓️ ${prefix}${fmtDate(alt.checkIn)} ${isEs ? 'al' : 'a'} ${fmtDate(alt.checkOut)}`;
       });
-      reply += '\n\nAlguma dessas opções funciona para você? 😊';
+      reply += isEs
+        ? '\n\n¿Alguna de estas opciones te sirve? 😊'
+        : '\n\nAlguma dessas opções funciona para você? 😊';
     } else {
-      reply += '\n\nMas não desanime! Posso verificar outras datas para você. Qual seria sua segunda opção? 🗓️';
+      reply += isEs
+        ? '\n\n¡Pero no te preocupes! Puedo consultar otras fechas para vos. ¿Cuál sería tu segunda opción? 🗓️'
+        : '\n\nMas não desanime! Posso verificar outras datas para você. Qual seria sua segunda opção? 🗓️';
     }
     return reply;
   }
-  return 'Ops, tive um probleminha para consultar a disponibilidade agora 😅 Mas não se preocupe! Um colega nosso pode verificar rapidinho. Pode me dizer suas datas preferidas?';
+  return isEs
+    ? 'Ups, tuve un pequeño problema para consultar la disponibilidad ahora 😅 ¡Pero no te preocupes! Alguien de nuestro equipo puede verificarlo enseguida. ¿Me confirmás tus fechas preferidas?'
+    : 'Ops, tive um probleminha para consultar a disponibilidade agora 😅 Mas não se preocupe! Um colega nosso pode verificar rapidinho. Pode me dizer suas datas preferidas?';
 }
 
 const POUSADA_ADDRESS_LINE = 'Praça Bandeira, 10 - Passagem, Cabo Frio - RJ';
@@ -1249,16 +1748,20 @@ function escalateToAiReview(phoneNumber, { incidentType, reason, userMessage = '
 async function handoffAfterFailure(phoneNumber, reason) {
   logWarn('[orchestrator] Availability check failed, handing off to human', { phoneNumber, reason });
   const lastUser = [...getHistory(phoneNumber)].reverse().find(m => m.role === 'user');
+  const stFail = getState(phoneNumber);
+  const failMsg = (stFail && stFail.language === 'es')
+    ? '¡Ups! Nuestro sistema de reservas tuvo una pequeña demora 😴 Ya llamé a alguien de nuestro equipo para continuar desde aquí y confirmarte tus fechas, suites y valores con exactitud. ¡Un instante! 💛'
+    : HANDOFF_FAILURE_MESSAGE;
   escalateToAiReview(phoneNumber, {
     incidentType: 'erro_hospedinn',
     reason: `Falha técnica ao consultar disponibilidade/cotação (${reason})`,
     userMessage: lastUser ? lastUser.content : '',
-    aiReply: HANDOFF_FAILURE_MESSAGE,
+    aiReply: failMsg,
     suggestion: 'Verificar conectividade/credenciais da HospedInn ou período fora da tabela de preços.',
   });
-  appendMessage(phoneNumber, 'assistant', HANDOFF_FAILURE_MESSAGE);
+  appendMessage(phoneNumber, 'assistant', failMsg);
   await humanDelay();
-  return { type: 'reply', content: HANDOFF_FAILURE_MESSAGE };
+  return { type: 'reply', content: failMsg };
 }
 
 async function processMessage(phoneNumber, incomingText, pushName, options = {}) {
@@ -1432,6 +1935,114 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     }
   }
 
+  // CARNAVAL 2027 (05/02/2027 a 10/02/2027): qualquer menção ao Carnaval ou datas que toquem o período vai direto para a equipe
+  {
+    const stCarn = getState(phoneNumber) || {};
+    const carnInRaw = (datePartial && datePartial.checkIn) || stCarn.checkIn;
+    const carnOutRaw = (datePartial && datePartial.checkOut) || stCarn.checkOut;
+    let carnIn = carnInRaw, carnOut = carnOutRaw;
+    if (carnInRaw && carnOutRaw) {
+      const valCarn = validateDates(carnInRaw, carnOutRaw);
+      if (valCarn && valCarn.checkIn) carnIn = valCarn.checkIn;
+      if (valCarn && valCarn.checkOut) carnOut = valCarn.checkOut;
+    }
+    const isCarnText = CARNAVAL_TEXT_PATTERN.test(cleanText);
+    const isCarnDates = !!(datePartial && isCarnavalPeriod(carnIn, carnOut));
+    if (isCarnText || isCarnDates) {
+      const carnIsEs = stCarn.language === 'es' || (!stCarn.language && detectSpanish(cleanText));
+      return await routeCarnavalToTeam(phoneNumber, isCarnText ? 'text_carnaval' : `dates_${carnIn}_${carnOut}`, carnIsEs);
+    }
+  }
+
+  // FASE 0.5 — Detecção de idioma (Espanhol / Português) mantendo a mesma jornada comercial
+  const langState = getState(phoneNumber) || {};
+  const explicitSwitch = detectExplicitLanguageSwitch(cleanText);
+  if (explicitSwitch && explicitSwitch !== langState.language) {
+    try { updateState(phoneNumber, { language: explicitSwitch, languageAsked: true }); } catch (_) {}
+    langState.language = explicitSwitch;
+    langState.languageAsked = true;
+    logInfo('[orchestrator] Language switched explicitly by guest', { phoneNumber, language: explicitSwitch });
+  } else if (langState.languageAsked && !langState.language) {
+    // Hóspede respondeu à pergunta de idioma ("español" ou "portugués")
+    const chosenLang = parseLanguageChoice(cleanText) || (detectSpanish(cleanText) ? 'es' : 'pt');
+    try { updateState(phoneNumber, { language: chosenLang }); } catch (_) {}
+    langState.language = chosenLang;
+    logInfo('[orchestrator] Language preference confirmed by guest', { phoneNumber, language: chosenLang });
+
+    // Se a mensagem foi basicamente a escolha do idioma (sem novos dados extras), já engata na mesma jornada!
+    const isShortChoiceOnly = cleanText.trim().length <= 45 && !datePartial && !roomPartial && guestPartial.adults === undefined;
+    if (isShortChoiceOnly && !langState.regionAsked) {
+      try { updateState(phoneNumber, { regionAsked: true }); } catch (_) {}
+      const followUp = chosenLang === 'es'
+        ? '¡Perfecto, seguimos en español! 😊\n\nAntes de verificar la disponibilidad, contame una cosa: ¿ya conocés nuestra región aquí en Cabo Frio?'
+        : 'Perfeito, seguimos em português! 😊\n\nAntes de verificar a disponibilidade, me diz uma coisa: você já conhece nossa região aqui em Cabo Frio?';
+      appendMessage(phoneNumber, 'assistant', followUp);
+      await humanDelay();
+      return { type: 'reply', content: followUp };
+    }
+  } else if (!langState.language && !langState.languageAsked && detectSpanish(cleanText)) {
+    // Primeira detecção de espanhol: pergunta se prefere continuar em espanhol ou português
+    try { updateState(phoneNumber, { languageAsked: true }); } catch (_) {}
+    logInfo('[orchestrator] Spanish detected — asking guest language preference', { phoneNumber });
+    const langQ = buildLanguageQuestion();
+    appendMessage(phoneNumber, 'assistant', langQ);
+    await humanDelay();
+    return { type: 'reply', content: langQ };
+  }
+  const currentLang = (langState.language === 'es') ? 'es' : 'pt';
+  const isEs = currentLang === 'es';
+
+  // PERGUNTA DE ACOMPANHAMENTO "TODOS OS QUARTOS ESTÃO DISPONÍVEIS?" (ex.: hóspede que já recebeu a lista recomendada):
+  // Responde de forma direta e natural sem repetir o mesmo bloco de links!
+  const ASK_ALL_ROOMS_PATTERN = /(?:todos?\s+os?\s+(?:quartos?|su[ií]tes?)|todas?\s+(?:as|las)\s+(?:su[ií]tes?|habitaciones?)|quais?\s+(?:outros?|outras?|s[aã]o\s+os)\s+(?:quartos?|su[ií]tes?)|tem\s+(?:mais\s+)?(?:algum|outros?|outras?)\s+(?:quartos?|su[ií]tes?)|est[aã]o\s+todos?\s+dispon[ií]veis?|est[aá]n\s+tod[oa]s?\s+disponibles?)/i;
+  if (ASK_ALL_ROOMS_PATTERN.test(cleanText)) {
+    const stAll = getState(phoneNumber) || {};
+    const availRes = stAll.lastAvailability && stAll.lastAvailability.result;
+    const availParams = stAll.lastAvailability && stAll.lastAvailability.params;
+    const cachedRooms = availRes && Array.isArray(availRes.availableRooms) ? availRes.availableRooms : [];
+    const alreadySentList = getHistory(phoneNumber).some(
+      m => m.role === 'assistant' && /wa\.me\/p\/|recomenda[cç][oõ]es\s+para\s+voc[eê]|recomendaciones\s+para\s+vos/i.test(String(m.content || ''))
+    );
+    if (availRes && availRes.available === true && cachedRooms.length > 0 && alreadySentList) {
+      const cinIso = (availParams && availParams.checkIn) || stAll.checkIn || '';
+      const coutIso = (availParams && availParams.checkOut) || stAll.checkOut || '';
+      const fmtShort = (iso) => { const p = String(iso).split('-'); return p.length === 3 ? `${p[2]}/${p[1]}` : iso; };
+      const periodTxt = (cinIso && coutIso) ? `${fmtShort(cinIso)} ${isEs ? 'al' : 'a'} ${fmtShort(coutIso)}` : (isEs ? 'esas fechas' : 'essas datas');
+      const totalG = (stAll.adults || 0) + (stAll.children || 0) || (availParams && availParams.guests) || 2;
+      const recRooms = recommendRooms(totalG, cachedRooms);
+      const recNamesSet = new Set(recRooms.map(r => r.name.toLowerCase()));
+      const normR = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const catalogAvail = ROOM_CATALOG.filter(r => cachedRooms.some(cr => normR(cr).includes(normR(r.name))));
+      const otherAvail = catalogAvail.filter(r => !recNamesSet.has(r.name.toLowerCase()));
+      const allFree = catalogAvail.length >= ROOM_CATALOG.length;
+
+      let directReply;
+      if (allFree) {
+        const otherList = otherAvail.map(r => `${r.name} (${isEs ? 'hasta' : 'até'} ${r.capacity} ${isEs ? 'personas' : 'pessoas'})`).join(', ');
+        if (isEs) {
+          directReply = `¡Sí! Del ${periodTxt}, todas nuestras ${ROOM_CATALOG.length} suites están disponibles. Te destaqué esas ${recRooms.length} opciones arriba porque son las más indicadas para tu grupo` +
+            (otherList ? `, pero también están libres las suites más grandes (${otherList})` : '') +
+            '. Si ya conocés alguna en particular y querés cotizarla, ¡decime cuál preferís y te paso el valor!';
+        } else {
+          directReply = `Sim! Para ${periodTxt}, todas as nossas ${ROOM_CATALOG.length} suítes estão disponíveis. Eu destaquei aquelas ${recRooms.length} opções acima porque são as mais indicadas para o seu grupo` +
+            (otherList ? `, mas também estão livres as suítes maiores (${otherList})` : '') +
+            '. Se você já conhece alguma específica e quiser cotar, é só me dizer qual prefere que eu passo o valor!';
+        }
+      } else {
+        const availNames = catalogAvail.map(r => r.name).join(', ');
+        if (isEs) {
+          directReply = `Para ${periodTxt} no están todas libres — en total tenemos ${catalogAvail.length} de nuestras ${ROOM_CATALOG.length} suites disponibles (${availNames}). ¿De cuál te gustaría que te arme el presupuesto?`;
+        } else {
+          directReply = `Para ${periodTxt} não estão todas livres — no total temos ${catalogAvail.length} das nossas ${ROOM_CATALOG.length} suítes disponíveis (${availNames}). De qual delas você gostaria que eu fizesse o orçamento?`;
+        }
+      }
+      logInfo('[orchestrator] Answered follow-up "all rooms available?" directly without repeating link list', { phoneNumber, allFree, availableCount: catalogAvail.length });
+      appendMessage(phoneNumber, 'assistant', directReply);
+      await humanDelay();
+      return { type: 'reply', content: directReply };
+    }
+  }
+
   // Contexto da conversa para respostas opcionais sobre localização/região.
   const historyForRegion = getHistory(phoneNumber);
   const fullHistoryForLocation = getFullHistory(phoneNumber);
@@ -1466,16 +2077,18 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
   // Resposta numérica pura para "quantas pessoas vão se hospedar?" (ex: "2" ou "4 pessoas" sem dizer adultos/crianças):
   // evita assumir "2 adultos" e depois perguntar se há crianças extras; filtra logo se todos são adultos ou se há crianças no grupo!
   const lastAssistantBeforeGuests = [...historyForRegion].reverse().find(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]');
-  const bareGuestNumMatch = cleanText.trim().match(/^(\d{1,2})(?:\s*pessoas?)?$/i);
+  const bareGuestNumMatch = cleanText.trim().match(/^(\d{1,2})(?:\s*(?:pessoas?|personas?))?$/i);
   if (
     bareGuestNumMatch &&
     lastAssistantBeforeGuests &&
-    /quantas\s+pessoas|adultos\s+e\s+crian[cç]as/i.test(lastAssistantBeforeGuests.content) &&
-    !/adulto|crian[cç]a/i.test(cleanText)
+    /quantas\s+pessoas|adultos\s+e\s+crian[cç]as|cu[aá]ntas\s+personas|adultos\s+y\s+ni[nñ]os/i.test(lastAssistantBeforeGuests.content) &&
+    !/adulto|crian[cç]a|ni[nñ][oa]/i.test(cleanText)
   ) {
     const nPeople = parseInt(bareGuestNumMatch[1], 10);
     if (nPeople >= 2 && nPeople <= 15) {
-      const clarifyGuests = `Anotado, ${nPeople} pessoas! São ${nPeople} adultos ou há alguma criança entre vocês?`;
+      const clarifyGuests = isEs
+        ? `¡Anotado, ${nPeople} personas! ¿Son ${nPeople} adultos o viaja algún niño con ustedes?`
+        : `Anotado, ${nPeople} pessoas! São ${nPeople} adultos ou há alguma criança entre vocês?`;
       logInfo('[orchestrator] Bare guest count received — clarifying adults vs children', { phoneNumber, nPeople });
       appendMessage(phoneNumber, 'assistant', clarifyGuests);
       return { type: 'reply', content: clarifyGuests };
@@ -1629,9 +2242,11 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
   const lastAssistantText = [...historyForRegion].reverse().find(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]');
   // P2: Resposta à pergunta de região inclui confirmações E negações contextuais
   // "ainda não", "não conheço", "primeira vez" são respostas válidas quando o assistente perguntou sobre a região
-  const regionQuestionPattern = /j[aá]\s+conhece|conhece\s+(?:a\s+)?(?:nossa\s+)?regi[aã]o|j[aá]\s+esteve|conhece\s+(?:a\s+)?pousada/i;
-  const negativeRegionAnswer = /^(?:n[aã]o(?:\b|[,!.])|ainda\s+n[aã]o|n[aã]o\s+conhe[cç]o|nunca\s+(?:estive|fui)|primeira\s+vez|desconhe[cç]o)/i.test(cleanText);
-  const answeredRegionQuestion = (isConfirmation || negativeRegionAnswer) && lastAssistantText
+  const regionQuestionPattern = /j[aá]\s+conhece|conhece\s+(?:a\s+)?(?:nossa\s+)?regi[aã]o|j[aá]\s+esteve|conhece\s+(?:a\s+)?pousada|conoc[eé]s?\s+(?:la\s+|nuestra\s+)?regi[oó]n|conoc[eé]s?\s+cabo\s+frio/i;
+  const normRegionAns = normalizeForMatch(cleanText).trim();
+  const positiveRegionAnswer = /^(?:s+i+m+|simsim|ss+|si+|aham|uhum|claro|com\s+certeza|conheco|ja\s+(?:conheco|fui|estive|fiquei|vim)|ya\s+(?:conozco|fui|estuve))(?:\b|[,!.?\s])/i.test(normRegionAns);
+  const negativeRegionAnswer = /^(?:n{1,2}|na|nao|no|nop)(?:\b|[,!.?\s]*$)|^(?:ainda\s+nao|todavia\s+no|nao\s+conheco|no\s+conozco|nunca\s+(?:estive|fui|estuve)|primeira\s+vez|primera\s+vez|desconheco)/i.test(normRegionAns);
+  const answeredRegionQuestion = (isConfirmation || positiveRegionAnswer || negativeRegionAnswer) && lastAssistantText
     && regionQuestionPattern.test(lastAssistantText.content);
   if (offeredLocationAndAccepted && !locationAlreadySent) {
     const reply = 'Nosso endereço é Praça Bandeira, 10 - Passagem, Cabo Frio - RJ, 28906-320.';
@@ -1664,31 +2279,45 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
       if (valD.valid) { regionPatch.checkIn = valD.checkIn; regionPatch.checkOut = valD.checkOut; }
     }
     updateState(phoneNumber, regionPatch);
-    const reply = isFirstAssistantReply
-      ? 'Olá! Seja muito bem-vindo(a) ao *Casarão do Luar* em Cabo Frio 🏡✨ Vai ser um prazer te ajudar!\n\nAntes de verificar a disponibilidade, me diz uma coisa: você já conhece nossa região aqui em Cabo Frio?'
-      : 'Antes de verificar a disponibilidade, me diz uma coisa: você já conhece nossa região aqui em Cabo Frio?';
+    const reply = isEs
+      ? (isFirstAssistantReply
+        ? '¡Hola! Bienvenido(a) a *Casarão do Luar* en Cabo Frio 🏡✨ ¡Será un placer ayudarte!\n\nAntes de verificar la disponibilidad, contame una cosa: ¿ya conocés nuestra región aquí en Cabo Frio?'
+        : 'Antes de verificar la disponibilidad, contame una cosa: ¿ya conocés nuestra región aquí en Cabo Frio?')
+      : (isFirstAssistantReply
+        ? 'Olá! Seja muito bem-vindo(a) ao *Casarão do Luar* em Cabo Frio 🏡✨ Vai ser um prazer te ajudar!\n\nAntes de verificar a disponibilidade, me diz uma coisa: você já conhece nossa região aqui em Cabo Frio?'
+        : 'Antes de verificar a disponibilidade, me diz uma coisa: você já conhece nossa região aqui em Cabo Frio?');
     appendMessage(phoneNumber, 'assistant', reply);
     return { type: 'reply', content: reply };
   }
 
   // RESPOSTA À PERGUNTA DE REGIÃO: marca regionKnown, envia endereço + pin e segue para o próximo dado faltante
   if (answeredRegionQuestion && !state.regionKnown) {
-    const knowsRegion = !/n[aã]o|desconhe[cç]o|nunca\s+fui|primeira\s+vez/i.test(cleanText);
+    const knowsRegion = !negativeRegionAnswer && !/n[aã]o|\bno\b|desconhe[cç]o|no\s+conozco|nunca\s+(?:fui|estuve)|primeira\s+vez|primera\s+vez/i.test(cleanText);
     logInfo('[orchestrator] Region answer received', { phoneNumber, knowsRegion });
     updateState(phoneNumber, { regionKnown: true });
-    const nextStepMsg = (state.checkIn && state.checkOut)
-      ? ((state.adults != null && state.adults > 0)
-        ? 'Vou verificar a disponibilidade para as datas que você passou!'
-        : 'Agora me conta: quantas pessoas vão se hospedar? (adultos e crianças)')
-      : 'Agora me conta: para quais datas você está pensando?';
+    const nextStepMsg = isEs
+      ? ((state.checkIn && state.checkOut)
+        ? ((state.adults != null && state.adults > 0)
+          ? '¡Voy a verificar la disponibilidad para las fechas que me pasaste!'
+          : 'Ahora contame: ¿cuántas personas se van a hospedar? (adultos y niños)')
+        : 'Ahora contame: ¿para qué fechas estás pensando viajar?')
+      : ((state.checkIn && state.checkOut)
+        ? ((state.adults != null && state.adults > 0)
+          ? 'Vou verificar a disponibilidade para as datas que você passou!'
+          : 'Agora me conta: quantas pessoas vão se hospedar? (adultos e crianças)')
+        : 'Agora me conta: para quais datas você está pensando?');
     if (!knowsRegion) {
-      const ctxMsg = 'Que bom que vou te apresentar! Estamos no charmoso Bairro da Passagem, a apenas 500m da Praia do Forte e ao lado do polo gastronômico de Cabo Frio. Dá para fazer tudo andando! 🏖️';
+      const ctxMsg = isEs
+        ? '¡Qué lindo poder presentártela! Estamos en el encantador Bairro da Passagem, a solo 500 metros de la Praia do Forte y al lado del polo gastronómico de Cabo Frio. ¡Se puede recorrer todo caminando! 🏖️'
+        : 'Que bom que vou te apresentar! Estamos no charmoso Bairro da Passagem, a apenas 500m da Praia do Forte e ao lado do polo gastronômico de Cabo Frio. Dá para fazer tudo andando! 🏖️';
       const locatedCtx = withAvailabilityLocation(fullHistoryForLocation, ctxMsg, true);
       appendMessage(phoneNumber, 'assistant', locatedCtx.content);
       appendMessage(phoneNumber, 'assistant', nextStepMsg);
       return { type: 'multi_reply', contents: [locatedCtx.content, nextStepMsg], sendLocationAfterReply: locatedCtx.sendLocationAfterReply };
     }
-    const knowsMsg = 'Que ótimo! Você já sabe que estamos no Bairro da Passagem, pertinho da Praia do Forte, né?';
+    const knowsMsg = isEs
+      ? '¡Qué genial! Entonces ya sabés que estamos en el Bairro da Passagem, bien cerquita de la Praia do Forte, ¿no?'
+      : 'Que ótimo! Você já sabe que estamos no Bairro da Passagem, pertinho da Praia do Forte, né?';
     const locatedKnows = withAvailabilityLocation(fullHistoryForLocation, knowsMsg, true);
     appendMessage(phoneNumber, 'assistant', locatedKnows.content);
     appendMessage(phoneNumber, 'assistant', nextStepMsg);
@@ -1810,7 +2439,7 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
         const alternatives = result.available === false
           ? await findAlternativeDates(quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote)
           : [];
-        const reply = formatAvailabilityReply(result, quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote, selectedRoom, alternatives);
+        const reply = formatAvailabilityReply(result, quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote, selectedRoom, alternatives, currentLang);
         appendMessage(phoneNumber, 'assistant', reply);
         return { type: 'reply', content: reply };
       }
@@ -1826,7 +2455,7 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
             return { type: 'reply', content: reply };
           }
           const alternatives = await findAlternativeDates(quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote);
-          const reply = formatAvailabilityReply({ available: false }, quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote, selectedRoom, alternatives);
+          const reply = formatAvailabilityReply({ available: false }, quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote, selectedRoom, alternatives, currentLang);
           appendMessage(phoneNumber, 'assistant', reply);
           return { type: 'reply', content: reply };
         }
@@ -1977,7 +2606,7 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
         const alternatives = result.available === false
           ? await findAlternativeDates(finalCheckIn, finalCheckOut, qTotal)
           : [];
-        const reply = formatAvailabilityReply(result, finalCheckIn, finalCheckOut, qTotal, selectedRoom, alternatives);
+        const reply = formatAvailabilityReply(result, finalCheckIn, finalCheckOut, qTotal, selectedRoom, alternatives, currentLang);
         appendMessage(phoneNumber, 'assistant', reply);
         return { type: 'reply', content: reply };
       }
@@ -2177,33 +2806,80 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     if (!totalGuests) {
       logInfo('[orchestrator] Guests unknown, asking guest count before listing rooms', { phoneNumber });
       const fmt = (iso) => { const [y, m, d] = iso.split('-'); return `${d}/${m}`; };
-      const reply = `Perfeito, anotei ${fmt(finalCheckIn)} a ${fmt(finalCheckOut)}! Para eu te mostrar as suítes que realmente cabem no seu grupo, quantas pessoas vão se hospedar? (adultos e crianças)`;
+      const reply = isEs
+        ? `¡Perfecto, anoté del ${fmt(finalCheckIn)} al ${fmt(finalCheckOut)}! Para mostrarte las suites ideales para tu grupo, ¿cuántas personas se van a hospedar? (adultos y niños)`
+        : `Perfeito, anotei ${fmt(finalCheckIn)} a ${fmt(finalCheckOut)}! Para eu te mostrar as suítes que realmente cabem no seu grupo, quantas pessoas vão se hospedar? (adultos e crianças)`;
       appendMessage(phoneNumber, 'assistant', reply);
       return { type: 'reply', content: reply };
     }
 
-    // REQUISITO 1.2: número de pessoas sem dizer "adultos"/"crianças" não garante que o grupo
-    // é só de adultos — confirma a composição antes de listar suítes.
+    // REQUISITO 1.2: número de pessoas (> 1) sem dizer "adultos"/"crianças" não garante que o grupo
+    // é só de adultos — confirma a composição antes de listar suítes. Para 1 pessoa, é obviamente 1 adulto.
     const userGroupText = historyForRegion.filter(m => m.role === 'user').map(m => m.content).join(' ');
-    const saidPeopleWithoutComposition = /(\d+|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito)\s*pessoas?/i.test(userGroupText)
-      && !/(?:adultos?|crian[cç]as?|kids?)/i.test(userGroupText);
-    const childrenAlreadyConfirmed = /(?:n[aã]o|sem)\s+(?:tem\s+|tenho\s+|h[aá]\s+)?crian[cç]as?|(?:apenas|somente|s[oó])\s+adultos|todos\s+adultos/i.test(userGroupText);
-    const childCompositionAsked = historyForRegion.some(m => m.role === 'assistant' && /todas\s+adultos|alguma\s+crian|adultos\s+ou\s+(?:com\s+)?crian/i.test(m.content));
-    if (saidPeopleWithoutComposition && !childrenAlreadyConfirmed && !childCompositionAsked) {
-      logInfo('[orchestrator] Guest count without composition, confirming children', { phoneNumber });
-      const reply = `Combinado, ${totalGuests} pessoas. Só me confirma: o grupo é todo de adultos ou tem criança junto?`;
+    const saidPeopleWithoutComposition = /(\d+|dois|duas|dos|tr[eê]s|quatro|cuatro|cinco|seis|sete|siete|oito|ocho)\s*(?:pessoas?|personas?)/i.test(userGroupText)
+      && !/(?:adultos?|crian[cç]as?|kids?|ni[nñ][oa]s?)/i.test(userGroupText);
+    const childrenAlreadyConfirmed = /(?:n[aã]o|no|sem|sin)\s+(?:tem\s+|tenho\s+|h[aá]\s+|hay\s+)?(?:crian[cç]as?|ni[nñ][oa]s?)|(?:apenas|somente|s[oó]|solo)\s+adultos|todos\s+adultos/i.test(userGroupText);
+    const childCompositionAsked = historyForRegion.some(m => m.role === 'assistant' && /todas?\s+adultos|todos\s+adultos|alguma\s+crian|alg[uú]n\s+ni[nñ]|adultos\s+(?:ou|o)\s+(?:com\s+|tem\s+(?:alguma\s+)?|viaja\s+)?(?:crian|ni[nñ])/i.test(m.content));
+    if (totalGuests > 1 && saidPeopleWithoutComposition && !childrenAlreadyConfirmed && !childCompositionAsked) {
+      logInfo('[orchestrator] Guest count without composition, confirming children', { phoneNumber, totalGuests });
+      const reply = isEs
+        ? `¡Perfecto, ${totalGuests} personas! Solo confirmame: ¿son todos adultos o viaja algún niño en el grupo?`
+        : `Perfeito, ${totalGuests} pessoas! Só me confirma: são todos adultos ou tem alguma criança no grupo?`;
       appendMessage(phoneNumber, 'assistant', reply);
       return { type: 'reply', content: reply };
+    }
+
+    // SONDAGEM DE MÚLTIPLOS CASAIS / QUARTOS SEPARADOS:
+    // Se o cliente falou "2 casais" / "3 casais" sem dizer se querem juntos ou separados, pergunta antes de listar 1 suíte grande!
+    const multiCoupleInUser = userGroupText.match(/\b(?:(\d+)|(dois|duas|dos|tr[eê]s))\s+(?:casais|parejas)\b/i);
+    const roomPrefMentioned = /(?:quartos?\s+separad|su[ií]tes?\s+separad|cada\s+(?:casal|pareja)|duas\s+su[ií]tes|2\s+su[ií]tes|dois\s+quartos|2\s+quartos|mesma\s+su[ií]te|mesmo\s+quarto|todos?\s+juntos?|juntos?\s+no\s+mesmo|um\s+quarto\s+s[oó]|uma\s+su[ií]te\s+s[oó])/i.test(userGroupText);
+    const roomSplitAsked = historyForRegion.some(m => m.role === 'assistant' && /su[ií]tes?\s+separadas?|mesma\s+su[ií]te/i.test(m.content));
+    if (multiCoupleInUser && !roomPrefMentioned && !roomSplitAsked && !selectedRoom) {
+      const nCouples = multiCoupleInUser[1] ? parseInt(multiCoupleInUser[1], 10) : (/tr[eê]s/i.test(multiCoupleInUser[2]) ? 3 : 2);
+      logInfo('[orchestrator] Multiple couples detected without room preference — asking together vs separate suites', { phoneNumber, nCouples });
+      const splitQ = isEs
+        ? `¡Perfecto! Como son ${nCouples} parejas, ¿prefieren hospedarse en *${nCouples} suites separadas* (un presupuesto de pareja para cada suite) o todos juntos en la misma suite?`
+        : `Perfeito! Como são ${nCouples} casais, vocês preferem ficar em *${nCouples} suítes separadas* (um orçamento de 2 pessoas para cada suíte) ou todos juntos na mesma suíte?`;
+      appendMessage(phoneNumber, 'assistant', splitQ);
+      return { type: 'reply', content: splitQ };
     }
 
     // REQUISITO 1.3: criança sem idade não permite calcular o hóspede adicional.
     const knownAges = extractChildrenAges(userGroupText);
-    const agesAlreadyAsked = historyForRegion.some(m => m.role === 'assistant' && /idade\s+de\s+cada\s+crian/i.test(m.content));
+    const agesAlreadyAsked = historyForRegion.some(m => m.role === 'assistant' && /idade\s+de\s+cada\s+crian|edad\s+de\s+cada\s+ni[nñ]/i.test(m.content));
     if (children > 0 && knownAges.length < children && !agesAlreadyAsked) {
       logInfo('[orchestrator] Children without ages, asking before listing rooms', { phoneNumber, children, knownAges: knownAges.length });
-      const reply = 'Perfeito, anotei as crianças! Qual a idade de cada uma? Temos condições especiais por faixa etária, então isso muda o valor do hóspede adicional.';
+      const reply = isEs
+        ? '¡Perfecto, anoté los niños! ¿Qué edad tiene cada uno? Tenemos condiciones especiales según la edad, por eso influye en el valor del huésped adicional.'
+        : 'Perfeito, anotei as crianças! Qual a idade de cada uma? Temos condições especiais por faixa etária, então isso muda o valor do hóspede adicional.';
       appendMessage(phoneNumber, 'assistant', reply);
       return { type: 'reply', content: reply };
+    }
+
+    // ANTI-DUPLICAÇÃO: se o hóspede mandou uma mensagem complementar segundos depois (ex.: "1 criança 12 anos"
+    // seguido de "4 adulto") e acabamos de enviar a mesmíssima lista de suítes para os mesmos dados, não repete!
+    const prevAvail = currentState && currentState.lastAvailability;
+    const prevAvailParams = prevAvail && prevAvail.params;
+    const prevAvailRes = prevAvail && prevAvail.result;
+    const prevAvailAgeMs = (prevAvail && prevAvail.timestamp) ? (Date.now() - new Date(prevAvail.timestamp).getTime()) : Infinity;
+    const recentAssistantSentList = historyForRegion.slice(-3).some(
+      m => m.role === 'assistant' && /wa\.me\/p\/|recomenda[cç][oõ]es\s+para\s+voc[eê]|recomendaciones\s+para\s+vos/i.test(String(m.content || ''))
+    );
+    const sameAvailParams = !!(
+      prevAvailRes && prevAvailRes.available === true &&
+      prevAvailParams &&
+      prevAvailParams.checkIn === finalCheckIn &&
+      prevAvailParams.checkOut === finalCheckOut &&
+      Number(prevAvailParams.guests || 0) === Number(totalGuests || 0) &&
+      (prevAvailParams.room || null) === (selectedRoom ? selectedRoom.name : null)
+    );
+    if (sameAvailParams && prevAvailAgeMs < 120000 && recentAssistantSentList && !selectedRoom) {
+      logInfo('[orchestrator] Suppressing duplicate availability list sent moments ago for identical params', { phoneNumber, finalCheckIn, finalCheckOut, totalGuests, prevAvailAgeMs });
+      const ackReply = isEs
+        ? '¡Perfecto, ya tuve en cuenta esos datos en las opciones que te envié arriba! 😊 ¿De cuál de esas suites te gustaría que te arme el presupuesto?'
+        : 'Perfeito, já considerei esses dados nas opções que acabei de te enviar acima! 😊 Qual daquelas suítes você prefere que eu faça o orçamento?';
+      appendMessage(phoneNumber, 'assistant', ackReply);
+      return { type: 'reply', content: ackReply };
     }
 
     logInfo(`[orchestrator] Checking availability for ${phoneNumber.replace(/(\d{2})\d+(\d{4})/, '$1*****$2')}: ${finalCheckIn} → ${finalCheckOut}, guests=${totalGuests || 'N/A'}`);
@@ -2218,7 +2894,7 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     const alternatives = result.available === false
       ? await findAlternativeDates(finalCheckIn, finalCheckOut, totalGuests)
       : [];
-    const reply = formatAvailabilityReply(result, finalCheckIn, finalCheckOut, totalGuests, selectedRoom, alternatives);
+    const reply = formatAvailabilityReply(result, finalCheckIn, finalCheckOut, totalGuests, selectedRoom, alternatives, currentLang);
     // Registra os parâmetros consultados: sem isso a cotação seguinte repete a consulta
     // à HospedInn com os mesmos dados (e o certo é reaproveitar o que já foi verificado).
     if (result.available === true) {
@@ -2313,7 +2989,7 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     }
     if (forcedResult.available === false) {
       const alternatives = await findAlternativeDates(blockState.checkIn, blockState.checkOut, forcedGuests);
-      const reply = formatAvailabilityReply(forcedResult, blockState.checkIn, blockState.checkOut, forcedGuests, blockRoom, alternatives);
+      const reply = formatAvailabilityReply(forcedResult, blockState.checkIn, blockState.checkOut, forcedGuests, blockRoom, alternatives, currentLang);
       appendMessage(phoneNumber, 'assistant', reply);
       return { type: 'reply', content: reply };
     }
@@ -2359,8 +3035,10 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     lastUserMessage: cleanText,
   });
 
+  const langDirective = buildLanguageSystemDirective(currentLang);
   const messages = [
     { role: 'system', content: loadSystemPrompt() },
+    ...(langDirective ? [{ role: 'system', content: langDirective }] : []),
     { role: 'system', content: stageContext },
     ...history
       .filter((m) => !/^\[AVAILABILITY_CHECK:/.test(m.content))
@@ -2371,7 +3049,21 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
   logInfo('[orchestrator] Calling LLM API', { phoneNumber, messageCount: messages.length, journeyStage: journey.stage, objection: objection ? objection.type : null });
   const llmReply = await callLLMWithTools(messages, { phoneNumber, pushName, toolState });
   logInfo('[orchestrator] LLM API returned', { phoneNumber, responseLength: llmReply?.length ?? 0, isFallback: !llmReply, toolState });
-  const reply = llmReply || FALLBACK_MESSAGE;
+  // WhatsApp não renderiza links markdown [texto](https://...) — converte para URL limpa
+  let cleanLlmReply = llmReply
+    ? llmReply.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$2')
+    : null;
+  // Guardião anti-alucinação de endereço: impede a LLM de inventar nomes de rua (ex.: "Rua Domingos Fernandes, 123")
+  if (cleanLlmReply) {
+    const FAKE_ADDR_RE = /\b(?:rua|av\.?|avenida|pra[cç]a|travessa|estrada|alameda|calle)\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][^\n,.;]{2,45},?\s*\d+(?:\s*[-,]\s*(?:Bairro\s+da\s+)?Passagem(?:,\s*Cabo\s+Frio(?:\s*-\s*RJ)?)?)?/gi;
+    cleanLlmReply = cleanLlmReply.replace(FAKE_ADDR_RE, (match) => {
+      if (/bandeira\s*,?\s*10/i.test(match)) return match;
+      logWarn('[orchestrator] Replaced hallucinated street address in LLM reply with official address', { phoneNumber, hallucinated: match });
+      toolState.sendLocationPin = true;
+      return POUSADA_ADDRESS_LINE;
+    });
+  }
+  const reply = cleanLlmReply || FALLBACK_MESSAGE;
 
   // Se a própria LLM fez a pergunta obrigatória da região, marca regionAsked=true no estado
   // imediatamente para o Region Gate determinístico NUNCA repetir a pergunta mais tarde.
@@ -2391,12 +3083,18 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
       logInfo('[orchestrator] P4: blocking empty promise from LLM', { phoneNumber, hasDates, hasGuests, regionAsked: !!(precheckState && precheckState.regionAsked) });
       let askMissing;
       if (!precheckState || !precheckState.regionAsked) {
-        askMissing = 'Vou verificar agora mesmo! Mas antes, você já conhece nossa região?';
+        askMissing = isEs
+          ? '¡Lo verifico ahora mismo! Pero antes, ¿ya conocés nuestra región en Cabo Frio?'
+          : 'Vou verificar agora mesmo! Mas antes, você já conhece nossa região?';
         try { updateState(phoneNumber, { regionAsked: true }); } catch (_) {}
       } else if (!hasDates) {
-        askMissing = 'Para quais datas você está pensando? (pode me passar os dias e o mês)';
+        askMissing = isEs
+          ? '¿Para qué fechas estás pensando viajar? (podés pasarme los días y el mes)'
+          : 'Para quais datas você está pensando? (pode me passar os dias e o mês)';
       } else {
-        askMissing = 'Quantas pessoas vão se hospedar? (adultos e crianças)';
+        askMissing = isEs
+          ? '¿Cuántas personas se van a hospedar? (adultos y niños)'
+          : 'Quantas pessoas vão se hospedar? (adultos e crianças)';
       }
       appendMessage(phoneNumber, 'assistant', askMissing);
       return { type: 'reply', content: askMissing };
@@ -2431,7 +3129,7 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
         const promisedAlts = promisedResult.available === false
           ? await findAlternativeDates(promisedValidation.checkIn, promisedValidation.checkOut, promisedGuests)
           : [];
-        const promisedReply = formatAvailabilityReply(promisedResult, promisedValidation.checkIn, promisedValidation.checkOut, promisedGuests, null, promisedAlts);
+        const promisedReply = formatAvailabilityReply(promisedResult, promisedValidation.checkIn, promisedValidation.checkOut, promisedGuests, null, promisedAlts, currentLang);
         appendMessage(phoneNumber, 'assistant', promisedReply);
         return { type: 'reply', content: promisedReply };
       }
@@ -2515,8 +3213,32 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
   let whatsappSafeReply = safeBlocks.length > 1 ? safeBlocks.join('\n\n') : (safeBlocks[0] || '');
 
   // PROTEÇÃO FINAL CONTRA ALUCINAÇÃO: bloqueia apenas afirmação de vaga ou preço sem consulta validada
+  // Libera valores de taxas fixas oficialmente documentadas no system-prompt.txt (ex.: taxa de pet R$ 90,00)
   const freshStateAfterLlm = getState(phoneNumber);
-  const HAS_PRICE_CLAIM = /R\$\s*\d/i.test(whatsappSafeReply);
+  const normalizeMoneyVal = (raw) => {
+    const m = String(raw || '').match(/R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)/i);
+    if (!m) return null;
+    const num = Number(m[1].replace(/\.(?=\d{3}\b)/g, '').replace(',', '.'));
+    return Number.isFinite(num) ? num.toFixed(2) : null;
+  };
+  const promptTextForFees = loadSystemPrompt() || '';
+  const allowedPolicyFees = new Set();
+  for (const line of promptTextForFees.split(/\r?\n/)) {
+    if (/(?:taxa|pet|animais|adicional|ber[cç]o|estacionamento|higiene|higieniza[cç][aã]o|early|late)/i.test(line)) {
+      const feeMatches = line.match(/R\$\s*\d+(?:\.\d{3})*(?:,\d{1,2})?/gi) || [];
+      for (const fm of feeMatches) {
+        const norm = normalizeMoneyVal(fm);
+        if (norm) allowedPolicyFees.add(norm);
+      }
+    }
+  }
+  const replyPriceMatches = whatsappSafeReply.match(/R\$\s*\d+(?:\.\d{3})*(?:,\d{1,2})?/gi) || [];
+  const isPolicyFeeContext = /(?:taxa|pet|animais|cachorro|gato|higieniza[cç][aã]o|ber[cç]o|estacionamento)/i.test(`${cleanText} ${whatsappSafeReply}`);
+  const HAS_PRICE_CLAIM = replyPriceMatches.some((pm) => {
+    const norm = normalizeMoneyVal(pm);
+    if (isPolicyFeeContext && norm && allowedPolicyFees.has(norm)) return false;
+    return true;
+  });
   const HAS_AVAILABILITY_CLAIM = /(?:temos|h[aá]|est[aá])\s+(?:\d+\s+)?(?:vagas?|quartos?|su[ií]tes?|op[cç][oõ]es)\s+dispon[ií]ve|(?:su[ií]te|quarto)\s+(?:conchas|dunas|japon[eê]s|brava|per[oó]|foguete|siqueira|forte)\s+(?:est[aá]\s+)?dispon[ií]vel|dispon[ií]vel\s+para\s+(?:essas\s+datas|o\s+per[ií]odo)/i.test(whatsappSafeReply);
   const hasValidAvailability = toolState.available || !!(freshStateAfterLlm.lastAvailability && freshStateAfterLlm.lastAvailability.result && freshStateAfterLlm.lastAvailability.result.available === true);
   const hasValidQuote = toolState.quoteGenerated || !!(freshStateAfterLlm.quotePresented || freshStateAfterLlm.quoteGenerated);
