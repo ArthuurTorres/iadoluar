@@ -977,6 +977,19 @@
 
         <div class="card" style="margin-top:16px">
           <div class="card-head">
+            <div>
+              <h2>Elegíveis para entrar agora (<span id="rx-elig-cnt">0</span>)</h2>
+              <div class="rx-help">Leads nas colunas de origem que já passaram do tempo sem resposta e não possuem etiqueta excluída.</div>
+            </div>
+            <button type="button" class="btn btn-brand btn-sm" id="rx-btn-move-all">Mover todos para Tentativa de Contato</button>
+          </div>
+          <div id="rx-elig-list" class="rx-leads-list">
+            <div class="empty-note" style="padding:16px">Nenhum lead elegível para entrar agora.</div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="card-head">
             <h2>Leads em Tentativa de Contato (<span id="rx-leads-cnt">0</span>)</h2>
             <button type="button" class="btn btn-ghost btn-sm" id="rx-btn-refresh"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
           </div>
@@ -1581,7 +1594,7 @@
                 <option value="tentativa_contato">● Tentativa de Contato · Reativação</option>
                 <option value="qualificacao">● Em Qualificação · IA ativa</option>
                 <option value="cotacao">● Cotação Enviada · IA ativa</option>
-                <option value="sem_contato">● Sem Contato · Follow-up</option>
+                <option value="sem_contato">● Sem Contato · Pausa IA</option>
                 <option value="fechamento">● Fechamento (Equipe) · Pausa IA</option>
                 <option value="duvidas">● Dúvidas · Pausa IA</option>
                 <option value="confirmada">● Reserva Confirmada · Fechada</option>
@@ -1613,6 +1626,10 @@
             <button type="button" class="btn btn-ghost btn-sm" id="lm-save-notes" style="height:26px;padding:0 9px;font-size:11.5px"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar</button>
           </div>
           <textarea id="lm-notes" class="folio-notes" rows="3" placeholder="Ex.: Sinal 50% pago via Pix, pediu berço extra..."></textarea>
+        </div>
+        <div class="folio-card" id="lm-rx-history-card" style="display:none">
+          <div class="folio-label">Histórico de Follow-up</div>
+          <div id="lm-rx-history" class="rx-hist-list"></div>
         </div>
       </aside>
     </div>
@@ -2892,7 +2909,7 @@ function renderFolio(state, humanTakeover){
   if(fsLbl) fsLbl.textContent=stageLabel;
   if(fsDot) fsDot.className='fs-dot st-'+funnel.id;
   if(fsMode){
-    var pauses=['fechamento','revisao_ia','confirmada','perdida'].indexOf(funnel.id)!==-1;
+    var pauses=['fechamento','duvidas','revisao_ia','sem_contato','confirmada','perdida','colaboradores'].indexOf(funnel.id)!==-1;
     fsMode.textContent=pauses?'Pausa IA':'IA ativa';
     fsMode.className='fs-cur-mode '+(pauses?'hum':'ia');
   }
@@ -3591,7 +3608,7 @@ var KANBAN_COLS=[
   {id:'fechamento', label:'Fechamento (Equipe)', pausesAi:true},
   {id:'duvidas', label:'Dúvidas', pausesAi:true},
   {id:'revisao_ia', label:'Revisão IA (Alerta)', pausesAi:true},
-  {id:'sem_contato', label:'Sem Contato (Follow-up)', pausesAi:false},
+  {id:'sem_contato', label:'Sem Contato (Follow-up)', pausesAi:true},
   {id:'confirmada', label:'Reserva Confirmada', pausesAi:true},
   {id:'perdida', label:'Perdida / Sem Vaga', pausesAi:true},
   {id:'colaboradores', label:'Colaboradores / Fornecedores', pausesAi:true}
@@ -4081,6 +4098,41 @@ function loadReactivationScreen(){
         : ('Fora do horário comercial (' + String(d.currentHourBRT).padStart(2,'0') + 'h BRT)');
       hp.className = 'pill ' + (d.withinBusinessHours ? 'pill-ok' : 'pill-warn');
     }
+    var elig = Array.isArray(d.eligibleToEnter) ? d.eligibleToEnter : [];
+    if($('rx-elig-cnt')) $('rx-elig-cnt').textContent = String(elig.length);
+    var btnMoveAll = $('rx-btn-move-all');
+    if(btnMoveAll) btnMoveAll.disabled = elig.length === 0;
+    var eligBox = $('rx-elig-list');
+    if(eligBox){
+      if(!elig.length){
+        eligBox.innerHTML = '<div class="empty-note" style="padding:16px">Nenhum lead elegível para entrar agora.</div>';
+      } else {
+        eligBox.innerHTML = elig.map(function(l){
+          var curLabel = ((KANBAN_COLS.find(function(x){ return x.id === l.kanbanStage; }) || {}).label) || l.kanbanStage;
+          return '<div class="rx-lead-row">' +
+            '<div class="rx-lead-info">' +
+              '<div class="rx-lead-name">' + esc(l.push_name || prettyPhone(l.phone_number)) + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + '</div>' +
+              '<div class="rx-lead-meta">Etapa atual: <strong>' + esc(curLabel) + '</strong> · Sem resposta há ' + esc(String(l.hoursSinceLastMsg || 1)) + 'h · <span class="rx-sched-pill">⏰ 1ª msg: ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
+            '</div>' +
+            '<div style="display:flex;gap:6px">' +
+              '<button type="button" class="btn btn-brand btn-sm rx-move-one" data-phone="' + esc(l.phone_number) + '">Mover agora</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Ver chat</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+        eligBox.querySelectorAll('.rx-move-one').forEach(function(btn){
+          btn.addEventListener('click', function(){
+            api('/admin/reactivation/move-eligible', { method: 'POST', body: { phone: btn.dataset.phone } }).then(function(r){
+              if(r && r.ok){ showToast('Lead movido para Tentativa de Contato!', 'ok'); loadReactivationScreen(); loadKanban(); }
+            });
+          });
+        });
+        eligBox.querySelectorAll('.rx-open-lead').forEach(function(btn){
+          btn.addEventListener('click', function(){ openLeadModal(btn.dataset.phone, false); });
+        });
+      }
+    }
+
     var leads = Array.isArray(d.inAttemptLeads) ? d.inAttemptLeads : [];
     if($('rx-leads-cnt')) $('rx-leads-cnt').textContent = String(leads.length);
     var rxBadge = $('nav-reactivation-badge');
@@ -4093,15 +4145,22 @@ function loadReactivationScreen(){
         box.innerHTML = leads.map(function(l){
           var prevLabel = ((KANBAN_COLS.find(function(x){ return x.id === l.previousStage; }) || {}).label) || 'Novo Lead';
           var maxA = c.reactivationMaxAttempts || 3;
-          return '<div class="rx-lead-row">' +
-            '<div class="rx-lead-info">' +
-              '<div class="rx-lead-name">' + esc(l.push_name || prettyPhone(l.phone_number)) + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + '</div>' +
-              '<div class="rx-lead-meta">Parou em: <strong>' + esc(prevLabel) + '</strong> · Tentativas: ' + l.attempts + '/' + maxA + (l.quoteTotal != null ? ' · ' + fmtBRL(l.quoteTotal) : '') + '</div>' +
+          var histHtml = '';
+          if(Array.isArray(l.history) && l.history.length){
+            histHtml = '<div class="rx-hist-inline">' + l.history.slice(0, 3).map(formatRxHistItem).join('') + '</div>';
+          }
+          return '<div class="rx-lead-row is-col">' +
+            '<div class="rx-lead-top">' +
+              '<div class="rx-lead-info">' +
+                '<div class="rx-lead-name">' + esc(l.push_name || prettyPhone(l.phone_number)) + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + '</div>' +
+                '<div class="rx-lead-meta">Parou em: <strong>' + esc(prevLabel) + '</strong> · Tentativas: ' + l.attempts + '/' + maxA + (l.quoteTotal != null ? ' · ' + fmtBRL(l.quoteTotal) : '') + ' · <span class="rx-sched-pill">⏰ ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
+              '</div>' +
+              '<div style="display:flex;gap:6px;flex-shrink:0">' +
+                '<button type="button" class="btn btn-ghost btn-sm rx-restore-lead" data-phone="' + esc(l.phone_number) + '" title="Devolver para a etapa onde parou">Devolver</button>' +
+                '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Abrir conversa</button>' +
+              '</div>' +
             '</div>' +
-            '<div style="display:flex;gap:6px">' +
-              '<button type="button" class="btn btn-ghost btn-sm rx-restore-lead" data-phone="' + esc(l.phone_number) + '" title="Devolver para a etapa onde parou">Devolver</button>' +
-              '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Abrir conversa</button>' +
-            '</div>' +
+            histHtml +
           '</div>';
         }).join('');
         box.querySelectorAll('.rx-open-lead').forEach(function(btn){
@@ -4126,6 +4185,30 @@ document.querySelectorAll('#rx-days .rx-day-btn').forEach(function(btn){
 });
 document.querySelectorAll('#rx-source-stages .rx-stage-chip').forEach(function(btn){
   btn.addEventListener('click', function(){ btn.classList.toggle('active'); });
+});
+function formatRxHistItem(h){
+  var dt = h.created_at ? new Date(h.created_at) : null;
+  var tm = (dt && !isNaN(dt.getTime()))
+    ? dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    : '';
+  var lbl = h.event_type === 'attempt_sent'
+    ? ('Tentativa #' + (h.attempt_number || 1) + ' enviada')
+    : (h.event_type === 'entered_attempt'
+      ? 'Entrou em Tentativa de Contato'
+      : (h.event_type === 'restored'
+        ? 'Respondeu · voltou para a jornada'
+        : (h.event_type === 'exhausted' ? 'Tentativas esgotadas' : h.event_type)));
+  var snippet = h.message ? (' — "' + esc(String(h.message).slice(0, 85)) + (h.message.length > 85 ? '…' : '') + '"') : '';
+  return '<div class="rx-hist-item"><span class="rx-hist-tm">' + esc(tm) + '</span><strong>' + esc(lbl) + '</strong>' + snippet + '</div>';
+}
+if($('rx-btn-move-all')) $('rx-btn-move-all').addEventListener('click', function(){
+  api('/admin/reactivation/move-eligible', { method: 'POST', body: {} }).then(function(r){
+    if(r && r.ok){
+      showToast((r.moved || 0) + ' lead(s) movido(s) para Tentativa de Contato!', 'ok');
+      loadReactivationScreen();
+      loadKanban();
+    }
+  });
 });
 if($('rx-btn-refresh')) $('rx-btn-refresh').addEventListener('click', function(){ loadReactivationScreen(); });
 if($('rx-btn-save')) $('rx-btn-save').addEventListener('click', function(){
@@ -4579,6 +4662,17 @@ function openLeadModal(phone, humanTakeover){
   api('/admin/conversations/' + encodeURIComponent(phone)).then(function(d){
     renderModalFolio(d && d.state, modalLeadHuman);
     if(window.AdminTags && window.AdminTags.renderLeadTags) window.AdminTags.renderLeadTags($('lm-tags-box'), phone, (d && d.tags) || []);
+    var rxCard = $('lm-rx-history-card'), rxBox = $('lm-rx-history');
+    var rxHist = (d && Array.isArray(d.reactivationHistory)) ? d.reactivationHistory : [];
+    if(rxCard && rxBox){
+      if(rxHist.length){
+        rxCard.style.display = 'block';
+        rxBox.innerHTML = rxHist.map(formatRxHistItem).join('');
+      } else {
+        rxCard.style.display = 'none';
+        rxBox.innerHTML = '';
+      }
+    }
     var msgs = (d && d.messages) || [], box = $('lm-msgs'); box.innerHTML = '';
     if(!msgs.length){ box.innerHTML = '<div class="empty-note">Sem mensagens.</div>'; return; }
     var lastDay = null;

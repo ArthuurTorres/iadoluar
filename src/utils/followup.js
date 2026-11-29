@@ -6,13 +6,14 @@ const {
   markFollowupSent,
   setKanbanStage,
   moveToContactAttempt,
+  recordReactivationEvent,
   getReactivationCandidates,
   ensureTagByName,
   addConversationTag,
   appendMessage,
 } = require('./context');
 const { getSettings } = require('./settings');
-const { shouldSilence } = require('./handoff');
+const { shouldSilence, triggerHandoff } = require('./handoff');
 const iaSwitch = require('./switch');
 const { sendText } = require('../adapters/evolution');
 const { generateContextualReactivationMessage } = require('./aiSummary');
@@ -54,6 +55,74 @@ function isWithinReactivationHours(settings, date = new Date()) {
     ? settings.reactivationDays
     : [1, 2, 3, 4, 5, 6];
   return days.includes(dow) && hour >= start && hour < end;
+}
+
+function computeNextScheduledInfo(lead, settings, now = new Date()) {
+  const maxAttempts = Number(settings.reactivationMaxAttempts || 3);
+  const attempts = Number((lead && lead.attempts) || 0);
+  if (attempts >= maxAttempts) {
+    return { scheduledIso: null, label: 'Tentativas esgotadas' };
+  }
+  const retryHours = Number(settings.reactivationRetryHours || 24);
+  const startH = Number(settings.reactivationStartHour ?? 9);
+  const endH = Number(settings.reactivationEndHour ?? 19);
+  const days = Array.isArray(settings.reactivationDays) && settings.reactivationDays.length
+    ? settings.reactivationDays
+    : [1, 2, 3, 4, 5, 6];
+
+  let targetMs = now.getTime();
+  if (attempts > 0 && lead && lead.lastAttemptAt) {
+    const lastMs = new Date(lead.lastAttemptAt).getTime();
+    if (!isNaN(lastMs)) {
+      targetMs = Math.max(now.getTime(), lastMs + retryHours * 3600000);
+    }
+  }
+
+  // Avança em passos até cair dentro do horário comercial BRT (America/Sao_Paulo = UTC-3)
+  const BRT_OFFSET_MS = -3 * 3600000;
+  let brt = new Date(targetMs + BRT_OFFSET_MS);
+  for (let guard = 0; guard < 14; guard++) {
+    const dow = brt.getUTCDay();
+    const h = brt.getUTCHours();
+    if (days.includes(dow) && h >= startH && h < endH) {
+      break;
+    }
+    if (days.includes(dow) && h < startH) {
+      brt.setUTCHours(startH, 0, 0, 0);
+      break;
+    }
+    // Próximo dia às startH:00 BRT
+    brt.setUTCDate(brt.getUTCDate() + 1);
+    brt.setUTCHours(startH, 0, 0, 0);
+  }
+
+  const finalUtc = new Date(brt.getTime() - BRT_OFFSET_MS);
+  const diffMin = Math.round((finalUtc.getTime() - now.getTime()) / 60000);
+  if (diffMin <= 15) {
+    return {
+      scheduledIso: finalUtc.toISOString(),
+      label: settings.reactivationSendMessages ? 'Próximo ciclo (~15 min)' : 'Pronto (envio pausado)',
+    };
+  }
+
+  const nowBrt = new Date(now.getTime() + BRT_OFFSET_MS);
+  const pad = (n) => (n < 10 ? '0' + n : String(n));
+  const hhmm = `${pad(brt.getUTCHours())}:${pad(brt.getUTCMinutes())}`;
+  const sameDay = brt.getUTCFullYear() === nowBrt.getUTCFullYear() &&
+    brt.getUTCMonth() === nowBrt.getUTCMonth() &&
+    brt.getUTCDate() === nowBrt.getUTCDate();
+  const tomBrt = new Date(nowBrt.getTime() + 86400000);
+  const isTomorrow = brt.getUTCFullYear() === tomBrt.getUTCFullYear() &&
+    brt.getUTCMonth() === tomBrt.getUTCMonth() &&
+    brt.getUTCDate() === tomBrt.getUTCDate();
+  const wdNames = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  const dayLabel = sameDay
+    ? 'Hoje'
+    : (isTomorrow ? 'Amanhã' : `${wdNames[brt.getUTCDay()]} ${pad(brt.getUTCDate())}/${pad(brt.getUTCMonth() + 1)}`);
+  return {
+    scheduledIso: finalUtc.toISOString(),
+    label: `${dayLabel} às ${hhmm}`,
+  };
 }
 
 function renderReactivationTemplate(template, lead) {
@@ -217,12 +286,21 @@ async function runReactivationCycle({ dryRun = false, now = new Date() } = {}) {
           : (settings.reactivationMoveAfterMax ? 'sem_contato' : '');
         if (targetStage) {
           setKanbanStage(lead.phone_number, targetStage);
+          if (targetStage === 'sem_contato' || targetStage === 'perdida') {
+            triggerHandoff(lead.phone_number, `reactivation_${targetStage}`);
+          }
           movedToNoContact++;
         }
         if (settings.reactivationExhaustedTag) {
           const exTag = ensureTagByName(settings.reactivationExhaustedTag, '#64748b', 'status');
           if (exTag) addConversationTag(lead.phone_number, exTag.id);
         }
+        recordReactivationEvent(lead.phone_number, {
+          eventType: 'exhausted',
+          attemptNumber: lead.attempts,
+          fromStage: 'tentativa_contato',
+          toStage: targetStage || 'tentativa_contato',
+        });
         logInfo('[reactivation] Tentativas esgotadas — ação aplicada', {
           phoneNumber: lead.phone_number,
           targetStage: targetStage || null,
@@ -272,6 +350,13 @@ async function runReactivationCycle({ dryRun = false, now = new Date() } = {}) {
       if (res && res.success) {
         appendMessage(lead.phone_number, 'assistant', msg);
         markFollowupSent(lead.phone_number, attemptNum);
+        recordReactivationEvent(lead.phone_number, {
+          eventType: 'attempt_sent',
+          attemptNumber: attemptNum,
+          message: msg,
+          fromStage: 'tentativa_contato',
+          toStage: 'tentativa_contato',
+        });
         sent++;
         logInfo('[reactivation] Mensagem de reativação enviada', {
           phoneNumber: lead.phone_number,
@@ -306,6 +391,7 @@ module.exports = {
   startFollowupScheduler,
   isWithinBusinessHours,
   isWithinReactivationHours,
+  computeNextScheduledInfo,
   getCurrentHourBRT,
   getCurrentWeekdayBRT,
 };

@@ -17,7 +17,7 @@ const { buildPixBrCode, normalizePixKey } = require('./utils/pix');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const iaSwitch = require('./utils/switch');
 const { getSettings, updateSettings } = require('./utils/settings');
-const { listHandoffs, resumeAI, triggerHandoff, clearHandoff, clearAllHandoffs } = require('./utils/handoff');
+const { listHandoffs, resumeAI, triggerHandoff, clearHandoff, clearAllHandoffs, shouldSilence } = require('./utils/handoff');
 const {
   clearHistory,
   clearAllConversations,
@@ -53,7 +53,10 @@ const {
   applyDeterministicAutoTags,
   detectNoInterestMessage,
   ensureTagByName,
+  moveToContactAttempt,
   restoreFromContactAttempt,
+  getReactivationCandidates,
+  getReactivationHistory,
   listContactAttemptLeads,
 } = require('./utils/context');
 const { refreshConversationSummaryAndTags } = require('./utils/aiSummary');
@@ -63,6 +66,7 @@ const {
   runReactivationCycle,
   startFollowupScheduler,
   isWithinReactivationHours,
+  computeNextScheduledInfo,
   getCurrentHourBRT,
   getCurrentWeekdayBRT,
 } = require('./utils/followup');
@@ -997,8 +1001,34 @@ app.post('/admin/clear-memory', (req, res) => {
 app.get('/admin/reactivation', (_req, res) => {
   try {
     const settings = getSettings();
-    const inAttemptLeads = listContactAttemptLeads();
     const now = new Date();
+    const inAttemptLeads = listContactAttemptLeads().map((l) => {
+      const sched = computeNextScheduledInfo(l, settings, now);
+      return {
+        ...l,
+        nextScheduledLabel: sched.label,
+        nextScheduledIso: sched.scheduledIso,
+        history: getReactivationHistory(l.phone_number, 6),
+      };
+    });
+    const rawCandidates = getReactivationCandidates({
+      inactivityHours: settings.reactivationInactivityHours,
+      retryIntervalHours: settings.reactivationRetryHours,
+      maxAttempts: settings.reactivationMaxAttempts,
+      sourceStages: settings.reactivationSourceStages || ['novo', 'qualificacao', 'cotacao'],
+      excludedTagNames: settings.reactivationExcludedTags || [],
+      now,
+    }).filter((c) => !shouldSilence(c.phone_number));
+    const eligibleToEnter = rawCandidates
+      .filter((c) => c.action === 'enter_and_attempt')
+      .map((c) => {
+        const sched = computeNextScheduledInfo({ attempts: 0 }, settings, now);
+        return {
+          ...c,
+          nextScheduledLabel: sched.label,
+          nextScheduledIso: sched.scheduledIso,
+        };
+      });
     res.json({
       ok: true,
       config: {
@@ -1027,6 +1057,7 @@ app.get('/admin/reactivation', (_req, res) => {
       withinBusinessHours: isWithinReactivationHours(settings, now),
       currentHourBRT: getCurrentHourBRT(now),
       currentDayBRT: getCurrentWeekdayBRT(now),
+      eligibleToEnter,
       inAttemptLeads,
     });
   } catch (err) {
@@ -1077,6 +1108,32 @@ app.post('/admin/reactivation/run', async (req, res) => {
       broadcastAdminEvent('conversation_update', { source: 'reactivation_cycle' });
     }
     res.json({ ok: true, result });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/admin/reactivation/move-eligible', (req, res) => {
+  try {
+    const settings = getSettings();
+    const targetPhone = req.body && req.body.phone ? String(req.body.phone) : null;
+    const rawCandidates = getReactivationCandidates({
+      inactivityHours: settings.reactivationInactivityHours,
+      retryIntervalHours: settings.reactivationRetryHours,
+      maxAttempts: settings.reactivationMaxAttempts,
+      sourceStages: settings.reactivationSourceStages || ['novo', 'qualificacao', 'cotacao'],
+      excludedTagNames: settings.reactivationExcludedTags || [],
+    }).filter((c) => c.action === 'enter_and_attempt' && !shouldSilence(c.phone_number));
+    const list = targetPhone ? rawCandidates.filter((c) => c.phone_number === targetPhone) : rawCandidates;
+    let moved = 0;
+    for (const c of list) {
+      moveToContactAttempt(c.phone_number, c.previousStage);
+      moved++;
+    }
+    if (moved > 0) {
+      broadcastAdminEvent('conversation_update', { source: 'reactivation_move_eligible', moved });
+    }
+    res.json({ ok: true, moved });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
@@ -1223,7 +1280,8 @@ app.get('/admin/conversations/:phone', (req, res) => {
       state = getState(phone);
     } catch (_) { /* estado opcional */ }
     const tags = getConversationTags(phone);
-    res.json({ phone, messages, state, tags });
+    const reactivationHistory = getReactivationHistory(phone, 15);
+    res.json({ phone, messages, state, tags, reactivationHistory });
   } catch (err) {
     logError('[admin] Failed to get conversation', err.message);
     res.status(500).json({ error: 'Falha ao carregar conversa.', detail: err.message });
@@ -1243,7 +1301,7 @@ app.get('/admin/kanban', (req, res) => {
 });
 
 // Etapas do Kanban que pausam a IA automaticamente para o hóspede
-const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'duvidas', 'revisao_ia', 'confirmada', 'perdida', 'colaboradores']);
+const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'confirmada', 'perdida', 'colaboradores']);
 
 // Admin: apagar mensagem para todos no WhatsApp via Evolution API
 app.post('/admin/messages/:id/delete-for-everyone', async (req, res) => {

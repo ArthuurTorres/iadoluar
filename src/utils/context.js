@@ -262,6 +262,24 @@ function getDb() {
       db.prepare('INSERT OR IGNORE INTO tags (name, color, category) VALUES (?, ?, ?)').run('Sem interesse', '#dc2626', 'perda');
       db.prepare('INSERT INTO schema_version (version) VALUES (16)').run();
     }
+    // Migration v17: histórico de follow-up / reativação por lead
+    const hasVersion17 = db.prepare('SELECT version FROM schema_version WHERE version = 17').get();
+    if (!hasVersion17) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS reactivation_history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          phone_number TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          attempt_number INTEGER DEFAULT 0,
+          message TEXT,
+          from_stage TEXT,
+          to_stage TEXT,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_reactivation_history_phone ON reactivation_history(phone_number)');
+      db.prepare('INSERT INTO schema_version (version) VALUES (17)').run();
+    }
   }
   return db;
 }
@@ -2033,11 +2051,48 @@ function applyDeterministicAutoTags(phoneNumber, messageText) {
   return added;
 }
 
+function recordReactivationEvent(phoneNumber, { eventType, attemptNumber = 0, message = null, fromStage = null, toStage = null } = {}) {
+  if (!phoneNumber || !eventType) return false;
+  try {
+    getDb().prepare(`
+      INSERT INTO reactivation_history (phone_number, event_type, attempt_number, message, from_stage, to_stage, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      phoneNumber,
+      String(eventType),
+      Number(attemptNumber || 0),
+      message ? String(message).slice(0, 600) : null,
+      fromStage || null,
+      toStage || null,
+      new Date().toISOString()
+    );
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function getReactivationHistory(phoneNumber, limit = 15) {
+  if (!phoneNumber) return [];
+  try {
+    return getDb().prepare(`
+      SELECT id, phone_number, event_type, attempt_number, message, from_stage, to_stage, created_at
+      FROM reactivation_history
+      WHERE phone_number = ?
+      ORDER BY id DESC
+      LIMIT ?
+    `).all(phoneNumber, Number(limit || 15));
+  } catch (_) {
+    return [];
+  }
+}
+
 function moveToContactAttempt(phoneNumber, fromStage = null) {
   if (!phoneNumber) return false;
   getState(phoneNumber);
   const db = getDb();
   const row = db.prepare('SELECT kanban_stage, previous_kanban_stage FROM conversation_state WHERE phone_number = ?').get(phoneNumber);
+  const alreadyIn = row && row.kanban_stage === 'tentativa_contato';
   const prev = (row && row.previous_kanban_stage)
     || (fromStage && fromStage !== 'tentativa_contato' ? fromStage : null)
     || (row && row.kanban_stage && row.kanban_stage !== 'tentativa_contato' ? row.kanban_stage : null);
@@ -2048,6 +2103,13 @@ function moveToContactAttempt(phoneNumber, fromStage = null) {
         updated_at = ?
     WHERE phone_number = ?
   `).run(prev, new Date().toISOString(), phoneNumber);
+  if (!alreadyIn) {
+    recordReactivationEvent(phoneNumber, {
+      eventType: 'entered_attempt',
+      fromStage: prev || 'novo',
+      toStage: 'tentativa_contato',
+    });
+  }
   return true;
 }
 
@@ -2071,6 +2133,11 @@ function restoreFromContactAttempt(phoneNumber) {
         updated_at = ?
     WHERE phone_number = ?
   `).run(restoreStage, new Date().toISOString(), phoneNumber);
+  recordReactivationEvent(phoneNumber, {
+    eventType: 'restored',
+    fromStage: 'tentativa_contato',
+    toStage: row.previous_kanban_stage || 'auto',
+  });
   return { restored: true, previousStage: row.previous_kanban_stage || null };
 }
 
@@ -2221,6 +2288,8 @@ module.exports = {
   setKanbanStage,
   moveToContactAttempt,
   restoreFromContactAttempt,
+  recordReactivationEvent,
+  getReactivationHistory,
   getReactivationCandidates,
   listContactAttemptLeads,
   setConversationNotes,
