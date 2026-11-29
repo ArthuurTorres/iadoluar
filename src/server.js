@@ -430,6 +430,12 @@ const evolutionWebhookHandler = async (req, res) => {
 
   try {
     const body = req.body;
+    const expectedInstance = (process.env.EVOLUTION_INSTANCE_NAME || '').trim();
+    const incomingInstance = String(body?.instance || body?.data?.metadata?.instance || '').trim();
+    if (expectedInstance && incomingInstance && incomingInstance.toLowerCase() !== expectedInstance.toLowerCase()) {
+      logInfo('[webhook] Ignoring event from non-matching Evolution instance', { incomingInstance, expectedInstance });
+      return;
+    }
     logInfo('[webhook] Received POST', JSON.stringify(body).substring(0, 500));
 
     // Extract message data from Evolution API payload format
