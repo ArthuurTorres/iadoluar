@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { exec, execSync } = require('child_process');
 const express = require('express');
 const { processMessage } = require('./orchestrator');
-const { sendText, sendMediaBase64, sendWhatsAppAudio, sendTyping, sendLocation, isBotSentMessage, fetchProfilePictureUrl } = require('./adapters/evolution');
+const { sendText, deleteMessageForEveryone, sendMediaBase64, sendWhatsAppAudio, sendTyping, sendLocation, isBotSentMessage, fetchProfilePictureUrl } = require('./adapters/evolution');
 const { getCalendarData, checkAvailability } = require('./adapters/hospedinn');
 const { getCatalog, updateCatalogItem, getCatalogImagePath } = require('./utils/catalog');
 const { recommendRooms } = require('./orchestrator/journey');
@@ -27,6 +27,8 @@ const {
   getState,
   updateState,
   appendMessage,
+  getMessageById,
+  markMessageDeleted,
   markQuotePresented,
   KANBAN_STAGES,
   setKanbanStage,
@@ -48,7 +50,9 @@ const {
   addConversationTag,
   removeConversationTag,
   setConversationTags,
+  applyDeterministicAutoTags,
 } = require('./utils/context');
+const { refreshConversationSummaryAndTags } = require('./utils/aiSummary');
 const { runBackupNow, listBackups, startBackupScheduler } = require('./utils/backup');
 const { runFollowupCycle, startFollowupScheduler } = require('./utils/followup');
 const promptHistory = require('./utils/promptHistory');
@@ -681,12 +685,28 @@ const evolutionWebhookHandler = async (req, res) => {
 
     // Persiste a mensagem do cliente IMEDIATAMENTE antes do debounce e do broadcast SSE,
     // para que o painel receba a notificação e a mídia (foto/áudio/PDF) em tempo real.
-    appendMessage(phoneNumber, 'user', persistedText || text);
+    appendMessage(phoneNumber, 'user', persistedText || text, key && key.id ? key.id : null);
+
+    // Auto-tagging determinístico imediato (ex.: "Olá, gostaria de verificar disponibilidade" -> Meta Ads)
+    try {
+      const autoAdded = applyDeterministicAutoTags(phoneNumber, text);
+      if (autoAdded.length) {
+        logInfo('[tags] Etiquetas automáticas aplicadas', { phoneNumber, tags: autoAdded });
+        broadcastAdminEvent('tags_update', { action: 'auto_assign', phone: phoneNumber, tags: autoAdded });
+      }
+    } catch (tagErr) {
+      logWarn('[tags] Erro ao aplicar etiquetas automáticas', { phoneNumber, error: tagErr.message });
+    }
+
     broadcastAdminEvent('new_message', { phone: phoneNumber, pushName, preview: text.slice(0, 120) });
 
     // Se a IA global estiver desligada, para por aqui (mensagem já salva e notificada ao vivo!)
     if (!iaSwitch.isEnabled()) {
       logInfo('[webhook] IA global desligada — mensagem salva para atendimento humano', { phoneNumber });
+      // Ainda atualiza o mini resumo da conversa em segundo plano para o consultor
+      refreshConversationSummaryAndTags(phoneNumber, () => {
+        broadcastAdminEvent('conversation_update', { phone: phoneNumber, source: 'ai_summary' });
+      }).catch(() => {});
       return;
     }
 
@@ -834,6 +854,14 @@ async function handleMessage(phoneNumber, text, pushName, options = {}) {
       default:
         logWarn(`[orchestrator] Unknown action type: ${result.type}`);
     }
+
+    // Atualiza mini resumo da conversa e etiquetas automáticas em segundo plano para o consultor
+    refreshConversationSummaryAndTags(phoneNumber, (info) => {
+      if (info && info.addedTags && info.addedTags.length) {
+        broadcastAdminEvent('tags_update', { action: 'auto_assign', phone: phoneNumber, tags: info.addedTags });
+      }
+      broadcastAdminEvent('conversation_update', { phone: phoneNumber, source: 'ai_summary' });
+    }).catch(() => {});
   } catch (error) {
     logError(`[handler] Error handling message for ${phoneNumber}`, error.message);
   }
@@ -971,7 +999,7 @@ app.post('/admin/reply/:phone', async (req, res) => {
   if (!/^\d{10,15}$/.test(phone)) {
     return res.status(400).json({ error: 'phoneNumber inválido.' });
   }
-  const { text, quoteMeta } = req.body || {};
+  const { text, quoteMeta, quotedMessageId, quotedFromMe } = req.body || {};
   const msg = String(text || '').trim();
   if (!msg) {
     return res.status(400).json({ error: 'text é obrigatório.' });
@@ -979,15 +1007,16 @@ app.post('/admin/reply/:phone', async (req, res) => {
   try {
     // Garante que a conversa está em modo humano enquanto o atendente responde
     triggerHandoff(phone, 'manual_painel');
-    const sent = await sendText(phone, msg);
+    const sent = await sendText(phone, msg, quotedMessageId ? { quotedMessageId, quotedFromMe: !!quotedFromMe } : {});
     if (!sent || sent.success !== true) {
       const detail = sent && sent.error ? sent.error : 'Evolution API recusou o envio.';
       logError('[admin-reply] Evolution API falhou ao enviar mensagem', { phone, error: detail });
       return res.status(502).json({ ok: false, phone, sent: false, error: 'Falha ao enviar mensagem pelo WhatsApp.', detail });
     }
+    const sentWaId = sent.data?.key?.id || null;
     // Persiste a mensagem do humano com timestamp ISO via singleton WAL
     try {
-      appendMessage(phone, 'assistant', msg);
+      appendMessage(phone, 'assistant', msg, sentWaId);
       if (quoteMeta && typeof quoteMeta === 'object' && quoteMeta.total != null) {
         const ages = Array.isArray(quoteMeta.childrenAges) ? quoteMeta.childrenAges : [];
         updateState(phone, {
@@ -1075,7 +1104,28 @@ app.get('/admin/kanban', (req, res) => {
 });
 
 // Etapas do Kanban que pausam a IA automaticamente para o hóspede
-const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'revisao_ia', 'confirmada', 'perdida', 'colaboradores']);
+const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'duvidas', 'revisao_ia', 'confirmada', 'perdida', 'colaboradores']);
+
+// Admin: apagar mensagem para todos no WhatsApp via Evolution API
+app.post('/admin/messages/:id/delete-for-everyone', async (req, res) => {
+  const msg = getMessageById(req.params.id);
+  if (!msg) return res.status(404).json({ error: 'Mensagem não encontrada.' });
+  if (!msg.wa_message_id) {
+    return res.status(400).json({ error: 'Esta mensagem é antiga e não possui ID do WhatsApp para apagar para todos.' });
+  }
+  try {
+    const del = await deleteMessageForEveryone(msg.phone_number, msg.wa_message_id, msg.role !== 'user');
+    if (!del || !del.success) {
+      return res.status(502).json({ error: (del && del.error) || 'Evolution API não conseguiu apagar a mensagem no WhatsApp.' });
+    }
+    markMessageDeleted(msg.id);
+    broadcastAdminEvent('conversation_update', { phone: msg.phone_number, source: 'delete_message' });
+    res.json({ ok: true, id: msg.id, phone: msg.phone_number });
+  } catch (err) {
+    logError('[admin] Falha ao apagar mensagem para todos', err.message);
+    res.status(500).json({ error: 'Erro ao apagar mensagem para todos.' });
+  }
+});
 
 // Admin: move guest card on Kanban (stage = null returns to automatic AI tracking)
 app.post('/admin/conversations/:phone/stage', (req, res) => {

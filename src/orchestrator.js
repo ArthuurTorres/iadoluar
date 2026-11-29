@@ -55,10 +55,13 @@ const EXPLICIT_RESERVE_PATTERN = /(?:quero|desejo|pretendo)\s+(?:reservar|fechar
 // Negação ou hipótese de reserva: se casar, NÃO é intenção de fechar mesmo que EXPLICIT_RESERVE_PATTERN case.
 const RESERVE_NEGATION_PATTERN = /n[aã]o\s+(?:quero|desejo|posso|pretendo|preciso)\s+(?:reservar|fechar|confirmar|garantir)|(?:ainda\s+)?n[aã]o\s+(?:quero|desejo|posso|pretendo)\s+(?:reservar|fechar|confirmar|garantir)|ser[aá]\s+que\s+(?:posso|d[aá])\s+(?:reservar|fechar)|quero\s+saber\s+(?:como\s+)?(?:reservar|fechar)|gostaria\s+de\s+saber\s+(?:como\s+)?(?:reservar|fechar)|(?:como\s+)?fa[cç]o\s+(?:para\s+)?(?:reservar|fechar)|sem\s+compromisso|s[oó]\s+(?:estou\s+)?(?:vendo|pesquisando|olhando|curiosando)/i;
 
-// Aprovação da cotação: cliente gostou do que viu e quer seguir.
-// Não confirma reserva (isso é EXPLICIT_RESERVE_PATTERN), mas encerra a repetição
-// do orçamento e leva ao resumo de confirmação.
-const QUOTE_APPROVAL_PATTERN = /^(?:gostei|amei|adorei|ficou\s+(?:bom|ótimo|otimo|perfeito)|achei\s+(?:bom|ótimo|otimo|perfeito)|(?:está|esta|tá|ta)\s+(?:bom|ótimo|otimo|perfeito)|perfeito|ótimo|otimo|excelente|maravilha|pode\s+(?:ser|sim)|por\s+mim\s+(?:ok|tudo\s+bem)|com\s+certeza|quero\s+(?:sim|esse|essa|seguir|prosseguir|continuar)|vamos\s+(?:nessa|fechar|em\s+frente|seguir)|bora)\b/i;
+// Aprovação da cotação: cliente gostou do que viu e demonstrou real interesse em seguir/fechar.
+// Exclui agradecimentos simples ou indecisão ("tá bom muito obrigada", "estou escolhendo", "vou pensar").
+const QUOTE_APPROVAL_PATTERN = /^(?:gostei|amei|adorei|ficou\s+(?:bom|ótimo|otimo|perfeito)|achei\s+(?:bom|ótimo|otimo|perfeito)|perfeito|excelente|maravilha|pode\s+(?:ser|sim|seguir|fechar)|por\s+mim\s+(?:ok|tudo\s+bem)|com\s+certeza|quero\s+(?:sim|esse|essa|seguir|prosseguir|continuar)|vamos\s+(?:nessa|fechar|em\s+frente|seguir)|bora)\b/i;
+const POLITE_OR_THINKING_PATTERN = /\b(?:obrigad[oa]|valeu|agradec|escolhendo|pensar|pensando|ver\s+com|falar\s+com|conversar\s+com|depois\s+(?:eu\s+)?(?:aviso|retorno|falo))\b/i;
+
+// Pedido de desconto / negociação de valor
+const DISCOUNT_REQUEST_PATTERN = /\b(?:desconto|descontinho|abaixar?\s+o\s+pre[cç]o|melhorar?\s+o\s+(?:pre[cç]o|valor)|condi[cç][aã]o\s+especial|mais\s+barato|faz\s+por\s+menos|negociar?\s+o\s+(?:pre[cç]o|valor)|tem\s+choro)\b/i;
 
 const AUDIO_PATTERN = /(?:^|\s)(?:audio|áudio|voz)\s*$/i;
 
@@ -116,6 +119,15 @@ Antes de consultar disponibilidade, você PRECISA ter TODOS estes dados confirma
 4. **Idade de CADA criança** (obrigatório — temos valores especiais por faixa etária). Se o cliente disse "2 criancas" mas nao informou as idades, pergunte: "Qual a idade de cada crianca? Temos condicoes especiais dependendo da faixa etaria."
 5. Data de check-in
 6. Data de check-out
+
+## PEDIDO DE DESCONTO / NEGOCIAÇÃO DE VALOR
+- Se o hóspede pedir desconto ou perguntar se dá para melhorar o valor:
+  - Responda com cordialidade explicando que **primeiro precisamos entender direitinho o cenário (datas, quantidade de hóspedes e suíte) e enviar o orçamento oficial**, para depois vermos se conseguimos alguma condição melhor — deixando o hóspede ciente de que **sempre trabalhamos com a melhor condição possível**.
+  - Nunca invente desconto nem prometa abatimento específico por conta própria.
+
+## DÚVIDAS NÃO MAPEADAS (QUANDO VOCÊ NÃO SOUBER RESPONDER)
+- Se o hóspede fizer uma pergunta específica sobre a pousada ou política cuja resposta NÃO está neste manual (ex.: pedido muito específico de estrutura, exceção de regra, horário especial, etc.), **NUNCA invente ou chute**.
+- Chame imediatamente handoff_to_human com reason começando por "duvida: <resumo da dúvida>" e avise gentilmente o hóspede que vai confirmar com a equipe para responder com precisão.
 
 ## PERGUNTAS INTELIGENTES
 - NUNCA repita perguntas já respondidas — nem as do contexto (nome, telefone) nem as que o cliente já respondeu na conversa.
@@ -351,11 +363,25 @@ async function executeLlmTool(name, args, ctx) {
         ? await findAlternativeDates(validation.checkIn, validation.checkOut, totalGuests)
         : [];
       const formatted = formatAvailabilityReply(result, validation.checkIn, validation.checkOut, totalGuests, chosenRoom, alternatives);
-      const filteredRecommended = recommendRooms(
+      const availRoomNames = availRooms.map(r => (typeof r === 'string' ? r : (r.name || ''))).filter(Boolean);
+      persistResult(phoneNumber, 'availability', {
+        checkIn: validation.checkIn,
+        checkOut: validation.checkOut,
+        guests: totalGuests,
+        room: chosenRoom ? chosenRoom.name : null,
+        ages: childrenAges.join(','),
+      }, { available: result.available === true, roomCount: availRoomNames.length, availableRooms: availRoomNames });
+
+      let filteredRecommended = recommendRooms(
         totalGuests,
-        availRooms.map(r => (typeof r === 'string' ? r : (r.name || ''))),
+        availRoomNames,
         { allowOversized: !!chosenRoom }
       );
+      // CRÍTICO (1.8): se só sobraram suítes maiores (ex.: Forte/Foguete para casal),
+      // nunca devolve lista vazia — usa allowOversized=true sobre as suítes REALMENTE livres no Hospedin!
+      if (result.available === true && filteredRecommended.length === 0 && availRoomNames.length > 0) {
+        filteredRecommended = recommendRooms(totalGuests, availRoomNames, { allowOversized: true });
+      }
 
       return {
         ok: true,
@@ -389,35 +415,57 @@ async function executeLlmTool(name, args, ctx) {
         return { ok: false, error: `A suíte ${chosenRoom.name} comporta no máximo ${chosenRoom.capacity} hóspedes.` };
       }
 
-      const statePatch = { checkIn: validation.checkIn, checkOut: validation.checkOut, adults, children, selectedRoom: chosenRoom.name };
-      if (childrenAges.length) statePatch.childrenAges = childrenAges;
-      try { updateState(phoneNumber, statePatch); } catch (_) {}
-
-      // Garante disponibilidade antes de cotar
+      // Garante disponibilidade REAL da suíte específica no Hospedin antes de cotar (corrige bug 1.8!)
       const curState = getState(phoneNumber);
-      const alreadyAvail = curState && curState.lastAvailability && curState.lastAvailability.result &&
-        curState.lastAvailability.result.available === true &&
-        curState.lastAvailability.params &&
-        curState.lastAvailability.params.checkIn === validation.checkIn &&
-        curState.lastAvailability.params.checkOut === validation.checkOut;
+      const cachedAvailRes = curState && curState.lastAvailability && curState.lastAvailability.result;
+      const cachedAvailParams = curState && curState.lastAvailability && curState.lastAvailability.params;
+      const hasFreshCachedRoomList = !!(
+        cachedAvailRes &&
+        cachedAvailRes.available === true &&
+        Array.isArray(cachedAvailRes.availableRooms) &&
+        cachedAvailRes.availableRooms.length > 0 &&
+        cachedAvailParams &&
+        cachedAvailParams.checkIn === validation.checkIn &&
+        cachedAvailParams.checkOut === validation.checkOut
+      );
 
-      if (!alreadyAvail) {
+      let liveAvailableRooms = hasFreshCachedRoomList ? cachedAvailRes.availableRooms : null;
+      if (!liveAvailableRooms) {
         const availRes = await checkAvailability(validation.checkIn, validation.checkOut, totalGuests);
         if (!availRes || availRes.error || availRes.available == null) {
           return { ok: false, error: 'Falha ao confirmar disponibilidade antes da cotação.' };
         }
+        liveAvailableRooms = Array.isArray(availRes.availableRooms) ? availRes.availableRooms : [];
         persistResult(phoneNumber, 'availability', {
           checkIn: validation.checkIn,
           checkOut: validation.checkOut,
           guests: totalGuests,
           room: chosenRoom.name,
           ages: childrenAges.join(','),
-        }, { available: availRes.available === true, roomCount: availRes.availableRooms ? availRes.availableRooms.length : null });
+        }, { available: availRes.available === true, roomCount: liveAvailableRooms.length, availableRooms: liveAvailableRooms });
         if (availRes.available === false) {
           const alts = await findAlternativeDates(validation.checkIn, validation.checkOut, totalGuests);
           return { ok: false, available: false, error: 'Sem disponibilidade para este período.', alternatives: alts };
         }
       }
+
+      // Valida se a suíte pedida está REALMENTE livre no Hospedin!
+      const normSuite = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const targetNorm = normSuite(chosenRoom.name);
+      const isRoomActuallyAvailable = liveAvailableRooms.some(r => normSuite(r).includes(targetNorm));
+      if (liveAvailableRooms.length > 0 && !isRoomActuallyAvailable) {
+        const realOpts = recommendRooms(totalGuests, liveAvailableRooms, { allowOversized: true }).map(r => r.name);
+        logWarn('[orchestrator] Blocked quote for unavailable suite', { phoneNumber, requestedRoom: chosenRoom.name, availableRooms: liveAvailableRooms });
+        return {
+          ok: false,
+          error: `A Suíte ${chosenRoom.name} NÃO está disponível para ${validation.checkIn} a ${validation.checkOut}. Suítes REALMENTE disponíveis no Hospedin: ${(realOpts.length ? realOpts : liveAvailableRooms).join(', ')}. Ofereça e cote SOMENTE uma dessas suítes disponíveis.`,
+          availableRooms: realOpts.length ? realOpts : liveAvailableRooms,
+        };
+      }
+
+      const statePatch = { checkIn: validation.checkIn, checkOut: validation.checkOut, adults, children, selectedRoom: chosenRoom.name };
+      if (childrenAges.length) statePatch.childrenAges = childrenAges;
+      try { updateState(phoneNumber, statePatch); } catch (_) {}
 
       const updatedState = getState(phoneNumber);
       const quote = buildQuoteReply({ history: getHistory(phoneNumber), checkIn: validation.checkIn, checkOut: validation.checkOut, room: chosenRoom, state: updatedState });
@@ -455,7 +503,20 @@ async function executeLlmTool(name, args, ctx) {
       if (curState && curState.checkIn && curState.checkOut) {
         summary = buildHandoffSummary({ phoneNumber, pushName, history: getHistory(phoneNumber), checkIn: curState.checkIn, checkOut: curState.checkOut });
       }
+      const reasonLower = String(reason || '').toLowerCase();
+      const isDoubtHandoff = /duvida|dúvida|nao_sei|não_sei|nao_mapeada|fora_contexto|informacao|pergunta/.test(reasonLower) && !summary;
       if (summary) markHandoffConfirmed(phoneNumber);
+      if (isDoubtHandoff) {
+        try { setKanbanStage(phoneNumber, 'duvidas'); } catch (_) {}
+        const lastUserMsg = [...getHistory(phoneNumber)].reverse().find(m => m.role === 'user');
+        escalateToAiReview(phoneNumber, {
+          incidentType: 'duvida_sem_resposta',
+          reason: `Dúvida encaminhada para equipe humana: ${reason}`,
+          userMessage: lastUserMsg ? lastUserMsg.content : '',
+          aiReply: '',
+          suggestion: 'Responder dúvida do hóspede na aba Dúvidas do Kanban e, se for recorrente, adicionar a resposta no Manual da IA.',
+        });
+      }
       triggerHandoff(phoneNumber, reason);
       toolState.handoffTriggered = true;
       return {
@@ -1278,6 +1339,22 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     return { type: 'reply', content: reply };
   }
 
+  // PEDIDO DE DESCONTO ANTES DO ORÇAMENTO (1.4): explica política gentilmente e segue coleta/orçamento
+  if (DISCOUNT_REQUEST_PATTERN.test(cleanText)) {
+    const stDisc = getState(phoneNumber);
+    const hasQuoteDisc = !!(stDisc && stDisc.lastQuote && (stDisc.lastQuote.result?.total != null || stDisc.lastQuote.total != null));
+    if (!hasQuoteDisc) {
+      logInfo('[orchestrator] Discount requested before quote — explaining policy and continuing flow', { phoneNumber });
+      const missingNext = (!stDisc || !stDisc.checkIn || !stDisc.checkOut)
+        ? 'Quais são as datas de entrada e saída que você está planejando?'
+        : ((stDisc.adults == null) ? 'Quantas pessoas vão se hospedar? (adultos e crianças)' : 'Vou consultar as opções disponíveis para o seu período!');
+      const discReply = `Pode deixar que sempre trabalhamos com a melhor condição possível aqui no Casarão do Luar! 😊 Primeiro precisamos entender direitinho o cenário e montar o seu orçamento oficial, e depois vemos se conseguimos alguma condição especial para você.\n\n${missingNext}`;
+      appendMessage(phoneNumber, 'assistant', discReply);
+      await humanDelay();
+      return { type: 'reply', content: discReply };
+    }
+  }
+
   // PEDIDO DE FOTOS DO LOCAL / POUSADA EM SI OU DOS QUARTOS: envia links oficiais do catálogo WhatsApp
   const LOCAL_PHOTOS_PATTERN = /(?:fotos?|imagens?|v[ií]deos?|ver|mostra[r]?)\s+(?:do\s+|da\s+|de\s+)?(?:local|pousada|casar[aã]o|espa[cç]o|estrutura|ambiente|[aá]rea\s+comum|[aá]reas\s+comuns|lugar|recep[cç][aã]o|jardim)/i;
   const ROOM_PHOTOS_PATTERN = /(?:fotos?|imagens?|v[ií]deos?|ver\s+(?:os\s+|as\s+)?(?:quartos?|su[ií]tes?|acomoda[cç][oõ]es?)|cat[aá]logo|mostra[r]?\s+(?:os\s+|as\s+)?(?:quartos?|su[ií]tes?))/i;
@@ -1579,14 +1656,17 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
   }
   const alreadyAdvancedPastRegionGate = !!state.lastAvailability || !!state.lastQuote || !!state.quotePresented;
   if (isAvailabilityOrQuoteRequest && !state.regionAsked && !regionAskedInHistory && !answeredRegionQuestion && !childAgesMissingForGate && !alreadyAdvancedPastRegionGate) {
-    logInfo('[orchestrator] Region gate: asking before availability', { phoneNumber });
+    const isFirstAssistantReply = !historyForRegion.some(m => m.role === 'assistant');
+    logInfo('[orchestrator] Region gate: asking before availability', { phoneNumber, isFirstAssistantReply });
     const regionPatch = { regionAsked: true };
     if (hasDates) {
       const valD = validateDates(hasDates.checkIn, hasDates.checkOut);
       if (valD.valid) { regionPatch.checkIn = valD.checkIn; regionPatch.checkOut = valD.checkOut; }
     }
     updateState(phoneNumber, regionPatch);
-    const reply = 'Antes de verificar a disponibilidade, me diz uma coisa: você já conhece nossa região aqui em Cabo Frio?';
+    const reply = isFirstAssistantReply
+      ? 'Olá! Seja muito bem-vindo(a) ao *Casarão do Luar* em Cabo Frio 🏡✨ Vai ser um prazer te ajudar!\n\nAntes de verificar a disponibilidade, me diz uma coisa: você já conhece nossa região aqui em Cabo Frio?'
+      : 'Antes de verificar a disponibilidade, me diz uma coisa: você já conhece nossa região aqui em Cabo Frio?';
     appendMessage(phoneNumber, 'assistant', reply);
     return { type: 'reply', content: reply };
   }
@@ -1821,7 +1901,7 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     // "Gostei" etc.), enviar resumo E acionar handoff imediatamente — sem perguntar
     // "Está tudo correto?". O handoff é idempotente (triggerHandoff reusa o timestamp
     // existente), então repetir a mensagem não duplica o encaminhamento.
-    const isQuoteApproval = QUOTE_APPROVAL_PATTERN.test(cleanText.trim());
+    const isQuoteApproval = QUOTE_APPROVAL_PATTERN.test(cleanText.trim()) && !POLITE_OR_THINKING_PATTERN.test(cleanText);
     if (isExplicitReserve || isConfirmOfSummary || isQuoteApproval) {
       const summaryReply = buildHandoffSummary({ phoneNumber, pushName, history: historyForRegion, checkIn: quoteFlowDates.checkIn, checkOut: quoteFlowDates.checkOut });
       if (!summaryReply) {

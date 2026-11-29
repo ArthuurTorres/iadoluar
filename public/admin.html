@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/admin.css?v=20261128i">
+<link rel="stylesheet" href="/admin.css?v=20261128j">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js" defer></script>
 </head>
 <body>
@@ -59,6 +59,8 @@
 <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
 <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></symbol>
 <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8Z"/><circle cx="7" cy="7" r="1.5"/></symbol>
+<symbol id="i-bed" viewBox="0 0 24 24"><path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20M6 8v9"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
 </defs></svg>
 
 <!-- LOGIN SPLIT SCREEN -->
@@ -121,7 +123,7 @@
       </button>
       <nav class="rail-nav" aria-label="Operação">
         <button class="nav-item active" data-screen="conversations"><svg class="ico"><use href="#i-chat"/></svg> Atendimentos <span id="nav-handoff-badge" class="nav-badge">0</span></button>
-        <button class="nav-item" data-screen="kanban"><svg class="ico"><use href="#i-kanban"/></svg> Funil Kanban</button>
+        <button class="nav-item" data-screen="kanban"><svg class="ico"><use href="#i-kanban"/></svg> Funil Kanban <span id="nav-kanban-badge" class="nav-badge danger">0</span></button>
         <button class="nav-item" data-screen="simulator"><svg class="ico"><use href="#i-sparkles"/></svg> Simulador &amp; Cotação</button>
         <button class="nav-item" data-screen="calendar"><svg class="ico"><use href="#i-calendar"/></svg> Calendário HospedInn</button>
         <button class="nav-item" data-screen="resources"><svg class="ico"><use href="#i-folder"/></svg> Recursos &amp; Respostas</button>
@@ -535,6 +537,14 @@
           <div id="quick-replies" style="display:none" aria-hidden="true"></div>
           <div id="chat-res-panel" style="display:none" aria-hidden="true"></div>
 
+          <div id="reply-quote-bar" class="reply-quote-bar" style="display:none">
+            <div class="rq-body">
+              <span class="rq-who" id="rq-who">Respondendo</span>
+              <span class="rq-txt" id="rq-txt"></span>
+            </div>
+            <button type="button" class="rq-close" id="rq-close" title="Cancelar resposta">✕</button>
+          </div>
+
           <div id="conv-composer" class="chat-composer chat-composer-clean">
             <div id="chat-attach-bar" class="chat-subbar">
               <span id="chat-attach-label">Arquivo selecionado</span>
@@ -620,6 +630,7 @@
                     <option value="qualificacao">Em Qualificação</option>
                     <option value="cotacao">Cotação Enviada</option>
                     <option value="fechamento">Fechamento (Equipe)</option>
+                    <option value="duvidas">Dúvidas</option>
                     <option value="revisao_ia">Revisão IA</option>
                     <option value="sem_contato">Sem Contato</option>
                     <option value="confirmada">Reserva Confirmada</option>
@@ -641,6 +652,7 @@
                     <div class="fs-sep"></div>
                     <div class="fs-group-lbl">Atendimento humano · Pausa IA</div>
                     <button type="button" class="fs-opt" data-val="fechamento"><span class="fs-dot st-fechamento"></span><span class="fs-opt-name">Fechamento (Equipe)</span><span class="fs-tag hum">Pausa IA</span></button>
+                    <button type="button" class="fs-opt" data-val="duvidas"><span class="fs-dot st-duvidas"></span><span class="fs-opt-name">Dúvidas</span><span class="fs-tag warn">Pausa IA</span></button>
                     <button type="button" class="fs-opt" data-val="confirmada"><span class="fs-dot st-confirmada"></span><span class="fs-opt-name">Reserva Confirmada</span><span class="fs-tag ok">Fechada</span></button>
                     <button type="button" class="fs-opt" data-val="revisao_ia"><span class="fs-dot st-revisao_ia"></span><span class="fs-opt-name">Revisão IA (Alerta)</span><span class="fs-tag warn">Alerta</span></button>
                     <button type="button" class="fs-opt" data-val="perdida"><span class="fs-dot st-perdida"></span><span class="fs-opt-name">Perdida / Sem Vaga</span><span class="fs-tag mut">Encerrada</span></button>
@@ -726,22 +738,29 @@
     <div id="view-kanban" class="screen screen-flush">
       <div class="kanban-wrap">
         <div class="kanban-head">
-          <div>
+          <div class="kanban-head-left">
             <h1>Funil de Reservas</h1>
-            <p class="stage-sub" style="margin-top:2px">A IA avança os cartões automaticamente. Arraste qualquer cartão para mover manualmente (ex.: Confirmada ou Perdida).</p>
+            <div class="kanban-head-pills">
+              <span class="kb-metric" id="kb-pill-pipe">Pipeline R$ 0,00</span>
+              <span class="kb-metric is-ok" id="kb-pill-conf">Confirmadas R$ 0,00</span>
+            </div>
           </div>
           <div class="kanban-kpis">
-            <span class="pill pill-brand" id="kb-pill-pipe">Pipeline R$ 0,00</span>
-            <span class="pill pill-ok" id="kb-pill-conf">Confirmadas R$ 0,00</span>
             <div class="search-box" style="flex:0 0 210px;height:32px">
               <svg class="ico ico-sm"><use href="#i-search"/></svg>
-              <input type="text" id="kanban-search" placeholder="Filtrar telefone, suíte, tag...">
+              <input type="text" id="kanban-search" placeholder="Buscar hóspede, suíte, tag...">
             </div>
-            <select id="kanban-tag-filter" class="select" style="height:32px;width:auto;min-width:140px;font-size:12px;padding:0 26px 0 10px" title="Filtrar Kanban por tag">
+            <select id="kanban-tag-filter" class="select" style="height:32px;width:auto;min-width:132px;font-size:12px;padding:0 26px 0 10px" title="Filtrar Kanban por tag">
               <option value="">Todas as tags</option>
             </select>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="window.AdminTags && window.AdminTags.openManagerModal()" title="Gerenciar tags">🏷️ Tags</button>
-            <button class="btn btn-ghost btn-sm" id="btn-expand-kanban" title="Expandir Kanban para a tela inteira">⛶ Tela cheia</button>
+            <div class="kb-date-filter" title="Filtrar leads por período de check-in / check-out">
+              <input type="date" id="kanban-date-from" class="kb-date-in" aria-label="Data inicial">
+              <span style="font-size:11px;color:var(--ink-3)">→</span>
+              <input type="date" id="kanban-date-to" class="kb-date-in" aria-label="Data final">
+              <button type="button" id="kanban-date-clear" class="kb-date-clr" title="Limpar filtro de datas" style="display:none">×</button>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="window.AdminTags && window.AdminTags.openManagerModal()" title="Gerenciar tags"><svg class="ico ico-sm"><use href="#i-tag"/></svg> Tags</button>
+            <button class="btn btn-ghost btn-sm" id="btn-expand-kanban" title="Expandir Kanban para a tela inteira">Tela cheia</button>
             <button class="btn btn-ghost btn-sm" id="btn-refresh-kanban"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
           </div>
         </div>
@@ -1344,6 +1363,7 @@
                 <option value="cotacao">● Cotação Enviada · IA ativa</option>
                 <option value="sem_contato">● Sem Contato · Follow-up</option>
                 <option value="fechamento">● Fechamento (Equipe) · Pausa IA</option>
+                <option value="duvidas">● Dúvidas · Pausa IA</option>
                 <option value="confirmada">● Reserva Confirmada · Fechada</option>
                 <option value="revisao_ia">● Revisão IA (Alerta) · Pausa IA</option>
                 <option value="perdida">● Perdida / Sem Vaga · Encerrada</option>
@@ -1446,6 +1466,26 @@
     <div style="display:flex;justify-content:flex-end;gap:8px">
       <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-ai-credits">Cancelar</button>
       <button type="button" class="btn btn-brand btn-sm" id="btn-save-ai-credits"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar saldo</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL PERFIL DO CONTATO (VER NÚMERO & AÇÕES RÁPIDAS) -->
+<div id="guest-profile-modal" class="overlay" role="dialog" aria-modal="true" aria-label="Perfil do contato">
+  <div class="modal" style="max-width:390px;padding:20px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+      <h2 style="font-size:16px;margin:0">Perfil do Contato</h2>
+      <button type="button" class="btn btn-ghost btn-sm" id="gp-close">✕</button>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:8px 0 14px">
+      <div class="conv-av has-wa-av" id="gp-avatar" style="width:68px;height:68px;font-size:22px">?</div>
+      <div style="font-size:17px;font-weight:700;color:var(--ink)" id="gp-name">—</div>
+      <div class="mono" style="font-size:14px;font-weight:600;color:var(--brand);background:rgba(168,82,45,0.08);padding:5px 12px;border-radius:999px" id="gp-phone-fmt">—</div>
+      <div class="mono" style="font-size:11.5px;color:var(--ink-3)" id="gp-phone-raw">—</div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:6px">
+      <button type="button" class="btn btn-brand btn-sm" id="gp-copy" style="flex:1"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar número</button>
+      <a class="btn btn-ghost btn-sm" id="gp-wa-link" href="#" target="_blank" rel="noopener" style="flex:1;justify-content:center">Abrir WhatsApp ↗</a>
     </div>
   </div>
 </div>
@@ -2329,12 +2369,15 @@ function markConvSeen(phone, ts){
   } catch(e){}
 }
 function isConvUnread(c){
-  if(!c || !c.phone_number || !c.last_message_at) return false;
+  if(!c || !c.phone_number) return false;
+  var incomingTs = c.last_user_message_at || (c.last_role === 'user' ? c.last_message_at : null);
+  if(!incomingTs) return false;
   if(currentConversation && c.phone_number===currentConversation && $('view-conversations') && $('view-conversations').classList.contains('active')) return false;
+  if(typeof modalLeadPhone !== 'undefined' && modalLeadPhone && c.phone_number===modalLeadPhone) return false;
   var seen=getSeenMap();
   var seenTs=seen[String(c.phone_number)];
   if(!seenTs) return true;
-  return new Date(c.last_message_at).getTime() > new Date(seenTs).getTime();
+  return new Date(incomingTs).getTime() > new Date(seenTs).getTime();
 }
 function updateUnreadBadge(items){
   var list=items||convState.items||[];
@@ -2343,6 +2386,11 @@ function updateUnreadBadge(items){
   if(badge){
     badge.textContent=String(unread);
     badge.classList.toggle('show', unread>0);
+  }
+  var kbBadge=$('nav-kanban-badge');
+  if(kbBadge){
+    kbBadge.textContent=String(unread);
+    kbBadge.classList.toggle('show', unread>0);
   }
   return unread;
 }
@@ -2361,9 +2409,16 @@ window.__markNoAvatar = function(phone){
   noAvatarCache[phone] = Date.now() + NO_AVATAR_TTL_MS;
   try { sessionStorage.setItem('casarao_no_avatar_v1', JSON.stringify(noAvatarCache)); } catch(e){}
 };
-function waAvatarInner(phone){
+function nameInitials(name){
+  var parts = String(name||'').trim().split(/\s+/).filter(Boolean);
+  if(!parts.length) return '';
+  if(parts.length === 1) return parts[0].slice(0,2).toUpperCase();
+  return (parts[0][0] + parts[parts.length-1][0]).toUpperCase();
+}
+function waAvatarInner(phone, name){
   var clean=String(phone||'').replace(/\D/g,'');
-  var fallback='<span>'+initials(phone)+'</span>';
+  var init = nameInitials(name) || initials(phone);
+  var fallback='<span>'+esc(init)+'</span>';
   if(!clean || clean.length<10) return fallback;
   if(noAvatarCache[clean] && noAvatarCache[clean] > Date.now()) return fallback;
   return fallback+'<img class="wa-av-img" src="/avatar/'+encodeURIComponent(clean)+'" alt="" loading="lazy" onerror="window.__markNoAvatar(\''+clean+'\');this.remove()">';
@@ -2667,7 +2722,122 @@ function appendChatContent(parent, rawText){
   var sp=document.createElement('span'); sp.textContent=text; parent.appendChild(sp);
 }
 
+var replyQuoteState = null;
+function setReplyQuote(m){
+  if(!m) return;
+  replyQuoteState = {
+    id: m.id,
+    waMessageId: m.wa_message_id || null,
+    fromMe: m.role !== 'user',
+    preview: formatPreviewText(m.content || '').slice(0, 120)
+  };
+  if($('rq-who')) $('rq-who').textContent = m.role === 'user' ? 'Respondendo ao hóspede' : 'Respondendo à sua mensagem';
+  if($('rq-txt')) $('rq-txt').textContent = replyQuoteState.preview;
+  if($('reply-quote-bar')) $('reply-quote-bar').style.display = 'flex';
+  if($('conv-reply')) $('conv-reply').focus();
+}
+function clearReplyQuote(){
+  replyQuoteState = null;
+  if($('reply-quote-bar')) $('reply-quote-bar').style.display = 'none';
+}
+if($('rq-close')) $('rq-close').addEventListener('click', clearReplyQuote);
+
+function deleteMsgForEveryone(msgId){
+  if(!msgId) return;
+  confirmModal({
+    title: 'Apagar mensagem para todos?',
+    message: 'Esta mensagem será apagada no WhatsApp do hóspede e marcada como apagada no painel.',
+    confirmText: 'Sim, apagar para todos',
+    tone: 'danger',
+    icon: '#i-trash'
+  }).then(function(ok){
+    if(!ok) return;
+    api('/admin/messages/' + encodeURIComponent(msgId) + '/delete-for-everyone', { method: 'POST' }).then(function(r){
+      if(r && r.ok){
+        showToast('Mensagem apagada para todos no WhatsApp', 'ok');
+        if(currentConversation) showConversation(currentConversation, currentHumanTakeover);
+      } else {
+        showToast((r && r.error) || 'Não foi possível apagar para todos', 'error');
+      }
+    }).catch(function(){ showToast('Erro ao apagar mensagem', 'error'); });
+  });
+}
+
+function buildChatBubbleEl(m){
+  var when=m.timestamp?new Date(m.timestamp):null;
+  var isDel = !!(m.deleted || m.content === '[Mensagem apagada para todos]');
+  var div=document.createElement('div');
+  div.className='msg '+(m.role==='user'?'user':'assistant')+(isDel?' is-deleted':'');
+  if(isDel){
+    var spDel=document.createElement('span'); spDel.textContent='🚫 Mensagem apagada para todos'; div.appendChild(spDel);
+  } else {
+    appendChatContent(div, m.content);
+  }
+  var metaRow=document.createElement('div'); metaRow.className='msg-meta-row';
+  if(!isDel){
+    var acts=document.createElement('span'); acts.className='msg-acts';
+    var bRep=document.createElement('button'); bRep.type='button'; bRep.className='msg-act-btn'; bRep.title='Responder mensagem'; bRep.textContent='↩';
+    bRep.addEventListener('click', function(e){ e.stopPropagation(); setReplyQuote(m); });
+    acts.appendChild(bRep);
+    if(m.role !== 'user' && m.id && m.wa_message_id){
+      var bDel=document.createElement('button'); bDel.type='button'; bDel.className='msg-act-btn del'; bDel.title='Apagar para todos no WhatsApp'; bDel.textContent='🗑';
+      bDel.addEventListener('click', function(e){ e.stopPropagation(); deleteMsgForEveryone(m.id); });
+      acts.appendChild(bDel);
+    }
+    metaRow.appendChild(acts);
+  }
+  var tm=document.createElement('span'); tm.className='msg-time';
+  tm.textContent=(when&&!isNaN(when.getTime()))?when.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
+  metaRow.appendChild(tm);
+  div.appendChild(metaRow);
+  return div;
+}
+
+function openGuestProfileModal(phone){
+  if(!phone) return;
+  var clean = String(phone).replace(/\D/g, '');
+  var item = (convState.items || []).find(function(c){ return c.phone_number === phone; })
+    || (kanbanData && kanbanData.items || []).find(function(c){ return c.phone_number === phone; });
+  var pushName = (item && item.push_name) || 'Hóspede';
+  $('gp-avatar').innerHTML = waAvatarInner(phone);
+  $('gp-name').textContent = pushName;
+  $('gp-phone-fmt').textContent = prettyPhone(phone);
+  $('gp-phone-raw').textContent = '+' + clean;
+  $('gp-wa-link').href = 'https://wa.me/' + encodeURIComponent(clean);
+  $('gp-copy').onclick = function(){
+    navigator.clipboard.writeText(clean).then(function(){
+      showToast('Número copiado: ' + prettyPhone(phone), 'ok');
+    }).catch(function(){});
+  };
+  $('guest-profile-modal').classList.add('active');
+}
+(function bindGuestProfileModal(){
+  var ov = $('guest-profile-modal');
+  if(!ov) return;
+  function close(){ ov.classList.remove('active'); }
+  $('gp-close').addEventListener('click', close);
+  ov.addEventListener('click', function(e){ if(e.target === ov) close(); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && ov.classList.contains('active')) close(); });
+  ['conv-avatar', 'conv-name', 'conv-phone'].forEach(function(id){
+    var el = $(id);
+    if(el){
+      el.style.cursor = 'pointer';
+      el.title = 'Clique para ver o perfil e o número do contato';
+      el.addEventListener('click', function(){ if(currentConversation) openGuestProfileModal(currentConversation); });
+    }
+  });
+  ['lm-avatar', 'lm-name', 'lm-phone'].forEach(function(id){
+    var el = $(id);
+    if(el){
+      el.style.cursor = 'pointer';
+      el.title = 'Clique para ver o perfil e o número do contato';
+      el.addEventListener('click', function(){ if(modalLeadPhone) openGuestProfileModal(modalLeadPhone); });
+    }
+  });
+})();
+
 function showConversation(phone, humanTakeover){
+  clearReplyQuote();
   currentConversation=phone; currentHumanTakeover=!!humanTakeover;
   var matchItem=convState.items.find(function(x){ return x.phone_number===phone; });
   markConvSeen(phone, (matchItem&&matchItem.last_message_at)||new Date().toISOString());
@@ -2700,11 +2870,7 @@ function showConversation(phone, humanTakeover){
       var when=m.timestamp?new Date(m.timestamp):null;
       var day=(when&&!isNaN(when.getTime()))?dayLabel(m.timestamp):null;
       if(day&&day!==lastDay){ lastDay=day; var sep=document.createElement('div'); sep.className='msg-day'; sep.textContent=day; box.appendChild(sep); }
-      var div=document.createElement('div'); div.className='msg '+(m.role==='user'?'user':'assistant');
-      appendChatContent(div, m.content);
-      var tm=document.createElement('div'); tm.className='msg-time';
-      tm.textContent=(when&&!isNaN(when.getTime()))?when.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
-      div.appendChild(tm); box.appendChild(div);
+      box.appendChild(buildChatBubbleEl(m));
     });
     box.scrollTop=box.scrollHeight;
   });
@@ -2788,8 +2954,13 @@ $('btn-send-reply').addEventListener('click', function(){
   if(!currentConversation) return;
   var inp=$('conv-reply'), msg=inp.value.trim(); if(!msg) return;
   this.disabled=true; inp.disabled=true;
-  api('/admin/reply/'+encodeURIComponent(currentConversation),{method:'POST',body:{text:msg}}).then(function(r){
-    if(r&&r.ok){ inp.value=''; showToast('Mensagem enviada','ok'); showConversation(currentConversation, true); }
+  var bodyPayload = { text: msg };
+  if(replyQuoteState && replyQuoteState.waMessageId){
+    bodyPayload.quotedMessageId = replyQuoteState.waMessageId;
+    bodyPayload.quotedFromMe = !!replyQuoteState.fromMe;
+  }
+  api('/admin/reply/'+encodeURIComponent(currentConversation),{method:'POST',body:bodyPayload}).then(function(r){
+    if(r&&r.ok){ inp.value=''; clearReplyQuote(); showToast('Mensagem enviada','ok'); showConversation(currentConversation, true); }
     else{ showToast('Erro: '+(r&&r.error||'falha no WhatsApp'),'error'); }
   }).catch(function(e){ showToast('Erro: '+e.message,'error'); })
   .finally(function(){ $('btn-send-reply').disabled=false; inp.disabled=false; });
@@ -3098,13 +3269,14 @@ var KANBAN_COLS=[
   {id:'qualificacao', label:'Em Qualificação', pausesAi:false},
   {id:'cotacao', label:'Cotação Enviada', pausesAi:false},
   {id:'fechamento', label:'Fechamento (Equipe)', pausesAi:true},
+  {id:'duvidas', label:'Dúvidas', pausesAi:true},
   {id:'revisao_ia', label:'Revisão IA (Alerta)', pausesAi:true},
   {id:'sem_contato', label:'Sem Contato (Follow-up)', pausesAi:false},
   {id:'confirmada', label:'Reserva Confirmada', pausesAi:true},
   {id:'perdida', label:'Perdida / Sem Vaga', pausesAi:true},
   {id:'colaboradores', label:'Colaboradores / Fornecedores', pausesAi:true}
 ];
-var kanbanData={items:[], kpis:null, search:'', dragging:false};
+var kanbanData={items:[], kpis:null, search:'', dateFrom:'', dateTo:'', dragging:false};
 
 function renderCommercialKpis(kpis){
   if(!kpis) return;
@@ -3172,8 +3344,17 @@ function renderKanbanBoard(){
   var prevScroll=board.scrollLeft;
   var q=kanbanData.search.trim().toLowerCase();
   var kbTagId = (window.AdminTags && window.AdminTags.getKanbanFilterId) ? window.AdminTags.getKanbanFilterId() : null;
+  var dFrom = kanbanData.dateFrom || '';
+  var dTo = kanbanData.dateTo || '';
   var items=kanbanData.items.filter(function(it){
     if(kbTagId && !(Array.isArray(it.tags) && it.tags.some(function(t){ return Number(t.id) === kbTagId; }))) return false;
+    if(dFrom || dTo){
+      var ci = it.checkIn || '';
+      var co = it.checkOut || ci;
+      if(!ci) return false;
+      if(dFrom && co < dFrom) return false;
+      if(dTo && ci > dTo) return false;
+    }
     if(!q) return true;
     var tagStr = Array.isArray(it.tags) ? it.tags.map(function(t){ return t.name; }).join(' ') : '';
     return [it.phone_number, it.push_name, it.room, it.last_message, it.notes, tagStr].join(' ').toLowerCase().indexOf(q)!==-1;
@@ -3188,18 +3369,33 @@ function renderKanbanBoard(){
     colEl.className='k-col'; colEl.dataset.stage=col.id;
     var humCnt = colItems.filter(function(i){ return !!i.humanTakeover; }).length;
     var iaCnt = colItems.length - humCnt;
+    var unreadCnt = colItems.filter(isConvUnread).length;
     var aiBadge;
     if(colItems.length > 0){
       var parts = [];
-      if(iaCnt > 0) parts.push('<span class="k-ai-tag on">🤖 ' + iaCnt + ' IA</span>');
-      if(humCnt > 0) parts.push('<span class="k-ai-tag off">👤 ' + humCnt + ' Hum</span>');
-      aiBadge = '<span style="display:inline-flex;gap:4px">' + parts.join('') + '</span>';
+      if(iaCnt > 0) parts.push('<span class="k-ai-tag on"><span class="k-ai-dot"></span>' + iaCnt + ' IA</span>');
+      if(humCnt > 0) parts.push('<span class="k-ai-tag off"><span class="k-ai-dot"></span>' + humCnt + ' Humano</span>');
+      if(unreadCnt > 0) parts.push('<span class="k-ai-tag unread"><span class="k-ai-dot"></span>' + unreadCnt + (unreadCnt === 1 ? ' nova' : ' novas') + '</span>');
+      aiBadge = '<span class="k-col-status-group">' + parts.join('') + '</span>';
     } else {
       aiBadge = col.pausesAi
-        ? '<span class="k-ai-tag off">Pausa IA</span>'
-        : '<span class="k-ai-tag on">IA ativa</span>';
+        ? '<span class="k-ai-tag muted">Pausa IA</span>'
+        : '<span class="k-ai-tag muted">IA ativa</span>';
     }
-    colEl.innerHTML='<div class="k-col-head"><div class="k-col-top"><span class="k-col-title">'+col.label+'</span><span class="k-col-count">'+colItems.length+'</span></div><div class="k-col-sub"><span class="k-col-val">'+(colSum>0?fmtBRL(colSum):'—')+'</span>'+aiBadge+'</div></div><div class="k-cards"></div>';
+    var colValHtml = colSum > 0 ? '<span class="k-col-val">' + fmtBRL(colSum) + '</span>' : '';
+    colEl.innerHTML =
+      '<div class="k-col-head">' +
+        '<div class="k-col-top">' +
+          '<div class="k-col-title-wrap">' +
+            '<span class="k-col-dot"></span>' +
+            '<span class="k-col-title">' + col.label + '</span>' +
+            '<span class="k-col-count">' + colItems.length + '</span>' +
+          '</div>' +
+          colValHtml +
+        '</div>' +
+        '<div class="k-col-sub">' + aiBadge + '</div>' +
+      '</div>' +
+      '<div class="k-cards"></div>';
 
     colEl.addEventListener('dragover', function(e){ e.preventDefault(); e.dataTransfer.dropEffect='move'; colEl.classList.add('drag-over'); });
     colEl.addEventListener('dragleave', function(e){ if(!colEl.contains(e.relatedTarget)) colEl.classList.remove('drag-over'); });
@@ -3213,17 +3409,16 @@ function renderKanbanBoard(){
 
     var cardsBox=colEl.querySelector('.k-cards');
     if(!colItems.length){
-      cardsBox.innerHTML='<div class="empty-note" style="padding:18px 8px;font-size:12px">Nenhum hóspede aqui</div>';
+      cardsBox.innerHTML='<div class="k-empty-slot">Arraste um lead para cá</div>';
     }else{
       colItems.forEach(function(it){
         var card=document.createElement('div');
         var primaryTag = (Array.isArray(it.tags) && it.tags.length) ? it.tags[0] : null;
-        card.className='k-card'+(it.humanTakeover && !primaryTag ? ' is-human' : '')+(primaryTag ? ' has-tag-color' : '');
+        var cardUnread = isConvUnread(it);
+        card.className='k-card'+(it.humanTakeover && !primaryTag ? ' is-human' : '')+(primaryTag ? ' has-tag-color' : '')+(cardUnread ? ' is-unread' : '');
         card.draggable=true;
         if(primaryTag && /^#[0-9a-fA-F]{6}$/.test(primaryTag.color||'')){
           card.style.setProperty('--k-tag-color', primaryTag.color);
-          card.style.borderLeftColor = primaryTag.color;
-          card.style.background = 'linear-gradient(135deg, ' + primaryTag.color + '10 0%, var(--surface) 52%)';
         }
         card.addEventListener('dragstart', function(e){
           kanbanData.dragging=true;
@@ -3239,36 +3434,53 @@ function renderKanbanBoard(){
           board.querySelectorAll('.k-col.drag-over').forEach(function(c){ c.classList.remove('drag-over'); });
         });
 
-        var resetBtn = it.kanbanManual ? ' <button class="k-auto-reset" title="Etapa fixa — clique para voltar ao automático">↺</button>' : '';
-        var modeHtml = it.humanTakeover
-          ? '<span class="k-mode is-human-badge" title="Atendimento humano ativo (IA pausada)">👤 Humano' + resetBtn + '</span>'
-          : '<span class="k-mode is-ia-badge" title="Atendimento automático pela IA">🤖 IA' + resetBtn + '</span>';
+        var resetBtn = it.kanbanManual ? '<button type="button" class="k-auto-reset" title="Etapa fixa — clique para voltar ao automático"><svg class="k-ico"><use href="#i-restore"/></svg></button>' : '';
+        var modeHtml = '<div class="k-status-wrap">' +
+          (it.humanTakeover
+            ? '<span class="k-mode is-human-badge" title="Atendimento humano ativo (IA pausada)"><svg class="k-ico"><use href="#i-user"/></svg>Humano</span>'
+            : '<span class="k-mode is-ia-badge" title="Atendimento automático pela IA"><svg class="k-ico"><use href="#i-bot"/></svg>IA</span>') +
+          resetBtn +
+        '</div>';
 
-        var chips=[];
-        if(it.checkIn&&it.checkOut) chips.push('📅 '+fmtISODate(it.checkIn).slice(0,5)+' → '+fmtISODate(it.checkOut).slice(0,5)+(it.nights?' · '+it.nights+'n':''));
-        if(it.adults!=null) chips.push('👥 '+it.adults+' ad'+(it.children>0?' + '+it.children+' cr':''));
-        var fuChip=(it.followupAttempts>0)?('<span class="k-chip followup">Follow-up '+it.followupAttempts+'x</span>'):'';
+        var metaItems = [];
+        if(it.checkIn && it.checkOut){
+          metaItems.push('<span class="k-meta-item"><svg class="k-ico"><use href="#i-calendar"/></svg>' + esc(fmtISODate(it.checkIn).slice(0,5) + ' → ' + fmtISODate(it.checkOut).slice(0,5) + (it.nights ? ' (' + it.nights + 'n)' : '')) + '</span>');
+        }
+        if(it.adults != null){
+          metaItems.push('<span class="k-meta-item"><svg class="k-ico"><use href="#i-users"/></svg>' + esc(it.adults + ' ad' + (it.children > 0 ? ', ' + it.children + ' cr' : '')) + '</span>');
+        }
+        var fuTag = (it.followupAttempts > 0) ? '<span class="k-fu-tag">Follow-up ' + it.followupAttempts + 'x</span>' : '';
 
-        var hasDeal = !!(it.room || it.quoteTotal!=null || chips.length || fuChip);
+        var hasDeal = !!(it.room || it.quoteTotal != null || metaItems.length || fuTag);
         var dealHtml = '';
         if(hasDeal){
-          var suiteRow = (it.room||it.quoteTotal!=null)
-            ? '<div class="k-suite-row"><span class="k-suite">'+(it.room?'Suíte '+esc(it.room):'Cotação')+'</span>'+(it.quoteTotal!=null?'<span class="k-price">'+fmtBRL(it.quoteTotal)+'</span>':'')+'</div>'
+          var suiteRow = (it.room || it.quoteTotal != null)
+            ? '<div class="k-suite-row"><span class="k-suite"><svg class="k-ico"><use href="#i-bed"/></svg>' + (it.room ? 'Suíte ' + esc(it.room) : 'Cotação') + '</span>' + (it.quoteTotal != null ? '<span class="k-price">' + fmtBRL(it.quoteTotal) + '</span>' : '') + '</div>'
             : '';
-          var chipsRow = (chips.length||fuChip)
-            ? '<div class="k-chips">'+chips.map(function(c){return '<span class="k-chip">'+esc(c)+'</span>'}).join('')+fuChip+'</div>'
+          var metaRow = (metaItems.length || fuTag)
+            ? '<div class="k-meta-line">' + metaItems.join('') + fuTag + '</div>'
             : '';
-          dealHtml = '<div class="k-deal-strip">'+suiteRow+chipsRow+'</div>';
+          dealHtml = '<div class="k-deal-strip">' + suiteRow + metaRow + '</div>';
         }
 
-        var noteHtml=it.notes?'<div class="k-note">📝 '+esc(it.notes)+'</div>':'';
-        var kbTagsHtml=(window.AdminTags && window.AdminTags.renderPillsHtml && it.tags && it.tags.length)
-          ? '<div class="k-tags-row">'+window.AdminTags.renderPillsHtml(it.tags, 3)+'</div>'
+        var noteHtml = it.notes
+          ? '<div class="k-note" title="' + esc(it.notes) + '"><svg class="k-ico"><use href="#i-pen"/></svg><span class="k-note-txt">' + esc(it.notes) + '</span></div>'
+          : '';
+        var hasTags = !!(window.AdminTags && window.AdminTags.renderPillsHtml && it.tags && it.tags.length);
+        var kbTagsHtml = '<div class="k-tags-row">' +
+          (hasTags
+            ? window.AdminTags.renderPillsHtml(it.tags, 3) +
+              '<button type="button" class="k-tag-quick-btn" title="Adicionar ou editar etiquetas"><svg class="k-ico"><use href="#i-plus"/></svg></button>'
+            : '<button type="button" class="k-tag-add-inline k-tag-quick-btn" title="Adicionar etiqueta ao card"><svg class="k-ico"><use href="#i-tag"/></svg>Etiqueta</button>') +
+        '</div>';
+
+        var summaryHtml = it.summary
+          ? '<div class="k-summary"><svg class="k-ico"><use href="#i-sparkles"/></svg><span>' + esc(it.summary) + '</span></div>'
           : '';
 
-        var tm='';
+        var tm = '';
         if(it.last_message_at){
-          var dt=new Date(it.last_message_at), nowD=new Date();
+          var dt = new Date(it.last_message_at), nowD = new Date();
           if(!isNaN(dt.getTime())){
             var sameDay = dt.toDateString() === nowD.toDateString();
             tm = sameDay
@@ -3276,48 +3488,62 @@ function renderKanbanBoard(){
               : dt.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
           }
         }
-        var msgCountHtml = it.message_count ? '<span class="k-meta-sep">·</span><span>'+it.message_count+' msgs</span>' : '';
-        var subPhone = it.push_name ? '<div class="k-sub-phone">'+prettyPhone(it.phone_number)+'</div>' : '';
-        var winBtnHtml=(col.id!=='confirmada'&&col.id!=='perdida'&&col.id!=='colaboradores')?'<button type="button" class="k-act-pill win k-win-btn" title="Marcar venda fechada e confirmar reserva">✓ Venda</button>':'';
+        var subPhone = it.push_name ? '<div class="k-sub-phone">' + prettyPhone(it.phone_number) + '</div>' : '';
+        var canQuickConfirm = (col.id === 'cotacao' || col.id === 'fechamento' || col.id === 'revisao_ia' || col.id === 'sem_contato');
+        var winBtnHtml = canQuickConfirm
+          ? '<button type="button" class="k-act-pill win k-win-btn" title="Marcar venda fechada e confirmar reserva"><svg class="k-ico"><use href="#i-check"/></svg>Confirmar</button>'
+          : '';
         var previewTxt = formatPreviewText(it.last_message || '').trim();
-        var senderLbl = it.last_role === 'user' ? 'Hóspede' : 'Equipe / IA';
+        var isGuestLast = it.last_role === 'user';
+        var lastSenderLabel = isGuestLast ? 'Hóspede' : (it.humanTakeover ? 'Equipe' : 'IA');
+        var lastSenderIco = isGuestLast ? '#i-user' : (it.humanTakeover ? '#i-send' : '#i-bot');
+        var unreadPillHtml = cardUnread
+          ? '<span class="k-replied-pill" title="Hóspede enviou nova mensagem"><span class="k-replied-dot"></span>Respondeu</span>'
+          : '';
         var msgBoxHtml = previewTxt
-          ? '<div class="k-msg-box"><span class="k-msg-who '+(it.last_role==='user'?'is-user':'is-bot')+'">'+senderLbl+'</span><span class="k-msg">'+esc(previewTxt)+'</span></div>'
+          ? '<div class="k-msg-card ' + (isGuestLast ? 'from-guest' : 'from-out') + (cardUnread ? ' is-unread' : '') + '">' +
+              '<div class="k-msg-head">' +
+                '<span class="k-msg-sender"><svg class="k-ico"><use href="' + lastSenderIco + '"/></svg>' + (isGuestLast ? 'Última msg · Hóspede' : 'Última resposta · ' + lastSenderLabel) + '</span>' +
+                unreadPillHtml +
+              '</div>' +
+              '<div class="k-msg-line">' + esc(previewTxt) + '</div>' +
+            '</div>'
           : '';
 
-        card.innerHTML=
-          '<div class="k-card-top">'+
-            '<div class="k-ident">'+
-              '<div class="k-av has-wa-av">'+waAvatarInner(it.phone_number)+'</div>'+
-              '<div class="k-ident-txt">'+
-                '<div class="k-name">'+(it.push_name?esc(it.push_name):prettyPhone(it.phone_number))+'</div>'+
-                subPhone+
-              '</div>'+
-            '</div>'+
-            modeHtml+
-          '</div>'+
-          dealHtml+
-          kbTagsHtml+
-          msgBoxHtml+
-          noteHtml+
-          '<div class="k-foot">'+
-            '<span class="k-time">'+tm+msgCountHtml+'</span>'+
-            '<div class="k-foot-acts">'+
-              winBtnHtml+
-              '<button type="button" class="k-act-pill open k-chat-btn">Abrir →</button>'+
-            '</div>'+
+        card.innerHTML =
+          '<div class="k-card-top">' +
+            '<div class="k-ident">' +
+              '<div class="k-av has-wa-av' + (it.humanTakeover ? ' is-human-av' : '') + '">' + waAvatarInner(it.phone_number, it.push_name) + '</div>' +
+              '<div class="k-ident-txt">' +
+                '<div class="k-name">' + (it.push_name ? esc(it.push_name) : prettyPhone(it.phone_number)) + '</div>' +
+                subPhone +
+              '</div>' +
+            '</div>' +
+            modeHtml +
+          '</div>' +
+          kbTagsHtml +
+          dealHtml +
+          summaryHtml +
+          msgBoxHtml +
+          noteHtml +
+          '<div class="k-foot">' +
+            '<span class="k-time">' + (tm ? '<svg class="k-ico"><use href="#i-clock"/></svg>' + tm : '') + '</span>' +
+            '<div class="k-foot-acts">' + winBtnHtml + '</div>' +
           '</div>';
 
-        var rst=card.querySelector('.k-auto-reset');
+        var rst = card.querySelector('.k-auto-reset');
         if(rst) rst.addEventListener('click', function(e){ e.stopPropagation(); moveKanbanCard(it.phone_number, null); });
-        var winBtn=card.querySelector('.k-win-btn');
+        var tagBtn = card.querySelector('.k-tag-quick-btn');
+        if(tagBtn) tagBtn.addEventListener('click', function(e){
+          e.stopPropagation();
+          if(window.AdminTags && window.AdminTags.openTagPopover){
+            window.AdminTags.openTagPopover(tagBtn, it.phone_number, it.tags || []);
+          }
+        });
+        var winBtn = card.querySelector('.k-win-btn');
         if(winBtn) winBtn.addEventListener('click', function(e){
           e.stopPropagation();
           markSaleClosed(it.phone_number);
-        });
-        card.querySelector('.k-chat-btn').addEventListener('click', function(e){
-          e.stopPropagation();
-          openLeadModal(it.phone_number, it.humanTakeover);
         });
         card.addEventListener('click', function(){
           openLeadModal(it.phone_number, it.humanTakeover);
@@ -3374,6 +3600,22 @@ if($('btn-expand-kanban')) $('btn-expand-kanban').addEventListener('click', func
   this.textContent=exp?'⤡ Mostrar menu':'⛶ Tela cheia';
 });
 if($('kanban-search')) $('kanban-search').addEventListener('input', function(){ kanbanData.search=this.value; renderKanbanBoard(); });
+(function bindKanbanDateFilter(){
+  var df=$('kanban-date-from'), dt=$('kanban-date-to'), clr=$('kanban-date-clear');
+  function sync(){
+    kanbanData.dateFrom = df ? df.value : '';
+    kanbanData.dateTo = dt ? dt.value : '';
+    if(clr) clr.style.display = (kanbanData.dateFrom || kanbanData.dateTo) ? '' : 'none';
+    renderKanbanBoard();
+  }
+  if(df) df.addEventListener('change', sync);
+  if(dt) dt.addEventListener('change', sync);
+  if(clr) clr.addEventListener('click', function(){
+    if(df) df.value = '';
+    if(dt) dt.value = '';
+    sync();
+  });
+})();
 function markSaleClosed(phone){
   if(!phone) return;
   confirmModal({
@@ -3716,6 +3958,10 @@ function openLeadModal(phone, humanTakeover){
   modalLeadHuman = !!humanTakeover;
   var kbMatch = (kanbanData && kanbanData.items || []).find(function(x){ return x.phone_number === phone; })
     || (convState && convState.items || []).find(function(x){ return x.phone_number === phone; });
+  markConvSeen(phone, (kbMatch && (kbMatch.last_user_message_at || kbMatch.last_message_at)) || new Date().toISOString());
+  updateUnreadBadge(convState.items && convState.items.length ? convState.items : (kanbanData && kanbanData.items || []));
+  renderKanbanBoard();
+  renderConvList();
   var pushName = (kbMatch && kbMatch.push_name) || '';
   $('lm-avatar').classList.add('has-wa-av');
   $('lm-avatar').innerHTML = waAvatarInner(phone);
@@ -3854,7 +4100,8 @@ var INC_LABELS = {
   erro_hospedinn: 'Erro na HospedInn',
   alucinacao_bloqueada: 'Alucinação bloqueada',
   placeholder_bloqueado: 'Placeholder bloqueado',
-  nao_soube_responder: 'Não soube responder'
+  nao_soube_responder: 'Não soube responder',
+  duvida_sem_resposta: 'Dúvida sem resposta'
 };
 
 function updateIncidentsBadge(count){
@@ -4030,11 +4277,7 @@ function silentRefreshChat(){
       var when=m.timestamp?new Date(m.timestamp):null;
       var day=(when&&!isNaN(when.getTime()))?dayLabel(m.timestamp):null;
       if(day&&day!==lastDay){ lastDay=day; var sep=document.createElement('div'); sep.className='msg-day'; sep.textContent=day; box.appendChild(sep); }
-      var div=document.createElement('div'); div.className='msg '+(m.role==='user'?'user':'assistant');
-      appendChatContent(div, m.content);
-      var tm=document.createElement('div'); tm.className='msg-time';
-      tm.textContent=(when&&!isNaN(when.getTime()))?when.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'';
-      div.appendChild(tm); box.appendChild(div);
+      box.appendChild(buildChatBubbleEl(m));
     });
     if(atBottom) box.scrollTop=box.scrollHeight;
   }).catch(function(){});
@@ -4669,6 +4912,7 @@ function connectAdminSse(){
       var who = payload.pushName || prettyPhone(payload.phone || '');
       sendDesktopNotif('Nova mensagem · ' + who, payload.preview || 'Mensagem recebida no WhatsApp', payload.phone);
       loadConversations();
+      if(!kanbanData.dragging) loadKanban();
       if(currentConversation && payload.phone === currentConversation){
         silentRefreshChat();
       }
@@ -4677,6 +4921,7 @@ function connectAdminSse(){
       var payload = {};
       try { payload = JSON.parse(ev.data || '{}'); } catch(e){}
       loadConversations();
+      if(!kanbanData.dragging) loadKanban();
       if(currentConversation && payload.phone === currentConversation){
         silentRefreshChat();
       }

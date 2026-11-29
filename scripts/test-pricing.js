@@ -175,7 +175,7 @@ const mock = http.createServer(async (req, res) => {
   }
 
   if (req.url.includes('/chat/completions')) {
-    const reply = REPLIES[Math.min(llmIndex, REPLIES.length - 1)];
+    const reply = llmIndex < REPLIES.length ? REPLIES[llmIndex] : `Entendido, pode continuar! (#${llmIndex + 1})`;
     llmIndex += 1;
     return json({ choices: [{ message: { content: reply } }] });
   }
@@ -249,7 +249,14 @@ async function main() {
   server.stdout.on('data', (d) => { serverLog += d.toString(); });
   server.stderr.on('data', (d) => { serverLog += d.toString(); });
 
-  await sleep(2500);
+  for (let i = 0; i < 40; i++) {
+    const ready = await new Promise((r) => {
+      const req = http.get(`http://127.0.0.1:${SERVER_PORT}/health`, (res) => { res.resume(); r(res.statusCode === 200); });
+      req.on('error', () => r(false));
+    });
+    if (ready) break;
+    await sleep(250);
+  }
 
   const phone = '5522997000001';
   const { clearHistory } = require('../src/utils/context');

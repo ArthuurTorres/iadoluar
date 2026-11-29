@@ -218,6 +218,28 @@ function getDb() {
       }
       db.prepare('INSERT INTO schema_version (version) VALUES (11)').run();
     }
+    // Migration v12: wa_message_id e deleted em conversations (para responder/citar e apagar para todos)
+    const hasVersion12 = db.prepare('SELECT version FROM schema_version WHERE version = 12').get();
+    if (!hasVersion12) {
+      const cols = db.prepare('PRAGMA table_info(conversations)').all();
+      if (!cols.some(c => c.name === 'wa_message_id')) {
+        db.exec('ALTER TABLE conversations ADD COLUMN wa_message_id TEXT');
+      }
+      if (!cols.some(c => c.name === 'deleted')) {
+        db.exec('ALTER TABLE conversations ADD COLUMN deleted INTEGER DEFAULT 0');
+      }
+      db.prepare('INSERT INTO schema_version (version) VALUES (12)').run();
+    }
+    // Migration v13: ai_summary em conversation_state + tag padrão Meta Ads
+    const hasVersion13 = db.prepare('SELECT version FROM schema_version WHERE version = 13').get();
+    if (!hasVersion13) {
+      const cols = db.prepare('PRAGMA table_info(conversation_state)').all();
+      if (!cols.some(c => c.name === 'ai_summary')) {
+        db.exec('ALTER TABLE conversation_state ADD COLUMN ai_summary TEXT');
+      }
+      db.prepare('INSERT OR IGNORE INTO tags (name, color, category) VALUES (?, ?, ?)').run('Meta Ads', '#1877f2', 'origem');
+      db.prepare('INSERT INTO schema_version (version) VALUES (13)').run();
+    }
   }
   return db;
 }
@@ -242,8 +264,8 @@ const stmtGetLLMWindow = () => getDb().prepare(`
 `);
 
 const stmtInsert = () => getDb().prepare(`
-  INSERT INTO conversations (phone_number, role, content, timestamp)
-  VALUES (?, ?, ?, ?)
+  INSERT INTO conversations (phone_number, role, content, timestamp, wa_message_id)
+  VALUES (?, ?, ?, ?, ?)
 `);
 
 const stmtClearMessages = () => getDb().prepare(`
@@ -281,9 +303,9 @@ function getFullHistory(phoneNumber) {
 /**
  * Appends a message. No longer deletes old messages (full retention).
  */
-function appendMessage(phoneNumber, role, content) {
+function appendMessage(phoneNumber, role, content, waMessageId = null) {
   const timestamp = new Date().toISOString();
-  stmtInsert().run(phoneNumber, role, content, timestamp);
+  stmtInsert().run(phoneNumber, role, content, timestamp, waMessageId || null);
   if (role === 'user') {
     try {
       // Se o cliente voltou a responder, zera o ciclo de follow-up e tira de 'sem_contato' automaticamente
@@ -314,7 +336,7 @@ function clearHistory(phoneNumber) {
 // --- Structured state management ---
 
 const STAGES = ['greeting', 'collecting', 'quoting', 'confirming', 'handed_off'];
-const KANBAN_STAGES = ['novo', 'qualificacao', 'cotacao', 'fechamento', 'revisao_ia', 'sem_contato', 'confirmada', 'perdida', 'colaboradores'];
+const KANBAN_STAGES = ['novo', 'qualificacao', 'cotacao', 'fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'confirmada', 'perdida', 'colaboradores'];
 
 const stmtGetState = () => getDb().prepare(`
   SELECT phone_number, stage, check_in, check_out, adults, children,
@@ -873,7 +895,7 @@ function appendMessageWithState(phoneNumber, role, content, statePartial) {
   const insert = stmtInsert();
 
   const txn = getDb().transaction(() => {
-    insert.run(phoneNumber, role, content, timestamp);
+    insert.run(phoneNumber, role, content, timestamp, null);
 
     if (statePartial && Object.keys(statePartial).length > 0) {
       const current = getState(phoneNumber);
@@ -1115,6 +1137,7 @@ function listConversations() {
       c1.phone_number,
       COUNT(*) as message_count,
       MAX(c1.timestamp) as last_message_at,
+      MAX(CASE WHEN c1.role = 'user' THEN c1.timestamp END) as last_user_message_at,
       (SELECT content FROM conversations c2
        WHERE c2.phone_number = c1.phone_number
        ORDER BY timestamp DESC, id DESC LIMIT 1) as last_message,
@@ -1154,11 +1177,24 @@ function setPushName(phoneNumber, pushName) {
  */
 function getConversationMessages(phoneNumber) {
   return getDb().prepare(`
-    SELECT role, content, timestamp
+    SELECT id, role, content, timestamp, wa_message_id, COALESCE(deleted, 0) AS deleted
     FROM conversations
     WHERE phone_number = ?
     ORDER BY timestamp ASC, id ASC
   `).all(phoneNumber);
+}
+
+function getMessageById(id) {
+  const numId = Number(id);
+  if (!Number.isInteger(numId) || numId <= 0) return null;
+  return getDb().prepare('SELECT id, phone_number, role, content, timestamp, wa_message_id, COALESCE(deleted, 0) AS deleted FROM conversations WHERE id = ?').get(numId) || null;
+}
+
+function markMessageDeleted(id) {
+  const numId = Number(id);
+  if (!Number.isInteger(numId) || numId <= 0) return false;
+  const res = getDb().prepare('UPDATE conversations SET deleted = 1, content = ? WHERE id = ?').run('[Mensagem apagada para todos]', numId);
+  return res.changes > 0;
 }
 
 /**
@@ -1219,8 +1255,76 @@ function setConversationNotes(phoneNumber, notes) {
 /**
  * Computes full Kanban items and commercial/operational KPIs from SQLite.
  */
+function buildKanbanSummary({ st, stage, available, room, quoteTotal, humanTakeover, userText }) {
+  const txt = String(userText || '').toLowerCase();
+  const hasPet = /\b(pet|cachorro|c[aã]o|gato|animal)\b/.test(txt);
+  const hasPix = /\b(pix|comprovante|sinal|transfer[eê]ncia|paguei)\b/.test(txt);
+  const hasHumanReq = /\b(atendente|humano|recep[cç][aã]o|falar com algu[eé]m)\b/.test(txt);
+  const hasParking = /\b(estacionamento|garagem|vaga de carro)\b/.test(txt);
+  const hasDeciding = /\b(confirmar com|falar com|pensar|ver com|aviso|depois)\b/.test(txt);
+  const hasCloseIntent = /\b(quero fechar|vamos fechar|pode reservar|fechar|reservar)\b/.test(txt);
+
+  const suiteTxt = room ? `Suíte ${room}` : 'suíte';
+  const extras = [];
+  if (hasPet) extras.push('pet');
+  if (hasParking) extras.push('estacionamento');
+  const extraSuffix = extras.length ? ` (${extras.join(', ')})` : '';
+
+  if (stage === 'confirmada') {
+    return hasPix
+      ? `Reserva confirmada na ${suiteTxt} · comprovante/Pix recebido.`
+      : `Reserva confirmada na ${suiteTxt}${extraSuffix}.`;
+  }
+  if (stage === 'perdida') {
+    return available === false
+      ? 'Sem disponibilidade nas datas desejadas.'
+      : 'Atendimento encerrado sem fechamento.';
+  }
+  if (stage === 'colaboradores') {
+    return 'Contato de colaborador ou fornecedor.';
+  }
+  if (stage === 'revisao_ia') {
+    return 'Conversa sinalizada para revisão da equipe.';
+  }
+  if (stage === 'fechamento' || humanTakeover) {
+    if (hasCloseIntent || (st && st.handoffConfirmed)) {
+      return `Pronto para fechar a ${suiteTxt}${extraSuffix} · aguardando equipe.`;
+    }
+    if (hasHumanReq) {
+      return `Solicitou atendimento humano para ${suiteTxt}${extraSuffix}.`;
+    }
+    return `Em fechamento com a equipe na ${suiteTxt}${extraSuffix}.`;
+  }
+  if (stage === 'cotacao' || quoteTotal != null || (st && st.quotePresented)) {
+    if (hasDeciding) {
+      return `Cotação da ${suiteTxt} enviada · hóspede avaliando para decidir.`;
+    }
+    return `Cotação da ${suiteTxt} enviada${extraSuffix} · aguardando retorno.`;
+  }
+  if (available === false) {
+    return 'Sem vaga no período pedido · alternativas sugeridas.';
+  }
+  if (st && st.checkIn && st.checkOut) {
+    return `Informou datas${extraSuffix} · em qualificação de disponibilidade.`;
+  }
+  if (hasPet) {
+    return 'Tirou dúvida sobre pet · aguardando datas da hospedagem.';
+  }
+  if (stage === 'sem_contato') {
+    return 'Hóspede sem retorno recente · elegível para follow-up.';
+  }
+  return 'Primeiro contato · aguardando datas e número de hóspedes.';
+}
+
 function getKanbanAndKpis(handoffPhonesSet = new Set()) {
   const rows = listConversations();
+  const userMsgRows = getDb().prepare(`
+    SELECT phone_number, GROUP_CONCAT(content, ' ') AS user_text
+    FROM conversations
+    WHERE role = 'user'
+    GROUP BY phone_number
+  `).all();
+  const userTextMap = new Map(userMsgRows.map(r => [r.phone_number, r.user_text || '']));
   const stateRows = getDb().prepare(`
     SELECT phone_number, stage, check_in, check_out, adults, children,
            children_ages, selected_room, last_availability, last_quote, updated_at,
@@ -1228,15 +1332,20 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
            COALESCE(quote_presented, 0) AS quote_presented,
            COALESCE(quote_generated, 0) AS quote_generated,
            COALESCE(handoff_confirmed, 0) AS handoff_confirmed,
-           kanban_stage, notes,
+           kanban_stage, notes, ai_summary,
            COALESCE(followup_attempts, 0) AS followup_attempts,
            followup_sent_at
     FROM conversation_state
   `).all();
-  const stateMap = new Map(stateRows.map(r => [r.phone_number, { ...rowToState(r), followupAttempts: Number(r.followup_attempts || 0), followupSentAt: r.followup_sent_at || null }]));
+  const stateMap = new Map(stateRows.map(r => [r.phone_number, {
+    ...rowToState(r),
+    aiSummary: r.ai_summary || '',
+    followupAttempts: Number(r.followup_attempts || 0),
+    followupSentAt: r.followup_sent_at || null,
+  }]));
 
-  const stageCounts = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
-  const stageValues = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
+  const stageCounts = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
+  const stageValues = { novo: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
   const roomStats = {};
 
   let totalQuotedValue = 0;
@@ -1292,6 +1401,7 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
       push_name: r.push_name || null,
       message_count: r.message_count,
       last_message_at: r.last_message_at,
+      last_user_message_at: r.last_user_message_at || null,
       last_message: r.last_message,
       last_role: r.last_role,
       humanTakeover,
@@ -1309,6 +1419,17 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
       quoteTotal,
       quotePresented: st ? !!st.quotePresented : false,
       available: availObj && availObj.available !== undefined ? availObj.available : null,
+      summary: (st && st.aiSummary && st.aiSummary.trim())
+        ? st.aiSummary.trim()
+        : buildKanbanSummary({
+            st,
+            stage: derived.stage,
+            available: availObj && availObj.available !== undefined ? availObj.available : null,
+            room,
+            quoteTotal,
+            humanTakeover,
+            userText: userTextMap.get(r.phone_number) || '',
+          }),
       notes: st ? (st.notes || '') : '',
       tags: Array.isArray(r.tags) ? r.tags : [],
     };
@@ -1772,11 +1893,95 @@ function getMonthlyReport(handoffPhonesSet = new Set(), monthKey = null) {
   };
 }
 
+function setConversationSummary(phoneNumber, summary) {
+  const clean = String(summary || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+  if (!phoneNumber || !clean) return false;
+  const db = getDb();
+  const exists = db.prepare('SELECT 1 FROM conversation_state WHERE phone_number = ?').get(phoneNumber);
+  if (exists) {
+    db.prepare('UPDATE conversation_state SET ai_summary = ?, updated_at = CURRENT_TIMESTAMP WHERE phone_number = ?').run(clean, phoneNumber);
+  } else {
+    db.prepare('INSERT INTO conversation_state (phone_number, stage, ai_summary) VALUES (?, ?, ?)').run(phoneNumber, 'greeting', clean);
+  }
+  return true;
+}
+
+function normalizeForTagMatch(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\w\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function ensureTagByName(name, color = '#6366f1', category = 'geral') {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) return null;
+  const db = getDb();
+  let tag = db.prepare('SELECT id, name, color, category FROM tags WHERE LOWER(name) = LOWER(?)').get(cleanName);
+  if (!tag) {
+    const info = db.prepare('INSERT OR IGNORE INTO tags (name, color, category) VALUES (?, ?, ?)').run(cleanName, color, category);
+    tag = db.prepare('SELECT id, name, color, category FROM tags WHERE LOWER(name) = LOWER(?)').get(cleanName)
+      || (info.lastInsertRowid ? db.prepare('SELECT id, name, color, category FROM tags WHERE id = ?').get(info.lastInsertRowid) : null);
+  }
+  return tag || null;
+}
+
+function applyDeterministicAutoTags(phoneNumber, messageText) {
+  if (!phoneNumber || !messageText) return [];
+  const norm = normalizeForTagMatch(messageText);
+  if (!norm) return [];
+
+  const matched = [];
+  // Regra principal: mensagem padrão de anúncio Meta Ads ("Olá, gostaria de verificar disponibilidade")
+  if (
+    /\bola\b.*\bgostaria de verificar\b.*\bdisponibilidade\b/.test(norm) ||
+    /\bgostaria de verificar\b.*\bdisponibilidade\b/.test(norm)
+  ) {
+    matched.push({ name: 'Meta Ads', color: '#1877f2', category: 'origem' });
+  }
+  if (/\b(comprovante|paguei|fiz o pix|enviei o pix)\b/.test(norm) && /\b(pix|sinal|comprovante|transferencia)\b/.test(norm)) {
+    matched.push({ name: 'Comprovante Pix', color: '#15803d', category: 'status' });
+  }
+  if (/\b(instagram|vi no insta|pelo insta)\b/.test(norm)) {
+    matched.push({ name: 'Instagram', color: '#db2777', category: 'origem' });
+  }
+  if (/\b(indicacao|indicaram|me indicou|indicou voces)\b/.test(norm)) {
+    matched.push({ name: 'Indicação', color: '#7c3aed', category: 'origem' });
+  }
+  if (/\b(reveillon|carnaval|feriado|natal|pascoa|pacote)\b/.test(norm)) {
+    matched.push({ name: 'Feriado / Pacote', color: '#0f766e', category: 'perfil' });
+  }
+  if (/\b(urgente|urgencia|pra hoje|para hoje)\b/.test(norm)) {
+    matched.push({ name: 'Urgente', color: '#dc2626', category: 'status' });
+  }
+  if (/\b(muito caro|achei caro|acima do orcamento|fora do orcamento|caro demais)\b/.test(norm)) {
+    matched.push({ name: 'Achou caro', color: '#64748b', category: 'perda' });
+  }
+
+  if (!matched.length) return [];
+  const existingIds = new Set(getConversationTags(phoneNumber).map((t) => Number(t.id)));
+  const added = [];
+  for (const m of matched) {
+    const tag = ensureTagByName(m.name, m.color, m.category);
+    if (tag && !existingIds.has(Number(tag.id))) {
+      addConversationTag(phoneNumber, tag.id);
+      existingIds.add(Number(tag.id));
+      added.push(tag.name);
+    }
+  }
+  return added;
+}
+
 module.exports = {
   getDb,
   getHistory,
   getFullHistory,
   appendMessage,
+  getMessageById,
+  markMessageDeleted,
   appendMessageWithState,
   clearHistory,
   clearAllConversations,
@@ -1795,6 +2000,9 @@ module.exports = {
   deriveKanbanStage,
   setKanbanStage,
   setConversationNotes,
+  setConversationSummary,
+  ensureTagByName,
+  applyDeterministicAutoTags,
   getKanbanAndKpis,
   recordAiIncident,
   listAiIncidents,

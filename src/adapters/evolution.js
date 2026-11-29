@@ -89,15 +89,25 @@ function getTimeout() {
   return parseInt(process.env.EVOLUTION_TIMEOUT_MS || '10000', 10);
 }
 
-async function sendText(phoneNumber, text) {
-  console.log(`[evolution] sendText called`, JSON.stringify({ phoneNumber, text: text.substring(0, 100) }));
+async function sendText(phoneNumber, text, options = {}) {
+  console.log(`[evolution] sendText called`, JSON.stringify({ phoneNumber, text: text.substring(0, 100), hasQuote: !!options.quotedMessageId }));
   try {
+    const payload = {
+      number: phoneNumber,
+      text: text,
+    };
+    if (options && options.quotedMessageId) {
+      payload.quoted = {
+        key: {
+          id: String(options.quotedMessageId),
+          remoteJid: `${String(phoneNumber).replace(/\D/g, '')}@s.whatsapp.net`,
+          fromMe: Boolean(options.quotedFromMe),
+        },
+      };
+    }
     const response = await axios.post(
       `${getBaseUrl()}/sendText/${getInstanceName()}`,
-      {
-        number: phoneNumber,
-        text: text,
-      },
+      payload,
       {
         headers: getHeaders(),
         timeout: getTimeout(),
@@ -113,6 +123,33 @@ async function sendText(phoneNumber, text) {
       : error.message;
     console.error(`[evolution] sendText failed`, JSON.stringify({ phoneNumber, error: message, response: error.response?.data }));
     logError(`sendText failed for ${phoneNumber}: ${message}`, { phoneNumber, text });
+    return { success: false, error: message };
+  }
+}
+
+async function deleteMessageForEveryone(phoneNumber, waMessageId, fromMe = true) {
+  const cleanPhone = String(phoneNumber || '').replace(/\D/g, '');
+  if (!cleanPhone || !waMessageId) {
+    return { success: false, error: 'phoneNumber e waMessageId são obrigatórios.' };
+  }
+  const rawBase = (process.env.EVOLUTION_API_URL || 'http://localhost:8080').replace(/\/$/, '').replace(/\/message$/, '');
+  const url = `${rawBase}/chat/deleteMessageForEveryone/${getInstanceName()}`;
+  try {
+    const response = await axios.delete(url, {
+      headers: getHeaders(),
+      timeout: getTimeout(),
+      data: {
+        id: String(waMessageId),
+        remoteJid: `${cleanPhone}@s.whatsapp.net`,
+        fromMe: Boolean(fromMe),
+      },
+    });
+    return { success: true, data: response.data };
+  } catch (error) {
+    const message = error.response
+      ? `HTTP ${error.response.status}: ${JSON.stringify(error.response.data)}`
+      : error.message;
+    logError(`deleteMessageForEveryone failed for ${cleanPhone}: ${message}`, { cleanPhone, waMessageId });
     return { success: false, error: message };
   }
 }
@@ -305,4 +342,4 @@ async function fetchProfilePictureUrl(phoneNumber) {
   }
 }
 
-module.exports = { sendText, sendMedia, sendMediaBase64, sendWhatsAppAudio, sendTyping, sendLocation, recordBotSent, isBotSentMessage, fetchProfilePictureUrl };
+module.exports = { sendText, deleteMessageForEveryone, sendMedia, sendMediaBase64, sendWhatsAppAudio, sendTyping, sendLocation, recordBotSent, isBotSentMessage, fetchProfilePictureUrl };
