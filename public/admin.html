@@ -804,9 +804,9 @@
         <div class="stage-head">
           <div>
             <h1>Reativação &amp; Follow-up</h1>
-            <p class="stage-sub">Controle em um só lugar a cadência de <strong>Tentativa de Contato</strong> (Novo Lead / Qualificação) e o <strong>Follow-up de Cotação Enviada</strong>.</p>
+            <p class="stage-sub">Acompanhe leads sem resposta e ajuste a cadência automática das duas trilhas com clareza.</p>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <div class="stage-actions" style="flex-wrap:wrap">
             <span class="pill pill-neutral" id="rx-hours-pill">Horário comercial: —</span>
             <button type="button" class="btn btn-ghost btn-sm" id="rx-btn-refresh"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
             <button type="button" class="btn btn-ghost btn-sm" id="rx-btn-dry">Simular ciclo</button>
@@ -838,11 +838,20 @@
           </div>
         </div>
 
+        <!-- RESUMO VIVO DA CADÊNCIA (SEMPRE VISÍVEL PARA CLAREZA IMEDIATA) -->
+        <div class="rx-cadence-banner" id="rx-cadence-banner">
+          <div class="rx-cb-left">
+            <svg class="ico ico-sm rx-cb-ico"><use href="#i-clock"/></svg>
+            <div class="rx-cb-txt" id="rx-cadence-summary">Carregando regras da cadência...</div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="rx-btn-quick-rules"><svg class="ico ico-sm"><use href="#i-tool"/></svg> Ajustar tempos</button>
+        </div>
+
         <!-- ABAS PRINCIPAIS DO CENTRO DE REATIVAÇÃO -->
         <div class="rx-main-tabs" id="rx-main-tabs" role="tablist">
-          <button type="button" class="rx-main-tab active" data-rxtab="queue">Fila Ativa <span class="rx-tab-cnt" id="rx-leads-cnt">0</span></button>
-          <button type="button" class="rx-main-tab" data-rxtab="messages">Mensagens &amp; IA</button>
-          <button type="button" class="rx-main-tab" data-rxtab="rules">Regras &amp; Horários</button>
+          <button type="button" class="rx-main-tab active" data-rxtab="queue"><svg class="ico ico-sm"><use href="#i-users"/></svg> Fila Ativa <span class="rx-tab-cnt" id="rx-leads-cnt">0</span></button>
+          <button type="button" class="rx-main-tab" data-rxtab="messages"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg> Mensagens &amp; IA</button>
+          <button type="button" class="rx-main-tab" data-rxtab="rules"><svg class="ico ico-sm"><use href="#i-clock"/></svg> Regras &amp; Horários</button>
         </div>
 
         <!-- ABA 1: FILA ATIVA (TENTATIVA DE CONTATO + FOLLOW-UP COTAÇÃO) -->
@@ -853,26 +862,32 @@
               <button type="button" class="rx-track-pill is-contact" data-track="contact">Tentativa de Contato</button>
               <button type="button" class="rx-track-pill is-quote" data-track="quote">Follow-up de Cotação</button>
             </div>
-            <button type="button" class="btn btn-brand btn-sm" id="rx-btn-move-all">Mover todos elegíveis (<span id="rx-elig-cnt">0</span>)</button>
+            <div class="rx-queue-right">
+              <div class="rx-search-wrap">
+                <svg class="ico ico-sm rx-search-ico"><use href="#i-search"/></svg>
+                <input type="search" id="rx-queue-search" class="input rx-search" placeholder="Buscar hóspede ou suíte..." aria-label="Buscar na fila">
+              </div>
+              <button type="button" class="btn btn-brand btn-sm" id="rx-btn-move-all">Mover elegíveis (<span id="rx-elig-cnt">0</span>)</button>
+            </div>
           </div>
 
-          <div class="card" style="margin-top:12px">
+          <div class="card rx-card-compact" style="margin-top:12px">
             <div class="card-head">
               <div>
                 <h2>Em andamento na cadência</h2>
-                <div class="rx-help">Leads que estão recebendo follow-up automático. Assim que responderem, voltam sozinhos para a etapa original.</div>
+                <div class="rx-help">Leads que estão recebendo retomadas automáticas. Se responderem, o contador zera e voltam ao atendimento normal.</div>
               </div>
             </div>
             <div id="rx-leads-list" class="rx-leads-list">
-              <div class="empty-note" style="padding:18px">Nenhum lead em Tentativa de Contato no momento.</div>
+              <div class="empty-note" style="padding:18px">Carregando fila de reativação...</div>
             </div>
           </div>
 
-          <div class="card" style="margin-top:14px">
+          <div class="card rx-card-compact" id="rx-elig-card" style="margin-top:14px">
             <div class="card-head">
               <div>
                 <h2>Elegíveis para entrar agora</h2>
-                <div class="rx-help">Leads nas colunas de origem que já passaram do tempo sem resposta e não possuem etiqueta excluída.</div>
+                <div class="rx-help">Leads em Novo Lead ou Em Qualificação que já passaram do tempo sem resposta e não possuem etiqueta protegida.</div>
               </div>
             </div>
             <div id="rx-elig-list" class="rx-leads-list">
@@ -883,21 +898,21 @@
 
         <!-- ABA 2: MENSAGENS & IA (TRILHA CONTATO vs TRILHA COTAÇÃO) -->
         <div class="rx-pane" id="rx-pane-messages">
-          <div class="card">
+          <div class="card rx-card-compact">
             <div class="card-head">
               <div>
                 <h2>Mensagens da Cadência</h2>
-                <div class="rx-help">Personalize os modelos para cada trilha. Variáveis disponíveis: <code>{nome}</code> · <code>{suite}</code></div>
+                <div class="rx-help">Defina o tom de cada tentativa. Variáveis disponíveis: <code>{nome}</code> · <code>{suite}</code></div>
               </div>
-              <button type="button" class="btn btn-brand btn-sm rx-save-trigger"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar</button>
+              <button type="button" class="btn btn-brand btn-sm rx-save-trigger"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar mensagens</button>
             </div>
             <div class="rx-form">
-              <label class="rx-toggle-row">
+              <label class="rx-switch-row">
                 <div>
                   <strong>Retomada contextual com IA</strong>
-                  <div class="rx-help">A IA lê o histórico real da conversa e personaliza a mensagem conforme a trilha (dúvida/qualificação ou análise da cotação enviada), usando os textos abaixo como referência/fallback.</div>
+                  <div class="rx-help">A IA lê as últimas mensagens do cliente para personalizar a abordagem (usando os modelos abaixo como base/fallback).</div>
                 </div>
-                <input type="checkbox" id="rx-use-ai" class="rx-chk" checked>
+                <span class="rx-switch"><input type="checkbox" id="rx-use-ai" class="rx-chk" checked><span class="rx-switch-track"></span></span>
               </label>
 
               <div class="rx-msg-split">
@@ -910,15 +925,15 @@
                     </div>
                   </div>
                   <div class="field">
-                    <label for="rx-msg-1">1ª Tentativa (primeiro toque)</label>
+                    <label for="rx-msg-1">1ª Tentativa <span class="rx-lbl-hint" data-rx-hint="first"></span></label>
                     <textarea id="rx-msg-1" class="input rx-textarea" rows="3"></textarea>
                   </div>
                   <div class="field">
-                    <label for="rx-msg-2">2ª Tentativa (acompanhamento)</label>
+                    <label for="rx-msg-2">2ª Tentativa <span class="rx-lbl-hint" data-rx-hint="retry"></span></label>
                     <textarea id="rx-msg-2" class="input rx-textarea" rows="3"></textarea>
                   </div>
                   <div class="field">
-                    <label for="rx-msg-3">3ª Tentativa (último toque gentil)</label>
+                    <label for="rx-msg-3">3ª Tentativa <span class="rx-lbl-hint" data-rx-hint="retry"></span></label>
                     <textarea id="rx-msg-3" class="input rx-textarea" rows="3"></textarea>
                   </div>
                 </div>
@@ -928,19 +943,19 @@
                     <span class="rx-kpi-dot is-quote"></span>
                     <div>
                       <strong>Follow-up de Cotação Enviada</strong>
-                      <div class="rx-help" style="margin:0">Leads que já receberam orçamento (objetivo: saber se analisou)</div>
+                      <div class="rx-help" style="margin:0">Permanece em Cotação Enviada durante todas as tentativas</div>
                     </div>
                   </div>
                   <div class="field">
-                    <label for="rx-qmsg-1">1ª Tentativa (analisou a cotação?)</label>
+                    <label for="rx-qmsg-1">1º Follow-up <span class="rx-lbl-hint" data-rx-hint="first"></span></label>
                     <textarea id="rx-qmsg-1" class="input rx-textarea" rows="3"></textarea>
                   </div>
                   <div class="field">
-                    <label for="rx-qmsg-2">2ª Tentativa (dúvidas / ajustar datas)</label>
+                    <label for="rx-qmsg-2">2º Follow-up <span class="rx-lbl-hint" data-rx-hint="retry"></span></label>
                     <textarea id="rx-qmsg-2" class="input rx-textarea" rows="3"></textarea>
                   </div>
                   <div class="field">
-                    <label for="rx-qmsg-3">3ª Tentativa (último toque da cotação)</label>
+                    <label for="rx-qmsg-3">3º Follow-up <span class="rx-lbl-hint" data-rx-hint="retry"></span></label>
                     <textarea id="rx-qmsg-3" class="input rx-textarea" rows="3"></textarea>
                   </div>
                 </div>
@@ -949,132 +964,198 @@
           </div>
         </div>
 
-        <!-- ABA 3: REGRAS & HORÁRIOS -->
+        <!-- ABA 3: REGRAS & HORÁRIOS (CLEAN, VISUAL E DE AJUSTE RÁPIDO) -->
         <div class="rx-pane" id="rx-pane-rules">
-          <div class="rx-grid">
-            <!-- CARD 1: ENTRADA & FILTROS -->
-            <div class="card">
-              <div class="card-head">
-                <h2>1. Entrada &amp; Horário Comercial</h2>
+          <!-- Barra de ação fixa no topo da aba Regras -->
+          <div class="rx-rules-topbar">
+            <div class="rx-rules-flows">
+              <div class="rx-flow-pill is-contact">
+                <span class="rx-kpi-dot is-contact"></span>
+                <span><strong>Contato:</strong> Novo / Qualif. → Tentativa (3x) → Sem Contato</span>
               </div>
-              <div class="rx-form">
-                <label class="rx-toggle-row">
-                  <div>
-                    <strong>Ativar automação de Reativação</strong>
-                    <div class="rx-help">Move leads inativos das etapas selecionadas abaixo para a fila de follow-up.</div>
-                  </div>
-                  <input type="checkbox" id="rx-enabled" class="rx-chk">
-                </label>
+              <div class="rx-flow-pill is-quote">
+                <span class="rx-kpi-dot is-quote"></span>
+                <span><strong>Cotação:</strong> Mantém em Cotação (3x) → Sem Retorno (Cotação)</span>
+              </div>
+            </div>
+            <div class="rx-rules-save-wrap">
+              <span class="rx-dirty-pill" id="rx-dirty-pill">Alterações não salvas</span>
+              <button type="button" class="btn btn-brand btn-sm rx-save-trigger"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar regras</button>
+            </div>
+          </div>
 
-                <label class="rx-toggle-row">
+          <div class="rx-grid">
+            <!-- COLUNA ESQUERDA: TEMPOS, HORÁRIO E ATIVAÇÃO -->
+            <div class="rx-col-stack">
+              <div class="card rx-card-compact" id="rx-timing-card">
+                <div class="card-head">
                   <div>
-                    <strong>Enviar mensagens no WhatsApp</strong>
-                    <div class="rx-help">Desligado = apenas organiza o Kanban. Ligado = dispara automaticamente no horário comercial.</div>
-                  </div>
-                  <input type="checkbox" id="rx-send-msgs" class="rx-chk">
-                </label>
-
-                <div class="rx-num-grid">
-                  <div class="field">
-                    <label for="rx-inactivity">Tempo sem resposta (h)</label>
-                    <input type="number" id="rx-inactivity" class="input" min="1" max="72" value="1">
-                  </div>
-                  <div class="field">
-                    <label for="rx-retry">Intervalo tentativas (h)</label>
-                    <input type="number" id="rx-retry" class="input" min="1" max="168" value="24">
-                  </div>
-                  <div class="field">
-                    <label for="rx-max">Máx. tentativas</label>
-                    <input type="number" id="rx-max" class="input" min="1" max="5" value="3">
+                    <h2>1. Tempos da Cadência</h2>
+                    <div class="rx-help">Vale para <strong>Tentativa de Contato</strong> e <strong>Follow-up de Cotação</strong>.</div>
                   </div>
                 </div>
 
-                <div class="rx-hours-box">
-                  <div class="rx-hours-title">Colunas que entram na cadência</div>
-                  <div class="rx-excl-tags" id="rx-source-stages">
-                    <button type="button" class="rx-stage-chip active" data-stage="novo">Novo Lead</button>
-                    <button type="button" class="rx-stage-chip active" data-stage="qualificacao">Em Qualificação</button>
-                    <button type="button" class="rx-stage-chip active" data-stage="cotacao">Cotação Enviada</button>
-                    <button type="button" class="rx-stage-chip" data-stage="duvidas">Dúvidas</button>
+                <div class="rx-form">
+                  <div class="rx-timing-item">
+                    <div class="rx-timing-head">
+                      <div>
+                        <label for="rx-inactivity" class="rx-timing-lbl">1ª tentativa após silêncio (horas)</label>
+                        <div class="rx-help">Quanto tempo esperar sem resposta antes da 1ª retomada.</div>
+                      </div>
+                      <div class="rx-num-input-wrap">
+                        <input type="number" id="rx-inactivity" class="input rx-num-compact" min="1" max="72" value="4">
+                        <span class="rx-unit">h</span>
+                      </div>
+                    </div>
+                    <div class="rx-presets" data-preset-for="rx-inactivity">
+                      <button type="button" class="rx-preset-btn" data-val="1">1h</button>
+                      <button type="button" class="rx-preset-btn" data-val="2">2h</button>
+                      <button type="button" class="rx-preset-btn" data-val="4">4h</button>
+                      <button type="button" class="rx-preset-btn" data-val="12">12h</button>
+                      <button type="button" class="rx-preset-btn" data-val="24">24h</button>
+                    </div>
+                  </div>
+
+                  <div class="rx-timing-item">
+                    <div class="rx-timing-head">
+                      <div>
+                        <label for="rx-retry" class="rx-timing-lbl">Intervalo entre tentativas (horas)</label>
+                        <div class="rx-help">Espera entre a 1ª → 2ª → 3ª tentativa e antes de encerrar.</div>
+                      </div>
+                      <div class="rx-num-input-wrap">
+                        <input type="number" id="rx-retry" class="input rx-num-compact" min="1" max="168" value="24">
+                        <span class="rx-unit">h</span>
+                      </div>
+                    </div>
+                    <div class="rx-presets" data-preset-for="rx-retry">
+                      <button type="button" class="rx-preset-btn" data-val="12">12h</button>
+                      <button type="button" class="rx-preset-btn" data-val="24">24h</button>
+                      <button type="button" class="rx-preset-btn" data-val="48">48h</button>
+                    </div>
+                  </div>
+
+                  <div class="rx-timing-item">
+                    <div class="rx-timing-head">
+                      <div>
+                        <label for="rx-max" class="rx-timing-lbl">Máximo de tentativas</label>
+                        <div class="rx-help">Quantas mensagens de recuperação enviar antes de encerrar.</div>
+                      </div>
+                      <div class="rx-num-input-wrap">
+                        <input type="number" id="rx-max" class="input rx-num-compact" min="1" max="5" value="3">
+                        <span class="rx-unit">x</span>
+                      </div>
+                    </div>
+                    <div class="rx-presets" data-preset-for="rx-max">
+                      <button type="button" class="rx-preset-btn" data-val="2">2x</button>
+                      <button type="button" class="rx-preset-btn" data-val="3">3x</button>
+                      <button type="button" class="rx-preset-btn" data-val="4">4x</button>
+                    </div>
+                  </div>
+
+                  <!-- Prévia viva da linha do tempo -->
+                  <div class="rx-timeline-preview" id="rx-timeline-preview"></div>
+                </div>
+              </div>
+
+              <div class="card rx-card-compact">
+                <div class="card-head">
+                  <div>
+                    <h2>2. Motor &amp; Horário Comercial</h2>
+                    <div class="rx-help">Nenhuma mensagem é enviada fora da janela abaixo (horário de Brasília).</div>
                   </div>
                 </div>
+                <div class="rx-form">
+                  <label class="rx-switch-row">
+                    <div>
+                      <strong>Automação ligada</strong>
+                      <div class="rx-help">Monitora leads inativos das colunas selecionadas.</div>
+                    </div>
+                    <span class="rx-switch"><input type="checkbox" id="rx-enabled" class="rx-chk"><span class="rx-switch-track"></span></span>
+                  </label>
 
-                <div class="rx-hours-box">
-                  <div class="rx-hours-title">Janela de Horário Comercial (Brasília)</div>
-                  <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
-                    <div class="field">
-                      <label for="rx-start-h">Início (hora)</label>
-                      <input type="number" id="rx-start-h" class="input" min="0" max="23" value="9">
+                  <label class="rx-switch-row">
+                    <div>
+                      <strong>Enviar mensagens no WhatsApp</strong>
+                      <div class="rx-help">Desligado = apenas organiza. Ligado = dispara automaticamente no horário comercial.</div>
                     </div>
-                    <div class="field">
-                      <label for="rx-end-h">Fim (hora)</label>
-                      <input type="number" id="rx-end-h" class="input" min="1" max="24" value="19">
+                    <span class="rx-switch"><input type="checkbox" id="rx-send-msgs" class="rx-chk"><span class="rx-switch-track"></span></span>
+                  </label>
+
+                  <div class="rx-hours-box">
+                    <div class="rx-hours-title">Janela de envio (Brasília)</div>
+                    <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
+                      <div class="field">
+                        <label for="rx-start-h">A partir das</label>
+                        <div class="rx-num-input-wrap is-full">
+                          <input type="number" id="rx-start-h" class="input" min="0" max="23" value="9">
+                          <span class="rx-unit">h</span>
+                        </div>
+                      </div>
+                      <div class="field">
+                        <label for="rx-end-h">Até as</label>
+                        <div class="rx-num-input-wrap is-full">
+                          <input type="number" id="rx-end-h" class="input" min="1" max="24" value="19">
+                          <span class="rx-unit">h</span>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  <div class="rx-days" id="rx-days">
-                    <button type="button" class="rx-day-btn" data-dow="0">Dom</button>
-                    <button type="button" class="rx-day-btn active" data-dow="1">Seg</button>
-                    <button type="button" class="rx-day-btn active" data-dow="2">Ter</button>
-                    <button type="button" class="rx-day-btn active" data-dow="3">Qua</button>
-                    <button type="button" class="rx-day-btn active" data-dow="4">Qui</button>
-                    <button type="button" class="rx-day-btn active" data-dow="5">Sex</button>
-                    <button type="button" class="rx-day-btn active" data-dow="6">Sáb</button>
+                    <div class="rx-days" id="rx-days">
+                      <button type="button" class="rx-day-btn" data-dow="0">Dom</button>
+                      <button type="button" class="rx-day-btn active" data-dow="1">Seg</button>
+                      <button type="button" class="rx-day-btn active" data-dow="2">Ter</button>
+                      <button type="button" class="rx-day-btn active" data-dow="3">Qua</button>
+                      <button type="button" class="rx-day-btn active" data-dow="4">Qui</button>
+                      <button type="button" class="rx-day-btn active" data-dow="5">Sex</button>
+                      <button type="button" class="rx-day-btn active" data-dow="6">Sáb</button>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- CARD 2: EXCLUSÕES & SAÍDAS -->
-            <div class="card">
-              <div class="card-head">
-                <h2>2. Exclusões &amp; Saídas Automáticas</h2>
-              </div>
-              <div class="rx-form">
-                <div class="rx-hours-box">
-                  <div class="rx-hours-title">Etiquetas que NÃO entram na reativação</div>
-                  <div class="rx-help" style="margin-top:-4px">Leads com qualquer etiqueta marcada abaixo ficam protegidos do follow-up automático.</div>
-                  <div class="rx-excl-tags" id="rx-excl-tags"></div>
+            <!-- COLUNA DIREITA: ORIGEM, EXCLUSÕES E DESTINOS FINAIS -->
+            <div class="rx-col-stack">
+              <div class="card rx-card-compact">
+                <div class="card-head">
+                  <div>
+                    <h2>3. Colunas Monitoradas &amp; Proteções</h2>
+                    <div class="rx-help">Defina de onde vêm os leads e quais etiquetas nunca devem receber follow-up.</div>
+                  </div>
                 </div>
+                <div class="rx-form">
+                  <div class="rx-hours-box">
+                    <div class="rx-hours-title">Colunas que participam da cadência</div>
+                    <div class="rx-excl-tags" id="rx-source-stages">
+                      <button type="button" class="rx-stage-chip active" data-stage="novo">Novo Lead</button>
+                      <button type="button" class="rx-stage-chip active" data-stage="qualificacao">Em Qualificação</button>
+                      <button type="button" class="rx-stage-chip active" data-stage="cotacao">Cotação Enviada</button>
+                      <button type="button" class="rx-stage-chip" data-stage="duvidas">Dúvidas</button>
+                    </div>
+                  </div>
 
-                <div class="rx-hours-box">
-                  <div class="rx-hours-title">Regras de Saída</div>
+                  <div class="rx-hours-box">
+                    <div class="rx-hours-title">Etiquetas protegidas (NÃO recebem follow-up)</div>
+                    <div class="rx-excl-tags" id="rx-excl-tags"></div>
+                  </div>
+                </div>
+              </div>
 
+              <div class="card rx-card-compact">
+                <div class="card-head">
+                  <div>
+                    <h2>4. Destinos &amp; Saídas Automáticas</h2>
+                    <div class="rx-help">Para onde o lead vai quando responde, desiste ou esgota as tentativas.</div>
+                  </div>
+                </div>
+                <div class="rx-form">
                   <div class="rx-rule-line">
                     <span class="rx-rule-badge is-ok">Respondeu</span>
-                    <span class="rx-help" style="margin:0">Retorna automaticamente para a etapa exata onde o hóspede parou.</span>
-                  </div>
-
-                  <label class="rx-toggle-row" style="padding:8px 10px">
-                    <div>
-                      <strong>IA identificou "Sem interesse / Desistência"</strong>
-                      <div class="rx-help">Move e etiqueta automaticamente se o hóspede desistir ou fechar em outro lugar.</div>
-                    </div>
-                    <input type="checkbox" id="rx-lost-enabled" class="rx-chk" checked>
-                  </label>
-
-                  <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
-                    <div class="field">
-                      <label for="rx-lost-stage">Mover desinteressado para</label>
-                      <select id="rx-lost-stage" class="select">
-                        <option value="perdida">Perdida / Sem Vaga</option>
-                        <option value="sem_contato">Sem Contato</option>
-                        <option value="sem_retorno_cotacao">Sem Retorno (Cotação)</option>
-                        <option value="revisao_ia">Revisão IA (Alerta)</option>
-                        <option value="duvidas">Dúvidas</option>
-                      </select>
-                    </div>
-                    <div class="field">
-                      <label for="rx-lost-tag">Etiqueta de desinteresse</label>
-                      <select id="rx-lost-tag" class="select">
-                        <option value="">Nenhuma etiqueta</option>
-                        <option value="Sem interesse">Sem interesse</option>
-                      </select>
-                    </div>
+                    <span class="rx-help" style="margin:0">Zera o contador e retorna automaticamente para o atendimento ativo.</span>
                   </div>
 
                   <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
                     <div class="field">
-                      <label for="rx-exhausted-stage">Tentativa de Contato após esgotar</label>
+                      <label for="rx-exhausted-stage">Tentativa de Contato (após esgotar)</label>
                       <select id="rx-exhausted-stage" class="select">
                         <option value="sem_contato">Mover para Sem Contato</option>
                         <option value="perdida">Mover para Perdida / Sem Vaga</option>
@@ -1082,7 +1163,7 @@
                       </select>
                     </div>
                     <div class="field">
-                      <label for="rx-quote-exhausted-stage">Follow-up de Cotação após esgotar</label>
+                      <label for="rx-quote-exhausted-stage">Follow-up de Cotação (após esgotar)</label>
                       <select id="rx-quote-exhausted-stage" class="select">
                         <option value="sem_retorno_cotacao">Mover para Sem Retorno (Cotação)</option>
                         <option value="sem_contato">Mover para Sem Contato</option>
@@ -1092,18 +1173,45 @@
                     </div>
                   </div>
 
-                  <div class="rx-num-grid" style="grid-template-columns:1fr">
-                    <div class="field">
-                      <label for="rx-exhausted-tag">Etiqueta após esgotar tentativas</label>
-                      <select id="rx-exhausted-tag" class="select">
-                        <option value="">Nenhuma etiqueta</option>
-                      </select>
+                  <div class="field">
+                    <label for="rx-exhausted-tag">Etiqueta opcional ao esgotar tentativas</label>
+                    <select id="rx-exhausted-tag" class="select">
+                      <option value="">Nenhuma etiqueta</option>
+                    </select>
+                  </div>
+
+                  <div class="rx-hours-box">
+                    <label class="rx-switch-row" style="padding:0;background:transparent;border:0">
+                      <div>
+                        <strong>Detectar "Sem interesse / Desistência"</strong>
+                        <div class="rx-help">Move e etiqueta automaticamente se o hóspede desistir ou fechar em outro lugar.</div>
+                      </div>
+                      <span class="rx-switch"><input type="checkbox" id="rx-lost-enabled" class="rx-chk" checked><span class="rx-switch-track"></span></span>
+                    </label>
+                    <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
+                      <div class="field">
+                        <label for="rx-lost-stage">Mover desinteressado para</label>
+                        <select id="rx-lost-stage" class="select">
+                          <option value="perdida">Perdida / Sem Vaga</option>
+                          <option value="sem_contato">Sem Contato</option>
+                          <option value="sem_retorno_cotacao">Sem Retorno (Cotação)</option>
+                          <option value="revisao_ia">Revisão IA (Alerta)</option>
+                          <option value="duvidas">Dúvidas</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="rx-lost-tag">Etiqueta de desinteresse</label>
+                        <select id="rx-lost-tag" class="select">
+                          <option value="">Nenhuma etiqueta</option>
+                          <option value="Sem interesse">Sem interesse</option>
+                        </select>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
-                  <button type="button" class="btn btn-brand" id="rx-btn-save"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar configurações</button>
+                  <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px">
+                    <button type="button" class="btn btn-brand" id="rx-btn-save"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar configurações</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -4469,11 +4577,72 @@ function loadReactivationScreen(){
     }
 
     window.__rxLastData = d;
+    setRxDirty(false);
+    updateRxCadencePreview();
     renderReactivationKpisAndLists(d);
   });
 }
 
 var rxActiveTrack = 'all';
+var rxQueueSearch = '';
+
+function setRxDirty(isDirty){
+  var p = $('rx-dirty-pill');
+  if(p) p.classList.toggle('show', !!isDirty);
+}
+
+function updateRxCadencePreview(){
+  var inact = Math.max(1, Number(($('rx-inactivity') && $('rx-inactivity').value) || 4));
+  var retry = Math.max(1, Number(($('rx-retry') && $('rx-retry').value) || 24));
+  var maxA = Math.max(1, Math.min(5, Number(($('rx-max') && $('rx-max').value) || 3)));
+  var startH = Number(($('rx-start-h') && $('rx-start-h').value) ?? 9);
+  var endH = Number(($('rx-end-h') && $('rx-end-h').value) ?? 19);
+  var enabled = !!($('rx-enabled') && $('rx-enabled').checked);
+  var sendMsgs = !!($('rx-send-msgs') && $('rx-send-msgs').checked);
+
+  document.querySelectorAll('.rx-presets').forEach(function(group){
+    var targetId = group.dataset.presetFor;
+    var curVal = targetId && $(targetId) ? String($(targetId).value) : '';
+    group.querySelectorAll('.rx-preset-btn').forEach(function(btn){
+      btn.classList.toggle('active', btn.dataset.val === curVal);
+    });
+  });
+
+  document.querySelectorAll('[data-rx-hint="first"]').forEach(function(el){
+    el.textContent = '· após ' + inact + 'h sem resposta';
+  });
+  document.querySelectorAll('[data-rx-hint="retry"]').forEach(function(el){
+    el.textContent = '· +' + retry + 'h depois';
+  });
+
+  var days = [];
+  var wdShort = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  document.querySelectorAll('#rx-days .rx-day-btn.active').forEach(function(b){
+    var d = Number(b.dataset.dow);
+    if(wdShort[d]) days.push(wdShort[d]);
+  });
+  var daysTxt = days.length === 7 ? 'Todos os dias' : (days.length ? days.join(', ') : 'Nenhum dia');
+  var pad2 = function(n){ return String(n).padStart(2, '0') + 'h'; };
+
+  var banner = $('rx-cadence-summary');
+  if(banner){
+    var statusLbl = !enabled ? 'Automação pausada' : (sendMsgs ? 'Envio ativo' : 'Modo só organização');
+    banner.innerHTML = '<strong>' + esc(statusLbl) + ':</strong> 1ª tentativa após <strong>' + inact + 'h</strong> · próximas a cada <strong>' + retry + 'h</strong> · máx. <strong>' + maxA + 'x</strong> · janela <strong>' + pad2(startH) + '–' + pad2(endH) + '</strong> (' + esc(daysTxt) + ')';
+  }
+
+  var tl = $('rx-timeline-preview');
+  if(tl){
+    var nodes = ['<span class="rx-tl-node is-start">Sem resposta</span>'];
+    for(var i = 1; i <= maxA; i++){
+      var waitTxt = i === 1 ? ('+' + inact + 'h') : ('+' + retry + 'h');
+      nodes.push('<span class="rx-tl-arrow">' + waitTxt + ' →</span>');
+      nodes.push('<span class="rx-tl-node is-step">' + i + 'ª msg</span>');
+    }
+    nodes.push('<span class="rx-tl-arrow">+' + retry + 'h →</span>');
+    nodes.push('<span class="rx-tl-node is-end">Coluna final</span>');
+    tl.innerHTML = '<div class="rx-tl-lbl">Linha do tempo da cadência (dentro de ' + pad2(startH) + '–' + pad2(endH) + '):</div><div class="rx-tl-track">' + nodes.join('') + '</div>';
+  }
+}
 
 function renderReactivationKpisAndLists(d){
   if(!d) return;
@@ -4505,24 +4674,36 @@ function renderReactivationKpisAndLists(d){
   document.querySelectorAll('#rx-track-pills .rx-track-pill').forEach(function(p){
     var tr = p.dataset.track;
     p.classList.toggle('active', tr === rxActiveTrack);
-    if(tr === 'all') p.textContent = 'Todas as trilhas (' + (leads.length + elig.length) + ')';
+    if(tr === 'all') p.textContent = 'Todas (' + (leads.length + elig.length) + ')';
     else if(tr === 'contact') p.textContent = 'Tentativa de Contato (' + (contactLeads.length + eligContact) + ')';
     else if(tr === 'quote') p.textContent = 'Follow-up de Cotação (' + (quoteLeads.length + eligQuote) + ')';
   });
 
   if($('rx-elig-cnt')) $('rx-elig-cnt').textContent = String(elig.length);
   var btnMoveAll = $('rx-btn-move-all');
-  if(btnMoveAll) btnMoveAll.disabled = elig.length === 0;
+  if(btnMoveAll){
+    btnMoveAll.disabled = elig.length === 0;
+    btnMoveAll.style.display = elig.length > 0 ? '' : 'none';
+  }
+  var eligCard = $('rx-elig-card');
+  if(eligCard) eligCard.style.display = elig.length > 0 ? '' : 'none';
+
+  var q = rxQueueSearch.trim().toLowerCase();
+  var matchesSearch = function(l){
+    if(!q) return true;
+    return [l.push_name, l.phone_number, l.room, l.kanbanStage, l.previousStage].join(' ').toLowerCase().indexOf(q) !== -1;
+  };
+  var clockIco = '<svg class="ico ico-xs"><use href="#i-clock"/></svg>';
 
   var filteredElig = elig.filter(function(l){
-    if(rxActiveTrack === 'quote') return isQuoteLead(l);
-    if(rxActiveTrack === 'contact') return !isQuoteLead(l);
-    return true;
+    if(rxActiveTrack === 'quote' && !isQuoteLead(l)) return false;
+    if(rxActiveTrack === 'contact' && isQuoteLead(l)) return false;
+    return matchesSearch(l);
   });
   var eligBox = $('rx-elig-list');
   if(eligBox){
     if(!filteredElig.length){
-      eligBox.innerHTML = '<div class="empty-note" style="padding:16px">Nenhum lead elegível nesta trilha agora.</div>';
+      eligBox.innerHTML = '<div class="empty-note" style="padding:16px">Nenhum lead elegível neste filtro agora.</div>';
     } else {
       eligBox.innerHTML = filteredElig.map(function(l){
         var isQ = isQuoteLead(l);
@@ -4533,9 +4714,9 @@ function renderReactivationKpisAndLists(d){
         return '<div class="rx-lead-row">' +
           '<div class="rx-lead-info">' +
             '<div class="rx-lead-name">' + trackBadge + ' ' + esc(l.push_name || prettyPhone(l.phone_number)) + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + '</div>' +
-            '<div class="rx-lead-meta">Etapa atual: <strong>' + esc(curLabel) + '</strong> · Sem resposta há ' + esc(String(l.hoursSinceLastMsg || 1)) + 'h · <span class="rx-sched-pill">⏰ 1ª msg: ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
+            '<div class="rx-lead-meta">Etapa atual: <strong>' + esc(curLabel) + '</strong> · Sem resposta há ' + esc(String(l.hoursSinceLastMsg || 1)) + 'h · <span class="rx-sched-pill">' + clockIco + ' 1ª msg: ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
           '</div>' +
-          '<div style="display:flex;gap:6px;flex-shrink:0">' +
+          '<div class="rx-lead-acts">' +
             '<button type="button" class="btn btn-brand btn-sm rx-move-one" data-phone="' + esc(l.phone_number) + '">Mover agora</button>' +
             '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Ver chat</button>' +
           '</div>' +
@@ -4559,14 +4740,14 @@ function renderReactivationKpisAndLists(d){
   if(rxBadge){ rxBadge.textContent = String(leads.length); rxBadge.classList.toggle('show', leads.length > 0); }
 
   var filteredLeads = leads.filter(function(l){
-    if(rxActiveTrack === 'quote') return isQuoteLead(l);
-    if(rxActiveTrack === 'contact') return !isQuoteLead(l);
-    return true;
+    if(rxActiveTrack === 'quote' && !isQuoteLead(l)) return false;
+    if(rxActiveTrack === 'contact' && isQuoteLead(l)) return false;
+    return matchesSearch(l);
   });
   var box = $('rx-leads-list');
   if(box){
     if(!filteredLeads.length){
-      box.innerHTML = '<div class="empty-note" style="padding:18px">Nenhum lead em andamento nesta trilha no momento.</div>';
+      box.innerHTML = '<div class="empty-note" style="padding:20px">' + (q ? 'Nenhum lead encontrado para "' + esc(rxQueueSearch.trim()) + '".' : 'Nenhum lead em andamento nesta trilha no momento.') + '</div>';
     } else {
       box.innerHTML = filteredLeads.map(function(l){
         var isQ = isQuoteLead(l);
@@ -4574,7 +4755,7 @@ function renderReactivationKpisAndLists(d){
         var trackBadge = isQ
           ? '<span class="rx-track-badge is-quote">Follow-up Cotação</span>'
           : '<span class="rx-track-badge is-contact">Tentativa de Contato</span>';
-        var stepsHtml = '<span class="rx-steps" title="Tentativas enviadas: ' + l.attempts + ' de ' + maxA + '">';
+        var stepsHtml = '<span class="rx-steps ' + (isQ ? 'is-quote' : 'is-contact') + '" title="Tentativas enviadas: ' + l.attempts + ' de ' + maxA + '">';
         for(var s = 1; s <= maxA; s++){
           stepsHtml += '<span class="rx-step-dot' + (s <= l.attempts ? ' done' : '') + '"></span>';
         }
@@ -4587,20 +4768,20 @@ function renderReactivationKpisAndLists(d){
         }
         var staysInQuote = !!(l.staysInStage || l.kanbanStage === 'cotacao');
         var stageMetaTxt = staysInQuote
-          ? 'Coluna atual: <strong>Cotação Enviada</strong> (mantido na coluna)'
-          : ('Parou em: <strong>' + esc(prevLabel) + '</strong>');
+          ? 'Mantido em <strong>Cotação Enviada</strong>'
+          : ('Parou em <strong>' + esc(prevLabel) + '</strong>');
         var restoreBtnHtml = staysInQuote
           ? ''
           : '<button type="button" class="btn btn-ghost btn-sm rx-restore-lead" data-phone="' + esc(l.phone_number) + '" title="Devolver para a etapa onde parou">Devolver</button>';
         return '<div class="rx-lead-row is-col">' +
           '<div class="rx-lead-top">' +
             '<div class="rx-lead-info">' +
-              '<div class="rx-lead-name">' + trackBadge + ' ' + esc(l.push_name || prettyPhone(l.phone_number)) + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + (l.quoteTotal != null ? ' <span class="rx-price-tag">' + fmtBRL(l.quoteTotal) + '</span>' : '') + '</div>' +
-              '<div class="rx-lead-meta">' + stageMetaTxt + ' · ' + stepsHtml + ' · <span class="rx-sched-pill">⏰ ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
+              '<div class="rx-lead-name">' + trackBadge + ' <span>' + esc(l.push_name || prettyPhone(l.phone_number)) + '</span>' + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + (l.quoteTotal != null ? ' <span class="rx-price-tag">' + fmtBRL(l.quoteTotal) + '</span>' : '') + '</div>' +
+              '<div class="rx-lead-meta">' + stageMetaTxt + ' · ' + stepsHtml + ' · <span class="rx-sched-pill">' + clockIco + ' ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
             '</div>' +
-            '<div style="display:flex;gap:6px;flex-shrink:0">' +
+            '<div class="rx-lead-acts">' +
               restoreBtnHtml +
-              '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Abrir conversa</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Abrir chat</button>' +
             '</div>' +
           '</div>' +
           histHtml +
@@ -4622,12 +4803,40 @@ function renderReactivationKpisAndLists(d){
   }
 }
 
+function openRxTab(target){
+  document.querySelectorAll('#rx-main-tabs .rx-main-tab').forEach(function(t){ t.classList.toggle('active', t.dataset.rxtab === target); });
+  document.querySelectorAll('#view-reactivation .rx-pane').forEach(function(p){ p.classList.toggle('active', p.id === 'rx-pane-' + target); });
+}
 document.querySelectorAll('#rx-main-tabs .rx-main-tab').forEach(function(tab){
-  tab.addEventListener('click', function(){
-    var target = tab.dataset.rxtab || 'queue';
-    document.querySelectorAll('#rx-main-tabs .rx-main-tab').forEach(function(t){ t.classList.toggle('active', t === tab); });
-    document.querySelectorAll('#view-reactivation .rx-pane').forEach(function(p){ p.classList.toggle('active', p.id === 'rx-pane-' + target); });
+  tab.addEventListener('click', function(){ openRxTab(tab.dataset.rxtab || 'queue'); });
+});
+if($('rx-btn-quick-rules')) $('rx-btn-quick-rules').addEventListener('click', function(){
+  openRxTab('rules');
+  var tc = $('rx-timing-card');
+  if(tc){ tc.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  setTimeout(function(){ if($('rx-inactivity')) $('rx-inactivity').focus(); }, 180);
+});
+if($('rx-queue-search')) $('rx-queue-search').addEventListener('input', function(){
+  rxQueueSearch = this.value || '';
+  if(window.__rxLastData) renderReactivationKpisAndLists(window.__rxLastData);
+});
+document.querySelectorAll('.rx-presets .rx-preset-btn').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    var group = btn.closest('.rx-presets');
+    var targetId = group && group.dataset.presetFor;
+    if(targetId && $(targetId)){
+      $(targetId).value = btn.dataset.val;
+      setRxDirty(true);
+      updateRxCadencePreview();
+    }
   });
+});
+['rx-inactivity','rx-retry','rx-max','rx-start-h','rx-end-h','rx-enabled','rx-send-msgs','rx-use-ai','rx-lost-enabled','rx-lost-stage','rx-lost-tag','rx-exhausted-stage','rx-quote-exhausted-stage','rx-exhausted-tag'].forEach(function(id){
+  var el = $(id);
+  if(el){
+    el.addEventListener('input', function(){ setRxDirty(true); updateRxCadencePreview(); });
+    el.addEventListener('change', function(){ setRxDirty(true); updateRxCadencePreview(); });
+  }
 });
 document.querySelectorAll('#rx-track-pills .rx-track-pill').forEach(function(pill){
   pill.addEventListener('click', function(){
@@ -4640,10 +4849,10 @@ document.querySelectorAll('.rx-save-trigger').forEach(function(b){
 });
 
 document.querySelectorAll('#rx-days .rx-day-btn').forEach(function(btn){
-  btn.addEventListener('click', function(){ btn.classList.toggle('active'); });
+  btn.addEventListener('click', function(){ btn.classList.toggle('active'); setRxDirty(true); updateRxCadencePreview(); });
 });
 document.querySelectorAll('#rx-source-stages .rx-stage-chip').forEach(function(btn){
-  btn.addEventListener('click', function(){ btn.classList.toggle('active'); });
+  btn.addEventListener('click', function(){ btn.classList.toggle('active'); setRxDirty(true); });
 });
 function formatRxHistItem(h){
   var dt = h.created_at ? new Date(h.created_at) : null;
@@ -5371,6 +5580,14 @@ function syncIncidentFilterUI(){
   document.querySelectorAll('[data-inc-type]').forEach(function(x){
     x.classList.toggle('active', x.dataset.incType === incTypeFilter);
   });
+  document.querySelectorAll('[data-inc-kpi]').forEach(function(card){
+    var m = card.dataset.incKpi;
+    var active = (m === 'open' && incFilter === 'open' && incTypeFilter === 'all')
+      || (m === 'resolved' && incFilter === 'resolved' && incTypeFilter === 'all')
+      || (m === 'anotacao_equipe' && incFilter === 'open' && incTypeFilter === 'anotacao_equipe')
+      || (m === 'auto' && incFilter === 'open' && incTypeFilter === 'auto');
+    card.classList.toggle('is-active', active);
+  });
 }
 
 function fmtIncTime(ts){
@@ -5477,19 +5694,25 @@ function renderIncidentsList(){
           '<span class="inc-date">#' + inc.id + ' · ' + fmtDate(inc.createdAt) + '</span>' +
         '</div>' +
       '</div>' +
-      '<div class="inc-callout">' +
-        '<div class="inc-callout-lbl">' + (isHumanNote ? 'Anotação da equipe' : 'Ocorrência detectada') + '</div>' +
-        '<div class="inc-reason">' + esc(inc.reason) + '</div>' +
-      '</div>' +
-      threadHtml +
-      customSug +
-      '<div class="inc-actions">' +
-        '<button type="button" class="btn btn-ghost btn-sm inc-copy"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar diagnóstico</button>' +
-        '<button type="button" class="btn btn-ghost btn-sm inc-open"><svg class="ico ico-sm"><use href="#i-external"/></svg> Abrir conversa</button>' +
-        '<button type="button" class="btn ' + (isRes ? 'btn-ghost' : 'btn-brand') + ' btn-sm inc-toggle" style="margin-left:auto">' +
-          '<svg class="ico ico-sm"><use href="' + (isRes ? '#i-restore' : '#i-check') + '"/></svg> ' +
-          (isRes ? 'Reabrir' : 'Marcar como resolvido') +
-        '</button>' +
+      '<div class="inc-body-split">' +
+        '<div class="inc-col-diag">' +
+          '<div class="inc-callout">' +
+            '<div class="inc-callout-lbl">' + (isHumanNote ? 'Anotação da equipe' : 'Ocorrência detectada') + '</div>' +
+            '<div class="inc-reason">' + esc(inc.reason) + '</div>' +
+          '</div>' +
+          customSug +
+          '<div class="inc-actions">' +
+            '<button type="button" class="btn ' + (isRes ? 'btn-ghost' : 'btn-brand') + ' btn-sm inc-toggle">' +
+              '<svg class="ico ico-sm"><use href="' + (isRes ? '#i-restore' : '#i-check') + '"/></svg> ' +
+              (isRes ? 'Reabrir' : 'Marcar resolvido') +
+            '</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm inc-open"><svg class="ico ico-sm"><use href="#i-external"/></svg> Conversa</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm inc-copy"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="inc-col-ctx">' +
+          threadHtml +
+        '</div>' +
       '</div>';
 
     var expBtn = el.querySelector('.inc-expand-btn');
@@ -5549,6 +5772,7 @@ function loadIncidents(){
     if($('inc-kpi-notes')) $('inc-kpi-notes').textContent = String(d.openNotesCount || 0);
     if($('inc-kpi-auto')) $('inc-kpi-auto').textContent = String(d.openAutoCount || 0);
     if($('inc-kpi-resolved')) $('inc-kpi-resolved').textContent = String(d.resolvedCount || 0);
+    syncIncidentFilterUI();
     incCachedList = Array.isArray(d.incidents) ? d.incidents : [];
     renderIncidentsList();
   }).catch(function(){});
