@@ -145,11 +145,12 @@ async function run() {
 
   console.log('\n🧪 Testando lotação de Réveillon e Carnaval + recomendação de datas...\n');
 
-  await test('getSoldOutHolidayByDates detecta exatamente Réveillon (28/12/2026 a 02/01/2027) e Carnaval (05/02/2027 a 10/02/2027)', async () => {
-    assert.strictEqual(getSoldOutHolidayByDates('2026-12-28', '2027-01-02')?.id, 'reveillon');
+  await test('getSoldOutHolidayByDates detecta exatamente Réveillon (30/12/2026 a 02/01/2027) e Carnaval (05/02/2027 a 10/02/2027)', async () => {
+    assert.strictEqual(getSoldOutHolidayByDates('2026-12-30', '2027-01-02')?.id, 'reveillon');
     assert.strictEqual(getSoldOutHolidayByDates('2026-12-29', '2027-01-01')?.id, 'reveillon');
     assert.strictEqual(getSoldOutHolidayByDates('2026-12-30', '2027-01-03')?.id, 'reveillon');
-    assert.strictEqual(getSoldOutHolidayByDates('2026-12-25', '2026-12-28'), null, 'Checkout em 28/12 (Natal) não é Réveillon');
+    assert.strictEqual(getSoldOutHolidayByDates('2026-12-26', '2026-12-29'), null, '26/12 a 29/12 é Dezembro normal (não é Réveillon)');
+    assert.strictEqual(getSoldOutHolidayByDates('2026-12-27', '2026-12-30'), null, 'Checkout em 30/12 não é Réveillon');
     assert.strictEqual(getSoldOutHolidayByDates('2027-01-03', '2027-01-06'), null, 'Janeiro a partir de 03/01 está livre');
 
     assert.strictEqual(getSoldOutHolidayByDates('2027-02-05', '2027-02-10')?.id, 'carnaval');

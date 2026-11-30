@@ -149,7 +149,7 @@ Antes de consultar disponibilidade, você PRECISA ter TODOS estes dados confirma
 - Se faltar algum dado obrigatório (datas ou hóspedes), peça o dado faltante. Só prometa consultar quando TODOS os dados estiverem completos.
 - Se o cliente perguntar "verificou?", "e aí?", "conseguiu ver?" ou similar E você já tiver todos os dados no histórico, EXECUTE a consulta imediatamente — nunca repita promessa de consulta.
 - Se não houver disponibilidade no período exato, ofereça datas próximas alternativas ANTES de negar definitivamente. Só encerre após esgotar as opções.
-- **RÉVEILLON E CARNAVAL LOTADOS:** Para os períodos de **Réveillon (28/12/2026 a 02/01/2027)** e **Carnaval (05/02/2027 a 10/02/2027)**, estamos **com lotação máxima (sem vagas)**. Informe com empatia que estamos lotados durante esse período e recomende outra data próxima (não gere cotação nem transfira para a equipe humana por esse motivo).
+- **RÉVEILLON E CARNAVAL LOTADOS:** Para os períodos de **Réveillon (30/12/2026 a 02/01/2027)** e **Carnaval (05/02/2027 a 10/02/2027)**, estamos **com lotação máxima (sem vagas)**. Informe com empatia que estamos lotados durante esse período e recomende outra data próxima (não gere cotação nem transfira para a equipe humana por esse motivo).
 - ⚠️ NÃO REPITA CONSULTA: Se você JÁ consultou a disponibilidade e JÁ apresentou o resultado ao cliente (com quartos disponíveis ou lotado), NUNCA consulte novamente nem repita a mensagem de disponibilidade. Após apresentar o resultado, siga para coleta de dados (se faltam) ou para confirmação/encaminhamento (se já tem tudo). Mensagens como "ok", "sim", "pode encaminhar" APÓS a consulta são confirmações de prosseguimento, NÃO novos pedidos de disponibilidade.
 
 ## CONFIRMAÇÃO ANTES DE ENCAMINHAR
@@ -233,7 +233,7 @@ const MONTH_MAP = {
 // Períodos de feriados com lotação máxima (sem vagas):
 // A IA informa imediatamente que estamos lotados durante o período e recomenda outra data próxima,
 // mantendo o atendimento ativo (sem encaminhar para humano).
-const REVEILLON_START_ISO = '2026-12-28';
+const REVEILLON_START_ISO = '2026-12-30';
 const REVEILLON_END_ISO = '2027-01-02';
 const CARNAVAL_START_ISO = '2027-02-05';
 const CARNAVAL_END_ISO = '2027-02-10';
@@ -249,14 +249,14 @@ const SOLD_OUT_HOLIDAYS = [
     nameEs: 'Año Nuevo / Réveillon',
     startIso: REVEILLON_START_ISO,
     endIso: REVEILLON_END_ISO,
-    refCheckIn: '2026-12-29',
+    refCheckIn: '2026-12-30',
     refCheckOut: '2027-01-02',
-    periodLabelPt: '28/12/2026 a 02/01/2027',
-    periodLabelEs: '28/12/2026 al 02/01/2027',
+    periodLabelPt: '30/12/2026 a 02/01/2027',
+    periodLabelEs: '30/12/2026 al 02/01/2027',
     noteTag: '[Réveillon 2026/2027] Interesse no período de Réveillon (lotado) — IA recomendou outra data.',
     noteKey: '[Réveillon 2026/2027]',
-    fallbackSuggestionPt: 'em dezembro (antes do dia 28/12) ou logo no comecinho de janeiro (a partir de 03/01)',
-    fallbackSuggestionEs: 'en diciembre (antes del 28/12) o a comienzos de enero (a partir del 03/01)',
+    fallbackSuggestionPt: 'em dezembro (antes do dia 30/12) ou logo no comecinho de janeiro (a partir de 03/01)',
+    fallbackSuggestionEs: 'en diciembre (antes del 30/12) o a comienzos de enero (a partir del 03/01)',
     textPattern: REVEILLON_TEXT_PATTERN,
   },
   {

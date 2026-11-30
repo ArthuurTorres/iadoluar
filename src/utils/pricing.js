@@ -10,8 +10,8 @@ const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 // Valores padrão iniciais (usados se data/pricing.json ainda não existir).
 const DEFAULT_SEASONS = [
   { id: 's_out_nov_26', from: '2026-10-01', to: '2026-11-30', price: 249.9, minNights: 1, label: 'Outubro e novembro de 2026' },
-  { id: 's_dez_26', from: '2026-12-01', to: '2026-12-27', price: 299.9, minNights: 1, label: 'Dezembro de 2026' },
-  { id: 's_reveillon_26', from: '2026-12-28', to: '2027-01-02', price: 499.0, minNights: 3, label: 'Réveillon' },
+  { id: 's_dez_26', from: '2026-12-01', to: '2026-12-29', price: 299.9, minNights: 1, label: 'Dezembro de 2026' },
+  { id: 's_reveillon_26', from: '2026-12-30', to: '2027-01-02', price: 499.0, minNights: 3, label: 'Réveillon' },
   { id: 's_jan_27', from: '2027-01-03', to: '2027-01-31', price: 299.9, minNights: 1, label: 'Janeiro de 2027' },
   { id: 's_fev_jul_27', from: '2027-02-01', to: '2027-07-31', price: 299.9, minNights: 1, label: 'Fevereiro a julho de 2027' },
 ];
