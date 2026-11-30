@@ -68,7 +68,7 @@ const AUDIO_PATTERN = /(?:^|\s)(?:audio|áudio|voz)\s*$/i;
 
 // Texto que precede o pin: endereço ou diferenciais da pousada/região
 const LOCATION_CONTEXT_PATTERN = /pra[cç]a bandeira|rua dos tri[aâ]ngulos|endereço|500 metros|praia do forte|polo gastron|bairro da passagem|[aá]guas cristalinas|p[oô]r do sol|canal itajuru|gastron[oô]mico|curiosidade|sabia que|imperd[ií]vel|vale a pena|encantador|charme|vibe|clima acolhedor|para[í]so|lugar especial/i;
-const LOCATION_REQUEST_PATTERN = /(?:manda|envia|me\s+envie|me\s+envia|me\s+manda|pode\s+mandar|quero)\s+(?:o\s+|a\s+)?(?:pin|localiza[cç][aã]o|endere[cç]o)|(?:onde\s+(?:fica|voc[eê]s\s+ficam|est[aá](?:\s+localizad[oa])?|\w+\s+fica)|fica\s+onde\b|em\s+(?:qual|que)\s+cidade|qual\s+(?:[eé]\s+)?(?:a\s+)?cidade|(?:[eé]|fica(?:m)?|est[aá](?:o)?|voc[eê]s\s+ficam)\s+(?:na\s+|em\s+)?regi[aã]o\s+dos\s+lagos|^regi[aã]o\s+dos\s+lagos[?!.\s]*$|[eé]\s+em\s+cabo\s+frio|me\s+passa\s+o\s+endere[cç]o|qual\s+(?:[eé]\s+)?(?:o\s+|a\s+)?(?:endere[cç]o|localiza[cç][aã]o)|d[oó]nde\s+(?:queda|est[aá]n?))|^(?:o\s+|a\s+|la\s+)?(?:endere[cç]o|localiza[cç][aã]o|direcci[oó]n|ubicaci[oó]n)[?!.\s]*$/i;
+const LOCATION_REQUEST_PATTERN = /(?:manda|envia|me\s+envie|me\s+envia|me\s+manda|pode\s+mandar|quero)\s+(?:o\s+|a\s+)?(?:pin|localiza[cç][aã]o|endere[cç]o)|(?:gostaria\s+de\s+saber|queria\s+saber|quero\s+saber|pode\s+(?:me\s+)?dizer|pode\s+(?:me\s+)?informar)\s+(?:o\s+|a\s+)?(?:local|localiza[cç][aã]o|endere[cç]o|bairro|lugar)\b|(?:onde\s+(?:fica|voc[eê]s\s+ficam|est[aá](?:\s+localizad[oa])?|\w+\s+fica)|fica\s+onde\b|em\s+(?:qual|que)\s+cidade|qual\s+(?:[eé]\s+)?(?:a\s+)?cidade|(?:[eé]|fica(?:m)?|est[aá](?:o)?|voc[eê]s\s+ficam)\s+(?:na\s+|em\s+)?regi[aã]o\s+dos\s+lagos|^regi[aã]o\s+dos\s+lagos[?!.\s]*$|[eé]\s+em\s+cabo\s+frio|me\s+passa\s+o\s+endere[cç]o|qual\s+(?:[eé]\s+)?(?:o\s+|a\s+)?(?:local|endere[cç]o|localiza[cç][aã]o)|d[oó]nde\s+(?:queda|est[aá]n?))|^(?:o\s+|a\s+|la\s+)?(?:local|endere[cç]o|localiza[cç][aã]o|direcci[oó]n|ubicaci[oó]n)[?!.\s]*$/i;
 const META_AD_INFO_PATTERN = /^(?:ol[aá]!?\s*|oi!?\s*|hola!?\s*)?(?:posso\s+ter\s+mais\s+informa[cç][oõ]es(?:\s+sobre\s+isso)?|gostaria\s+de\s+(?:ter\s+)?mais\s+informa[cç][oõ]es(?:\s+sobre\s+isso)?|quero\s+mais\s+informa[cç][oõ]es(?:\s+sobre\s+isso)?|mais\s+informa[cç][oõ]es(?:\s+sobre\s+isso)?|tenho\s+interesse\s+e\s+queria\s+mais\s+informa[cç][oõ]es|puedo\s+tener\s+m[aá]s\s+informaci[oó]n(?:\s+sobre\s+esto)?)[?!.\s]*$/i;
 
 // ROOM_CATALOG e recommendRooms agora são importados de ./orchestrator/journey.js
@@ -2889,26 +2889,27 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
       : '';
     const locBody = isEs
       ? (isRegiaoDosLagosQuestion
-        ? '¡Sí! Estamos ubicados en la *Región de los Lagos*, en *Cabo Frio – RJ*, en el encantador Bairro da Passagem — *Praça Bandeira, 10*! Quedamos a solo 500 metros de la Praia do Forte y al lado del mayor polo gastronómico de la ciudad (se puede hacer todo caminando). 📍'
-        : 'Estamos ubicados en *Cabo Frio (Región de los Lagos – RJ)*, en el encantador Bairro da Passagem — *Praça Bandeira, 10*! Quedamos a solo 500 metros de la Praia do Forte y al lado del mayor polo gastronómico de la ciudad (se puede hacer todo caminando). 📍')
+        ? `¡Sí! Estamos ubicados en la *Región de los Lagos*, en *Cabo Frio – RJ*, en el encantador Bairro da Passagem, a solo 500m de la Praia do Forte y al lado del polo gastronómico. ¡Se puede recorrer todo caminando! 🏖️\n\n📍 ${POUSADA_ADDRESS_LINE}`
+        : `Estamos ubicados en *Cabo Frio (Región de los Lagos – RJ)*, en el encantador Bairro da Passagem, a solo 500m de la Praia do Forte y al lado del polo gastronómico. ¡Se puede recorrer todo caminando! 🏖️\n\n📍 ${POUSADA_ADDRESS_LINE}`)
       : (isRegiaoDosLagosQuestion
-        ? 'Sim! Ficamos localizados na *Região dos Lagos*, em *Cabo Frio – RJ*, no charmoso Bairro da Passagem — *Praça Bandeira, 10*! Estamos a apenas 500 metros da Praia do Forte e ao lado do maior polo gastronômico da cidade (dá para fazer tudo a pé). 📍'
-        : 'Ficamos localizados em *Cabo Frio (Região dos Lagos – RJ)*, no charmoso Bairro da Passagem — *Praça Bandeira, 10*! Estamos a apenas 500 metros da Praia do Forte e ao lado do maior polo gastronômico da cidade (dá para fazer tudo a pé). 📍');
+        ? `Sim! Ficamos localizados na *Região dos Lagos*, em *Cabo Frio – RJ*, no charmoso Bairro da Passagem, a apenas 500m da Praia do Forte e ao lado do polo gastronômico. Dá para fazer tudo andando! 🏖️\n\n📍 ${POUSADA_ADDRESS_LINE}`
+        : `Estamos no charmoso Bairro da Passagem, em *Cabo Frio (Região dos Lagos – RJ)*, a apenas 500m da Praia do Forte e ao lado do polo gastronômico. Dá para fazer tudo andando! 🏖️\n\n📍 ${POUSADA_ADDRESS_LINE}`);
     let locNextQ;
     if (!alreadyAskedRegLoc) {
       locNextQ = isEs ? '¿Ya conocés Cabo Frio o sería tu primera vez por acá?' : 'Você já conhece Cabo Frio ou seria sua primeira vez por aqui?';
     } else if (!state.checkIn || !state.checkOut) {
-      locNextQ = isEs ? '¿Para qué fechas estás pensando en visitarnos?' : 'Para quais datas você está pensando em vir nos visitar?';
+      locNextQ = isEs ? 'Ahora contame: ¿para qué fechas estás pensando?' : 'Agora me conta: para quais datas você está pensando?';
     } else if (state.adults == null || state.adults <= 0) {
-      locNextQ = isEs ? '¿Cuántas personas se van a hospedar? (adultos y niños)' : 'Quantas pessoas vão se hospedar? (adultos e crianças)';
+      locNextQ = isEs ? 'Ahora contame: ¿cuántas personas se van a hospedar? (adultos y niños)' : 'Agora me conta: quantas pessoas vão se hospedar? (adultos e crianças)';
     } else {
       locNextQ = isEs ? '¿Te gustaría que continuemos con tu cotización?' : 'Posso seguir com a consulta da sua hospedagem?';
     }
-    const locReply = `${locGreeting}${locBody}\n\n${locNextQ}`;
-    logInfo('[orchestrator] Direct location inquiry answered deterministically', { phoneNumber, isRegiaoDosLagosQuestion, sendPin: !locationAlreadySent });
-    appendMessage(phoneNumber, 'assistant', locReply);
+    const locBubble1 = `${locGreeting}${locBody}`;
+    logInfo('[orchestrator] Direct location inquiry answered deterministically in 2 spaced bubbles', { phoneNumber, isRegiaoDosLagosQuestion, sendPin: !locationAlreadySent });
+    appendMessage(phoneNumber, 'assistant', locBubble1);
+    appendMessage(phoneNumber, 'assistant', locNextQ);
     await humanDelay();
-    return { type: 'reply', content: locReply, sendLocationAfterReply: !locationAlreadySent };
+    return { type: 'multi_reply', contents: [locBubble1, locNextQ], sendLocationAfterReply: !locationAlreadySent };
   }
 
   // MENSAGEM PADRÃO DE ANÚNCIO META ADS ("Olá! Posso ter mais informações sobre isso?"):
@@ -4121,6 +4122,19 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
   // Só dispara handoff por texto após passar por todas as guardas e sem estar em período sem vaga
   if (llmReply && !guardBlocked && !isLastAvailFalse && !/\?\s*$/.test(whatsappSafeReply.trim()) && HANDOFF_SENT_PATTERN.test(whatsappSafeReply)) {
     triggerHandoff(phoneNumber, 'encaminhado_especialista');
+  }
+
+  // Espaçamento natural em 2 bolhas quando a LLM apresenta a pousada/localização e logo faz uma pergunta de coleta
+  // (padrão Giselly: bolha 1 fala da pousada/local, bolha 2 pergunta datas ou quantas pessoas).
+  if (!finalReplyBlocks && !guardBlocked && whatsappSafeReply && /pra[cç]a\s+bandeira|bairro\s+da\s+passagem|praia\s+do\s+forte|regi[aã]o\s+dos\s+lagos/i.test(whatsappSafeReply)) {
+    const locParas = whatsappSafeReply.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    if (locParas.length >= 2) {
+      const lastPara = locParas[locParas.length - 1];
+      const looksLikeFollowupQ = /\?\s*$/.test(lastPara) && /(?:datas?|per[ií]odo|check[-\s]?in|quantas?\s+pessoas?|adultos|crian[cç]as?|conhece|primeira\s+vez|fechas?|cu[aá]ntas?\s+personas?)/i.test(lastPara);
+      if (looksLikeFollowupQ) {
+        finalReplyBlocks = [locParas.slice(0, -1).join('\n\n'), lastPara];
+      }
+    }
   }
 
   // Aplica delay humano antes de retornar resposta da LLM

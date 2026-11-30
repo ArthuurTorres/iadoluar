@@ -128,12 +128,14 @@ async function run() {
     assert.ok(/Casarão do Luar.*Cabo Frio/i.test(r1.contents[0]), `Bolha 1 deve saudar e situar Cabo Frio: ${r1.contents[0]}`);
     assert.ok(/você já conhece Cabo Frio ou seria sua primeira vez por aqui/i.test(r1.contents[1]), `Bolha 2 deve usar a pergunta natural: ${r1.contents[1]}`);
 
-    // Turno 2: pergunta direta "Onde fica essa Pousada?"
+    // Turno 2: pergunta direta "Onde fica essa Pousada?" -> 2 bolhas espaçadas (pousada + pergunta)
     const r2 = await processMessage(phone, 'Onde fica essa Pousada?', 'Clenilce');
-    assert.strictEqual(r2.type, 'reply');
-    assert.ok(/Cabo Frio/i.test(r2.content) && /Praça Bandeira, 10/i.test(r2.content), `Deve responder endereço exato: ${r2.content}`);
+    assert.strictEqual(r2.type, 'multi_reply', `Localização deve sair em 2 bolhas espaçadas: ${JSON.stringify(r2)}`);
+    assert.strictEqual(r2.contents.length, 2);
+    assert.ok(/Cabo Frio/i.test(r2.contents[0]) && /Praça Bandeira, 10/i.test(r2.contents[0]), `Bolha 1 deve responder endereço exato: ${r2.contents[0]}`);
+    assert.ok(/quais datas/i.test(r2.contents[1]), `Bolha 2 deve perguntar datas separadamente: ${r2.contents[1]}`);
     assert.strictEqual(r2.sendLocationAfterReply, true, 'Deve disparar pin no WhatsApp');
-    assert.ok(!/Vou verificar agora mesmo/i.test(r2.content), 'Nunca pode ignorar pergunta de localização com "Vou verificar agora mesmo!"');
+    assert.ok(!/Vou verificar agora mesmo/i.test(r2.contents.join(' ')), 'Nunca pode ignorar pergunta de localização com "Vou verificar agora mesmo!"');
 
     // Simula que o pin foi entregue
     memHistory.get(phone).push({ role: 'assistant', content: '[LOCATION_SENT]' });
@@ -150,12 +152,29 @@ async function run() {
     assert.strictEqual(handoffCalls.length, 0, 'Não pode desligar a IA no 3º clique');
     assert.strictEqual(incidentCalls.length, 0, 'Não pode abrir incidente loop_detectado');
 
-    // Turno 5: "É região dos lagos" -> confirma explicitamente "Sim! Ficamos localizados na Região dos Lagos, em Cabo Frio"
+    // Turno 5: "É região dos lagos" -> confirma explicitamente em 2 bolhas espaçadas
     const r5 = await processMessage(phone, 'É região dos lagos', 'Clenilce');
-    assert.strictEqual(r5.type, 'reply');
-    assert.ok(/Sim! Ficamos localizados na \*Região dos Lagos\*, em \*Cabo Frio/i.test(r5.content), `Deve confirmar Região dos Lagos / Cabo Frio: ${r5.content}`);
+    assert.strictEqual(r5.type, 'multi_reply');
+    assert.strictEqual(r5.contents.length, 2);
+    assert.ok(/Sim! Ficamos localizados na \*Região dos Lagos\*, em \*Cabo Frio/i.test(r5.contents[0]), `Bolha 1 deve confirmar Região dos Lagos / Cabo Frio: ${r5.contents[0]}`);
+    assert.ok(/Praça Bandeira, 10/i.test(r5.contents[0]));
+    assert.ok(/quais datas/i.test(r5.contents[1]));
     assert.strictEqual(r5.sendLocationAfterReply, false, 'Não reenvia pin após já ter enviado');
     assert.strictEqual(handoffCalls.length, 0);
+  });
+
+  await test('Caso Aline Moura: "Gostaria de saber o local" responde em 2 bolhas espaçadas (pousada + endereço na 1ª, pergunta de datas na 2ª)', async () => {
+    const phone = '5521964358299';
+    const r1 = await processMessage(phone, 'Olá! Posso ter mais informações sobre isso?', 'Aline Moura');
+    assert.strictEqual(r1.type, 'multi_reply');
+
+    const r2 = await processMessage(phone, 'Gostaria de saber o local', 'Aline Moura');
+    assert.strictEqual(r2.type, 'multi_reply', `Deve separar apresentação da pousada e pergunta em 2 bolhas: ${JSON.stringify(r2)}`);
+    assert.strictEqual(r2.contents.length, 2);
+    assert.ok(!/^Sim!/i.test(r2.contents[0]), 'Não deve começar com "Sim!" quando a cliente pediu o local');
+    assert.ok(/Bairro da Passagem/i.test(r2.contents[0]) && /Praça Bandeira, 10/i.test(r2.contents[0]));
+    assert.ok(/Agora me conta: para quais datas/i.test(r2.contents[1]));
+    assert.strictEqual(r2.sendLocationAfterReply, true);
   });
 
   await test('Resposta "Seria minha primeira vez!" e "Sim, já conheço!" à pergunta da Opção 2 disparam endereço + pin automático em ambos os casos', async () => {
