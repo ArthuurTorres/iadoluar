@@ -418,12 +418,12 @@ function appendMessage(phoneNumber, role, content, waMessageId = null) {
   stmtInsert().run(phoneNumber, role, content, timestamp, waMessageId || null);
   if (role === 'user') {
     try {
-      // Se o cliente voltou a responder, zera o ciclo de follow-up e tira de 'sem_contato' automaticamente
+      // Se o cliente voltou a responder, zera o ciclo de follow-up e tira de 'sem_contato' / 'sem_retorno_cotacao' automaticamente
       getDb().prepare(`
         UPDATE conversation_state
         SET followup_sent_at = NULL,
             followup_attempts = 0,
-            kanban_stage = CASE WHEN kanban_stage = 'sem_contato' THEN NULL ELSE kanban_stage END
+            kanban_stage = CASE WHEN kanban_stage IN ('sem_contato', 'sem_retorno_cotacao') THEN NULL ELSE kanban_stage END
         WHERE phone_number = ?
       `).run(phoneNumber);
     } catch (_) {}
@@ -446,7 +446,7 @@ function clearHistory(phoneNumber) {
 // --- Structured state management ---
 
 const STAGES = ['greeting', 'collecting', 'quoting', 'confirming', 'handed_off'];
-const KANBAN_STAGES = ['novo', 'tentativa_contato', 'qualificacao', 'cotacao', 'fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'confirmada', 'hospedes', 'perdida', 'colaboradores'];
+const KANBAN_STAGES = ['novo', 'tentativa_contato', 'qualificacao', 'cotacao', 'fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'sem_retorno_cotacao', 'confirmada', 'hospedes', 'perdida', 'colaboradores'];
 const VALID_STAY_STATUSES = ['hospedado', 'fora', 'ja_foi'];
 
 const stmtGetState = () => getDb().prepare(`
@@ -456,7 +456,8 @@ const stmtGetState = () => getDb().prepare(`
          COALESCE(quote_presented, 0) AS quote_presented,
          COALESCE(quote_generated, 0) AS quote_generated,
          COALESCE(handoff_confirmed, 0) AS handoff_confirmed,
-         kanban_stage, stay_status, notes
+         kanban_stage, stay_status, notes,
+         COALESCE(followup_attempts, 0) AS followup_attempts, followup_sent_at
   FROM conversation_state
   WHERE phone_number = ?
 `);
@@ -515,6 +516,8 @@ function rowToState(row) {
     kanbanStage: row.kanban_stage || null,
     stayStatus: row.stay_status || null,
     notes: row.notes || '',
+    followupAttempts: Number(row.followup_attempts || 0),
+    followupSentAt: row.followup_sent_at || null,
     updatedAt: row.updated_at,
   };
 }
@@ -1468,7 +1471,10 @@ function buildKanbanSummary({ st, stage, available, room, quoteTotal, humanTakeo
     return 'Tirou dúvida sobre pet · aguardando datas da hospedagem.';
   }
   if (stage === 'sem_contato') {
-    return 'Hóspede sem retorno recente · elegível para follow-up.';
+    return 'Hóspede sem retorno recente · esgotou tentativas de contato.';
+  }
+  if (stage === 'sem_retorno_cotacao') {
+    return 'Cotação enviada · sem retorno após tentativas de follow-up.';
   }
   return 'Primeiro contato · aguardando datas e número de hóspedes.';
 }
@@ -1509,7 +1515,7 @@ function computeClosingScore({ stage, st, available, room, quoteTotal, userText,
   // Esfriamento por inatividade quando a última mensagem foi nossa
   if (lastRole === 'assistant' && lastMessageAt) {
     const idleHours = (Date.now() - new Date(lastMessageAt).getTime()) / 3600000;
-    if (stage === 'sem_contato' || idleHours > 120) {
+    if (stage === 'sem_contato' || stage === 'sem_retorno_cotacao' || idleHours > 120) {
       score -= 20;
       factors.push('Inativo há +5 dias');
     } else if (idleHours > 48) {
@@ -1571,8 +1577,8 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
     followupSentAt: r.followup_sent_at || null,
   }]));
 
-  const stageCounts = { novo: 0, tentativa_contato: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, hospedes: 0, perdida: 0, colaboradores: 0 };
-  const stageValues = { novo: 0, tentativa_contato: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, hospedes: 0, perdida: 0, colaboradores: 0 };
+  const stageCounts = { novo: 0, tentativa_contato: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, sem_retorno_cotacao: 0, confirmada: 0, hospedes: 0, perdida: 0, colaboradores: 0 };
+  const stageValues = { novo: 0, tentativa_contato: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, sem_retorno_cotacao: 0, confirmada: 0, hospedes: 0, perdida: 0, colaboradores: 0 };
   const roomStats = {};
 
   let totalQuotedValue = 0;
@@ -1681,7 +1687,7 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
   const pipelineValue = (stageValues.cotacao || 0) + (stageValues.fechamento || 0);
   const confirmedRevenue = (stageValues.confirmada || 0) + (stageValues.hospedes || 0);
   const confirmedCount = (stageCounts.confirmada || 0) + (stageCounts.hospedes || 0);
-  const reachedQuote = items.filter(i => i.quoteTotal != null || ['cotacao', 'fechamento', 'confirmada', 'hospedes'].includes(i.kanbanStage)).length;
+  const reachedQuote = items.filter(i => i.quoteTotal != null || ['cotacao', 'sem_retorno_cotacao', 'fechamento', 'confirmada', 'hospedes'].includes(i.kanbanStage)).length;
   const reachedFechamento = items.filter(i => ['fechamento', 'confirmada', 'hospedes'].includes(i.kanbanStage) || i.humanTakeover).length;
 
   const topRooms = Object.values(roomStats).sort((a, b) => b.count - a.count || b.value - a.value);
@@ -2177,7 +2183,7 @@ function listPendingQuoteFollowups(handoffPhonesSet = new Set(), minIdleHours = 
   const nowMs = Date.now();
   const pending = [];
   for (const item of data.items || []) {
-    if (item.stage === 'confirmada' || item.stage === 'perdida') continue;
+    if (item.stage === 'confirmada' || item.stage === 'perdida' || item.stage === 'sem_retorno_cotacao' || item.stage === 'hospedes') continue;
     if (!item.quoteTotal || item.quoteTotal <= 0) continue;
     if (item.last_role === 'user') continue; // hóspede respondeu por último — equipe precisa responder
     const lastMs = new Date(item.last_message_at).getTime();
@@ -2515,6 +2521,7 @@ function getReactivationCandidates({ inactivityHours = 1, retryIntervalHours = 2
             room,
             kanbanStage: currentStage,
             previousStage: (stRaw && stRaw.previous_kanban_stage) || null,
+            track: 'contact',
             attempts,
             action: 'exhausted',
           });
@@ -2526,9 +2533,57 @@ function getReactivationCandidates({ inactivityHours = 1, retryIntervalHours = 2
           room,
           kanbanStage: currentStage,
           previousStage: (stRaw && stRaw.previous_kanban_stage) || null,
+          track: 'contact',
           attempts,
           nextAttempt: attempts + 1,
           action: 'send_attempt',
+        });
+      }
+      continue;
+    }
+
+    // Trilha de Follow-up de Cotação: leads em 'cotacao' PERMANECEM na coluna 'cotacao'
+    // durante todas as tentativas (1..maxAttempts) e só movem para 'sem_retorno_cotacao' ao esgotar.
+    if (currentStage === 'cotacao' && eligibleStagesToEnter.has('cotacao') && !(stRaw && stRaw.handoff_confirmed)) {
+      if (attempts >= maxAttempts) {
+        if (hoursSinceAttempt >= retryIntervalHours) {
+          results.push({
+            phone_number: r.phone_number,
+            push_name: r.push_name || (stRaw && stRaw.push_name) || null,
+            room,
+            kanbanStage: 'cotacao',
+            previousStage: 'cotacao',
+            track: 'quote',
+            attempts,
+            action: 'exhausted_quote',
+          });
+        }
+      } else if (attempts > 0) {
+        if (hoursSinceAttempt >= retryIntervalHours) {
+          results.push({
+            phone_number: r.phone_number,
+            push_name: r.push_name || (stRaw && stRaw.push_name) || null,
+            room,
+            kanbanStage: 'cotacao',
+            previousStage: 'cotacao',
+            track: 'quote',
+            attempts,
+            nextAttempt: attempts + 1,
+            action: 'send_quote_attempt',
+          });
+        }
+      } else if (hoursSinceLastMsg >= inactivityHours) {
+        results.push({
+          phone_number: r.phone_number,
+          push_name: r.push_name || (stRaw && stRaw.push_name) || null,
+          room,
+          kanbanStage: 'cotacao',
+          previousStage: 'cotacao',
+          track: 'quote',
+          attempts: 0,
+          nextAttempt: 1,
+          hoursSinceLastMsg: Math.round(hoursSinceLastMsg * 10) / 10,
+          action: 'send_quote_attempt',
         });
       }
       continue;
@@ -2541,6 +2596,7 @@ function getReactivationCandidates({ inactivityHours = 1, retryIntervalHours = 2
         room,
         kanbanStage: currentStage,
         previousStage: currentStage,
+        track: 'contact',
         attempts: 0,
         nextAttempt: 1,
         hoursSinceLastMsg: Math.round(hoursSinceLastMsg * 10) / 10,
@@ -2555,32 +2611,45 @@ function listContactAttemptLeads() {
   const rows = listConversations();
   const db = getDb();
   const stateRows = db.prepare(`
-    SELECT phone_number, selected_room, last_quote, kanban_stage, previous_kanban_stage,
-           push_name, COALESCE(followup_attempts, 0) AS followup_attempts, followup_sent_at
+    SELECT phone_number, stage, check_in, check_out, adults, children, selected_room,
+           last_availability, last_quote, quote_presented, handoff_confirmed,
+           kanban_stage, previous_kanban_stage, push_name,
+           COALESCE(followup_attempts, 0) AS followup_attempts, followup_sent_at
     FROM conversation_state
-    WHERE kanban_stage = 'tentativa_contato'
   `).all();
   const map = new Map(rows.map(r => [r.phone_number, r]));
-  return stateRows.map(st => {
-    const conv = map.get(st.phone_number) || {};
+  const out = [];
+  for (const st of stateRows) {
+    const conv = map.get(st.phone_number) || null;
+    if (!conv) continue;
+    const stObj = rowToState(st);
+    const derived = deriveKanbanStage(stObj, false);
+    const currentStage = st.kanban_stage || derived.stage;
+    const isContactAttempt = currentStage === 'tentativa_contato';
+    const isActiveQuoteFollowup = currentStage === 'cotacao' && !st.handoff_confirmed && (Number(st.followup_attempts || 0) > 0 || conv.last_role === 'assistant');
+    if (!isContactAttempt && !isActiveQuoteFollowup) continue;
     let quoteTotal = null;
     try {
       const q = st.last_quote ? JSON.parse(st.last_quote) : null;
       const obj = q && (q.result || q);
       if (obj && obj.total != null) quoteTotal = Number(obj.total);
     } catch (_) {}
-    return {
+    out.push({
       phone_number: st.phone_number,
       push_name: conv.push_name || st.push_name || null,
       room: st.selected_room || null,
       quoteTotal,
-      previousStage: st.previous_kanban_stage || 'novo',
+      kanbanStage: currentStage,
+      previousStage: isActiveQuoteFollowup ? 'cotacao' : (st.previous_kanban_stage || 'novo'),
+      track: isActiveQuoteFollowup ? 'quote' : 'contact',
+      staysInStage: isActiveQuoteFollowup,
       attempts: Number(st.followup_attempts || 0),
       lastAttemptAt: st.followup_sent_at || null,
       last_message_at: conv.last_message_at || null,
       last_message: conv.last_message || '',
-    };
-  }).sort((a, b) => String(b.last_message_at || '').localeCompare(String(a.last_message_at || '')));
+    });
+  }
+  return out.sort((a, b) => String(b.last_message_at || '').localeCompare(String(a.last_message_at || '')));
 }
 
 module.exports = {

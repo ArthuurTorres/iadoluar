@@ -58,6 +58,7 @@ const {
   ensureTagByName,
   moveToContactAttempt,
   restoreFromContactAttempt,
+  recordReactivationEvent,
   getReactivationCandidates,
   getReactivationHistory,
   listContactAttemptLeads,
@@ -1158,6 +1159,7 @@ app.get('/admin/reactivation', (_req, res) => {
         reactivationExcludedTags: settings.reactivationExcludedTags || [],
         reactivationMoveAfterMax: !!settings.reactivationMoveAfterMax,
         reactivationExhaustedStage: settings.reactivationExhaustedStage !== undefined ? settings.reactivationExhaustedStage : 'sem_contato',
+        reactivationQuoteExhaustedStage: settings.reactivationQuoteExhaustedStage !== undefined ? settings.reactivationQuoteExhaustedStage : 'sem_retorno_cotacao',
         reactivationExhaustedTag: settings.reactivationExhaustedTag || '',
         reactivationLostEnabled: settings.reactivationLostEnabled !== false,
         reactivationLostStage: settings.reactivationLostStage || 'perdida',
@@ -1197,6 +1199,7 @@ app.post('/admin/reactivation/config', (req, res) => {
       'reactivationExcludedTags',
       'reactivationMoveAfterMax',
       'reactivationExhaustedStage',
+      'reactivationQuoteExhaustedStage',
       'reactivationExhaustedTag',
       'reactivationLostEnabled',
       'reactivationLostStage',
@@ -1412,7 +1415,11 @@ app.get('/admin/kanban', (req, res) => {
   try {
     const handoffPhones = new Set(listHandoffs().map(h => String(h.phone).replace(/\D/g, '')));
     const data = getKanbanAndKpis(handoffPhones);
-    res.json(data);
+    const settings = getSettings();
+    res.json({
+      ...data,
+      reactivationMaxAttempts: Number(settings.reactivationMaxAttempts || 3),
+    });
   } catch (err) {
     logError('[admin] Failed to build kanban/kpis', err.message);
     res.status(500).json({ error: 'Falha ao carregar Kanban e KPIs.', detail: err.message });
@@ -1420,7 +1427,7 @@ app.get('/admin/kanban', (req, res) => {
 });
 
 // Etapas do Kanban que pausam a IA automaticamente para o hóspede
-const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'confirmada', 'hospedes', 'perdida', 'colaboradores']);
+const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'sem_retorno_cotacao', 'confirmada', 'hospedes', 'perdida', 'colaboradores']);
 
 // Admin: apagar mensagem para todos no WhatsApp via Evolution API
 app.post('/admin/messages/:id/delete-for-everyone', async (req, res) => {
@@ -2809,9 +2816,20 @@ app.post('/admin/followups/:phone/send', requireAdmin, async (req, res) => {
       return res.status(502).json({ error: sent?.error || 'Falha ao enviar follow-up pelo WhatsApp' });
     }
     appendMessage(phone, 'assistant', text);
-    markFollowupSent(phone, (Number(req.body?.attempts) || 0) + 1);
+    const curState = getState(phone) || {};
+    const prevAttempts = Number(curState.followupAttempts != null ? curState.followupAttempts : (req.body?.attempts || 0));
+    const nextAttempt = prevAttempts + 1;
+    markFollowupSent(phone, nextAttempt);
+    recordReactivationEvent(phone, {
+      eventType: 'attempt_sent',
+      attemptNumber: nextAttempt,
+      fromStage: curState.kanbanStage || 'cotacao',
+      toStage: curState.kanbanStage || 'cotacao',
+      message: text,
+      source: 'manual_followup',
+    });
     broadcastAdminEvent('conversation_update', { phone, source: 'followup' });
-    res.json({ ok: true, phone });
+    res.json({ ok: true, phone, attempts: nextAttempt });
   } catch (err) {
     logError('[admin] Falha ao enviar follow-up', err.message);
     res.status(500).json({ error: 'Falha ao enviar follow-up' });

@@ -76,6 +76,12 @@ function computeNextScheduledInfo(lead, settings, now = new Date()) {
     if (!isNaN(lastMs)) {
       targetMs = Math.max(now.getTime(), lastMs + retryHours * 3600000);
     }
+  } else if (attempts === 0 && lead && lead.staysInStage && lead.last_message_at) {
+    const lastMsgMs = new Date(lead.last_message_at).getTime();
+    const inactivityHours = Number(settings.reactivationInactivityHours || 1);
+    if (!isNaN(lastMsgMs)) {
+      targetMs = Math.max(now.getTime(), lastMsgMs + inactivityHours * 3600000);
+    }
   }
 
   // Avança em passos até cair dentro do horário comercial BRT (America/Sao_Paulo = UTC-3)
@@ -151,8 +157,10 @@ async function runFollowupCycle({ dryRun = false, now = new Date() } = {}) {
     const noAvailInactive = getInactiveNoAvailabilityLeads(noAvailHours, now).filter(c => !shouldSilence(c.phone_number));
     const idleDays = Number(settings.followupMoveOnlyDays || 2);
     const noAvailPhones = new Set(noAvailInactive.map(c => c.phone_number));
+    const reactivationHandlesQuotes = !!(settings.reactivationEnabled && Array.isArray(settings.reactivationSourceStages || ['novo', 'qualificacao', 'cotacao']) && (settings.reactivationSourceStages || ['novo', 'qualificacao', 'cotacao']).includes('cotacao'));
     const inactive = getInactiveLeadsForNoContact(idleDays, now)
-      .filter(c => !shouldSilence(c.phone_number) && !noAvailPhones.has(c.phone_number));
+      .filter(c => !shouldSilence(c.phone_number) && !noAvailPhones.has(c.phone_number))
+      .filter(c => !(reactivationHandlesQuotes && c.kanbanStage === 'cotacao'));
 
     if (dryRun) {
       return { sent: 0, movedToNoContact: 0, movedToNoAvail: 0, eligibleCount: inactive.length + noAvailInactive.length, eligible: [...noAvailInactive, ...inactive] };
@@ -176,12 +184,14 @@ async function runFollowupCycle({ dryRun = false, now = new Date() } = {}) {
     let movedToNoContact = 0;
     for (const lead of inactive) {
       try {
-        setKanbanStage(lead.phone_number, 'sem_contato');
+        const destStage = lead.kanbanStage === 'cotacao' ? 'sem_retorno_cotacao' : 'sem_contato';
+        setKanbanStage(lead.phone_number, destStage);
         movedToNoContact++;
-        logInfo('[followup] Lead inativo movido automaticamente para Sem Contato (sem envio de mensagem)', {
+        logInfo('[followup] Lead inativo movido automaticamente (sem envio de mensagem)', {
           phoneNumber: lead.phone_number,
           idleDays,
           previousStage: lead.kanbanStage,
+          destStage,
         });
       } catch (err) {
         logWarn('[followup] Erro ao mover lead inativo', { phoneNumber: lead.phone_number, error: err.message });
@@ -277,6 +287,7 @@ async function runReactivationCycle({ dryRun = false, now = new Date() } = {}) {
   let movedToAttempt = 0;
   let sent = 0;
   let movedToNoContact = 0;
+  let movedToQuoteExhausted = 0;
 
   for (const lead of candidates) {
     try {
@@ -286,7 +297,7 @@ async function runReactivationCycle({ dryRun = false, now = new Date() } = {}) {
           : (settings.reactivationMoveAfterMax ? 'sem_contato' : '');
         if (targetStage) {
           setKanbanStage(lead.phone_number, targetStage);
-          if (targetStage === 'sem_contato' || targetStage === 'perdida') {
+          if (targetStage === 'sem_contato' || targetStage === 'sem_retorno_cotacao' || targetStage === 'perdida') {
             triggerHandoff(lead.phone_number, `reactivation_${targetStage}`);
           }
           movedToNoContact++;
@@ -301,10 +312,39 @@ async function runReactivationCycle({ dryRun = false, now = new Date() } = {}) {
           fromStage: 'tentativa_contato',
           toStage: targetStage || 'tentativa_contato',
         });
-        logInfo('[reactivation] Tentativas esgotadas — ação aplicada', {
+        logInfo('[reactivation] Tentativas de contato esgotadas — ação aplicada', {
           phoneNumber: lead.phone_number,
           targetStage: targetStage || null,
           tag: settings.reactivationExhaustedTag || null,
+          attempts: lead.attempts,
+        });
+        continue;
+      }
+
+      if (lead.action === 'exhausted_quote') {
+        const targetQuoteStage = settings.reactivationQuoteExhaustedStage !== undefined
+          ? settings.reactivationQuoteExhaustedStage
+          : 'sem_retorno_cotacao';
+        if (targetQuoteStage) {
+          setKanbanStage(lead.phone_number, targetQuoteStage);
+          if (targetQuoteStage === 'sem_retorno_cotacao' || targetQuoteStage === 'sem_contato' || targetQuoteStage === 'perdida') {
+            triggerHandoff(lead.phone_number, `reactivation_${targetQuoteStage}`);
+          }
+          movedToQuoteExhausted++;
+        }
+        if (settings.reactivationExhaustedTag) {
+          const exTag = ensureTagByName(settings.reactivationExhaustedTag, '#64748b', 'status');
+          if (exTag) addConversationTag(lead.phone_number, exTag.id);
+        }
+        recordReactivationEvent(lead.phone_number, {
+          eventType: 'exhausted',
+          attemptNumber: lead.attempts,
+          fromStage: 'cotacao',
+          toStage: targetQuoteStage || 'cotacao',
+        });
+        logInfo('[reactivation] Follow-up de cotação esgotado (3x) — movido para coluna final', {
+          phoneNumber: lead.phone_number,
+          targetStage: targetQuoteStage || null,
           attempts: lead.attempts,
         });
         continue;
@@ -325,7 +365,8 @@ async function runReactivationCycle({ dryRun = false, now = new Date() } = {}) {
       if (!withinHours) continue;
 
       const attemptNum = lead.nextAttempt || 1;
-      const isQuoteLead = lead.previousStage === 'cotacao';
+      const isQuoteLead = lead.action === 'send_quote_attempt' || lead.track === 'quote' || lead.previousStage === 'cotacao';
+      const activeStage = isQuoteLead ? 'cotacao' : 'tentativa_contato';
       const tpl = isQuoteLead
         ? (attemptNum === 1
           ? (settings.reactivationQuoteMessage1 || settings.reactivationMessage1)
@@ -361,12 +402,14 @@ async function runReactivationCycle({ dryRun = false, now = new Date() } = {}) {
           eventType: 'attempt_sent',
           attemptNumber: attemptNum,
           message: msg,
-          fromStage: 'tentativa_contato',
-          toStage: 'tentativa_contato',
+          fromStage: activeStage,
+          toStage: activeStage,
         });
         sent++;
-        logInfo('[reactivation] Mensagem de reativação enviada', {
+        logInfo('[reactivation] Mensagem de recuperação enviada', {
           phoneNumber: lead.phone_number,
+          track: isQuoteLead ? 'quote' : 'contact',
+          stage: activeStage,
           attempt: attemptNum,
           maxAttempts: settings.reactivationMaxAttempts,
           usedAi,
@@ -377,7 +420,7 @@ async function runReactivationCycle({ dryRun = false, now = new Date() } = {}) {
     }
   }
 
-  return { movedToAttempt, sent, movedToNoContact, withinBusinessHours: withinHours, eligibleCount: candidates.length };
+  return { movedToAttempt, sent, movedToNoContact, movedToQuoteExhausted, withinBusinessHours: withinHours, eligibleCount: candidates.length };
 }
 
 let followupTimer = null;

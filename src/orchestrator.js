@@ -614,34 +614,10 @@ async function executeLlmTool(name, args, ctx) {
         return { ok: false, error: 'Não foi possível consultar a HospedInn no momento. Peça um momento e encaminhe para um atendente via handoff_to_human.' };
       }
       const availRooms = Array.isArray(result.availableRooms) ? result.availableRooms : [];
-      persistResult(phoneNumber, 'availability', {
-        checkIn: validation.checkIn,
-        checkOut: validation.checkOut,
-        guests: totalGuests,
-        room: chosenRoom ? chosenRoom.name : null,
-        ages: childrenAges.join(','),
-      }, { available: result.available === true, roomCount: availRooms.length });
-
-      toolState.availabilityChecked = true;
-      toolState.available = result.available === true;
-
-      const alternatives = result.available === false
-        ? await findAlternativeDates(validation.checkIn, validation.checkOut, totalGuests)
-        : [];
-      const toolLang = (getState(phoneNumber) && getState(phoneNumber).language === 'es') ? 'es' : 'pt';
-      const formatted = formatAvailabilityReply(result, validation.checkIn, validation.checkOut, totalGuests, chosenRoom, alternatives, toolLang);
       const availRoomNames = availRooms.map(r => (typeof r === 'string' ? r : (r.name || ''))).filter(Boolean);
-      persistResult(phoneNumber, 'availability', {
-        checkIn: validation.checkIn,
-        checkOut: validation.checkOut,
-        guests: totalGuests,
-        room: chosenRoom ? chosenRoom.name : null,
-        ages: childrenAges.join(','),
-      }, { available: result.available === true, roomCount: availRoomNames.length, availableRooms: availRoomNames });
-
       const roomsCount = Math.max(1, parseInt(args.roomsCount, 10) || 1);
       const guestsPerRoom = roomsCount > 1 ? Math.max(1, Math.ceil(totalGuests / roomsCount)) : totalGuests;
-      let filteredRecommended = recommendRooms(
+      const filteredRecommended = recommendRooms(
         guestsPerRoom,
         availRoomNames,
         { allowOversized: !!chosenRoom }
@@ -649,6 +625,29 @@ async function executeLlmTool(name, args, ctx) {
       // Nunca recomenda suíte desproporcional (ex.: Foguete 6p / Forte 10p para casal/2 pessoas)
       // a menos que o cliente tenha pedido essa suíte explicitamente pelo nome.
       const hasSuitableRoom = result.available === true && filteredRecommended.length >= roomsCount;
+      const toolLang = (getState(phoneNumber) && getState(phoneNumber).language === 'es') ? 'es' : 'pt';
+
+      persistResult(phoneNumber, 'availability', {
+        checkIn: validation.checkIn,
+        checkOut: validation.checkOut,
+        guests: totalGuests,
+        room: chosenRoom ? chosenRoom.name : null,
+        ages: childrenAges.join(','),
+      }, {
+        available: hasSuitableRoom,
+        roomCount: hasSuitableRoom ? filteredRecommended.length : 0,
+        availableRooms: availRoomNames,
+        noSuitableRoomForGroup: result.available === true && !hasSuitableRoom && availRoomNames.length > 0,
+      });
+
+      toolState.availabilityChecked = true;
+      toolState.available = hasSuitableRoom;
+
+      const alternatives = !hasSuitableRoom
+        ? await findAlternativeDates(validation.checkIn, validation.checkOut, guestsPerRoom)
+        : [];
+      const formatted = formatAvailabilityReply(result, validation.checkIn, validation.checkOut, guestsPerRoom, chosenRoom, alternatives, toolLang);
+
       if (result.available === true && !hasSuitableRoom && availRoomNames.length > 0) {
         logInfo('[orchestrator] Not enough suitable suites available for group/roomsCount', {
           phoneNumber,
@@ -656,6 +655,7 @@ async function executeLlmTool(name, args, ctx) {
           roomsCount,
           guestsPerRoom,
           availRoomNames,
+          alternativesCount: alternatives.length,
         });
         return {
           ok: true,
@@ -666,9 +666,11 @@ async function executeLlmTool(name, args, ctx) {
           totalGuests,
           roomsCount,
           recommendedRooms: [],
+          alternatives,
+          suggestedReply: formatted,
           message: roomsCount > 1
             ? `Para ${roomsCount} suítes separadas (${guestsPerRoom} pessoas por quarto) entre ${validation.checkIn} e ${validation.checkOut}, só encontramos ${filteredRecommended.length} suíte(s) do porte adequado livres (${filteredRecommended.map(r => r.name).join(', ') || 'nenhuma'}). Informe com transparência e ofereça datas próximas ou alternativa de acomodação.`
-            : `Para ${totalGuests} pessoa(s) entre ${validation.checkIn} e ${validation.checkOut}, não há suítes do porte adequado disponíveis (somente suítes grandes de 6 a 10 pessoas). NÃO recomende Foguete, Siqueira ou Forte para 2 pessoas; informe que não temos suíte ideal livre nessas datas e ofereça datas próximas.`,
+            : `Para ${totalGuests} pessoa(s) entre ${validation.checkIn} e ${validation.checkOut}, não há suítes do porte adequado disponíveis (somente suítes grandes de 6 a 10 pessoas). NÃO recomende Foguete, Siqueira ou Forte para 2 pessoas; informe que não temos suíte ideal livre nessas datas e ofereça as datas próximas encontradas.`,
         };
       }
 
@@ -1829,6 +1831,38 @@ function buildHandoffSummary({ phoneNumber, pushName, history, checkIn, checkOut
   return `✨ Perfeito! Vou encaminhar seus dados para nosso especialista dar continuidade ao atendimento:\n\n${nameLine}${phoneLine}${guestsLine}${datesLine}${summaryRoomLine}${totalLine}\n\nEm breve, nosso especialista dará continuidade ao atendimento para confirmar sua reserva. Obrigado por escolher o Casarão do Luar!`;
 }
 
+/**
+ * Avalia se a resposta da HospedInn realmente possui suítes compatíveis com o porte do grupo.
+ * Evita anunciar "disponibilidade" quando apenas suítes grandes (6–10p) estão livres para 2 pessoas.
+ */
+function resolveEffectiveAvailability(result, totalGuests, selectedRoom = null) {
+  if (!result || result.error || result.available !== true) {
+    return { effectivelyAvailable: false, recommended: [], availableRoomNames: [], noSuitableSize: false };
+  }
+  const availableRoomNames = Array.isArray(result.availableRooms)
+    ? result.availableRooms.map(r => (typeof r === 'string' ? r : (r && r.name) || '')).filter(Boolean)
+    : [];
+  const selectedRoomName = selectedRoom && typeof selectedRoom === 'object' ? selectedRoom.name : selectedRoom;
+  if (availableRoomNames.length === 0) {
+    const fallbackRecs = recommendRooms(totalGuests, null);
+    return {
+      effectivelyAvailable: fallbackRecs.length > 0,
+      recommended: fallbackRecs,
+      availableRoomNames,
+      noSuitableSize: fallbackRecs.length === 0,
+    };
+  }
+  const recommended = selectedRoomName && availableRoomNames.some(n => normalizeForMatch(n).includes(normalizeForMatch(selectedRoomName)))
+    ? recommendRooms(totalGuests, [selectedRoomName], { allowOversized: true })
+    : recommendRooms(totalGuests, availableRoomNames);
+  return {
+    effectivelyAvailable: recommended.length > 0,
+    recommended,
+    availableRoomNames,
+    noSuitableSize: recommended.length === 0,
+  };
+}
+
 async function findAlternativeDates(checkIn, checkOut, totalGuests) {
   const alternatives = [];
   const seen = new Set([`${checkIn}_${checkOut}`]);
@@ -1867,7 +1901,7 @@ async function findAlternativeDates(checkIn, checkOut, totalGuests) {
 
     try {
       const altResult = await checkAvailability(altCiStr, altCoStr, totalGuests);
-      if (altResult && altResult.available === true) {
+      if (altResult && altResult.available === true && resolveEffectiveAvailability(altResult, totalGuests).effectivelyAvailable) {
         alternatives.push({ checkIn: altCiStr, checkOut: altCoStr });
         if (alternatives.length >= 2) break;
       }
@@ -1882,56 +1916,46 @@ function formatAvailabilityReply(result, checkIn, checkOut, totalGuests, selecte
   }
   const isEs = lang === 'es';
   const fmtDate = (iso) => { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; };
+  const eff = resolveEffectiveAvailability(result, totalGuests, selectedRoom);
+  const selectedRoomName = selectedRoom && typeof selectedRoom === 'object' ? selectedRoom.name : selectedRoom;
 
-  if (result.available === true) {
-    const availableRoomNames = result.availableRooms && Array.isArray(result.availableRooms) ? result.availableRooms : null;
-    const selectedRoomName = selectedRoom && typeof selectedRoom === 'object' ? selectedRoom.name : selectedRoom;
-    const recommended = selectedRoomName && availableRoomNames && availableRoomNames.some(n => n.toLowerCase() === selectedRoomName.toLowerCase())
-      ? recommendRooms(totalGuests, [selectedRoomName], { allowOversized: true })
-      : recommendRooms(totalGuests, availableRoomNames);
+  if (result.available === true && eff.effectivelyAvailable && eff.recommended.length > 0) {
+    const recommended = eff.recommended;
     const compatibleCount = recommended.length;
-    let roomInfo = isEs ? '¡Tenemos disponibilidad para esas fechas!' : 'Temos disponibilidade para essas datas!';
-    if (compatibleCount > 0) {
-      if (isEs) {
-        const label = compatibleCount === 1 ? 'opción de suite' : 'opciones de suites';
-        roomInfo = `Tenemos *${compatibleCount} ${label}* ideales para tu grupo en ese período`;
-      } else {
-        const label = compatibleCount === 1 ? 'opção de suíte' : 'opções de suítes';
-        roomInfo = `Temos *${compatibleCount} ${label}* que comportam seu grupo para esse período`;
-      }
-    } else if (result.roomCount && result.roomCount > 0) {
-      roomInfo = isEs
-        ? `Tenemos disponibilidad, pero necesito confirmar la mejor suite para ${totalGuests || 'tu'} grupo`
-        : `Temos disponibilidade, mas preciso verificar uma suíte adequada para ${totalGuests || 'seu'} grupo`;
+    let roomInfo;
+    if (isEs) {
+      const label = compatibleCount === 1 ? 'opción de suite' : 'opciones de suites';
+      roomInfo = `Tenemos *${compatibleCount} ${label}* ideales para tu grupo en ese período`;
+    } else {
+      const label = compatibleCount === 1 ? 'opção de suíte' : 'opções de suítes';
+      roomInfo = `Temos *${compatibleCount} ${label}* que comportam seu grupo para esse período`;
     }
     let reply = isEs ? `¡Qué excelente noticia! ${roomInfo}` : `Que ótima notícia! ${roomInfo}`;
-    if (recommended.length > 0) {
-      reply += isEs ? '\n\n🏡 *Recomendaciones para vos:*' : '\n\n🏡 *Recomendações para você:*';
-      recommended.forEach((r) => {
-        reply += isEs
-          ? `\n• *${r.name}* (hasta ${r.capacity} personas): ${r.link}`
-          : `\n• *${r.name}* (até ${r.capacity} pessoas): ${r.link}`;
-      });
+    reply += isEs ? '\n\n🏡 *Recomendaciones para vos:*' : '\n\n🏡 *Recomendações para você:*';
+    recommended.forEach((r) => {
       reply += isEs
-        ? '\n\n¿Cuál de estas opciones te gusta más? ¡Podés mirar los enlaces o decirme el nombre de la suite que preferís!'
-        : '\n\nQual dessas opções combina mais com você? Pode escolher pelo link ou me dizer o nome da suíte que prefere!';
-      if (!selectedRoomName && totalGuests >= 4) {
-        reply += isEs
-          ? '\n_(Si son parejas y prefieren hospedarse en suites separadas, avisame y les paso opciones para cada pareja con un presupuesto separado por habitación.)_'
-          : '\n_(Se forem casais e preferirem ficar em suítes separadas, é só me avisar que eu mostro as suítes de casal e monto um orçamento separado para cada quarto!)_';
-      }
-    } else {
+        ? `\n• *${r.name}* (hasta ${r.capacity} personas): ${r.link}`
+        : `\n• *${r.name}* (até ${r.capacity} pessoas): ${r.link}`;
+    });
+    reply += isEs
+      ? '\n\n¿Cuál de estas opciones te gusta más? ¡Podés mirar los enlaces o decirme el nombre de la suite que preferís!'
+      : '\n\nQual dessas opções combina mais com você? Pode escolher pelo link ou me dizer o nome da suíte que prefere!';
+    if (!selectedRoomName && totalGuests >= 4) {
       reply += isEs
-        ? '\n\n¿Querés que revise alguna suite en particular o preferís que te recomiende las mejores opciones para tu grupo?'
-        : '\n\nGostaria que eu verificasse alguma suíte específica ou prefere que eu recomende as melhores opções para seu grupo?';
+        ? '\n_(Si son parejas y prefieren hospedarse en suites separadas, avisame y les paso opciones para cada pareja con un presupuesto separado por habitación.)_'
+        : '\n_(Se forem casais e preferirem ficar em suítes separadas, é só me avisar que eu mostro as suítes de casal e monto um orçamento separado para cada quarto!)_';
     }
     return reply;
   }
-  if (result.available === false) {
+  if (result.available === false || eff.noSuitableSize) {
     const nightsCount = Math.max(1, Math.round((new Date(checkOut + 'T12:00:00') - new Date(checkIn + 'T12:00:00')) / 86400000));
-    let reply = isEs
-      ? `¡Qué pena! Para ese período (${fmtDate(checkIn)} al ${fmtDate(checkOut)}) estamos completos 😔`
-      : `Poxa, nesse período (${fmtDate(checkIn)} a ${fmtDate(checkOut)}) estamos com lotação máxima 😔`;
+    let reply = eff.noSuitableSize
+      ? (isEs
+        ? `¡Qué pena! Para ese período (${fmtDate(checkIn)} al ${fmtDate(checkOut)}) no tenemos suites del porte adecuado disponibles para tu grupo 😔`
+        : `Poxa, para esse período (${fmtDate(checkIn)} a ${fmtDate(checkOut)}) não temos suítes do porte adequado disponíveis para o seu grupo 😔`)
+      : (isEs
+        ? `¡Qué pena! Para ese período (${fmtDate(checkIn)} al ${fmtDate(checkOut)}) estamos completos 😔`
+        : `Poxa, nesse período (${fmtDate(checkIn)} a ${fmtDate(checkOut)}) estamos com lotação máxima 😔`);
     if (Array.isArray(alternatives) && alternatives.length > 0) {
       reply += isEs
         ? `\n\n¡Pero tengo buenas noticias! Encontré disponibilidad manteniendo tus *${nightsCount} ${nightsCount === 1 ? 'noche' : 'noches'}* en estas fechas cercanas:`
@@ -2415,9 +2439,9 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
   const conversationState = getState(phoneNumber);
   let hasDates = extractDates(cleanText);
   const isConfirmation = CONFIRMATION_PATTERN.test(cleanText.trim());
-  // Resolve datas curtas ("12 a 14", "pode ser então do dia 12 ao 14") usando o mês já citado
+  // Resolve datas curtas ("12 a 14", "pode ser 03 a 05", "pode ser então do dia 12 ao 14") usando o mês já citado
   // na conversa ou no checkIn anterior do estado, antes de cair nas datas antigas.
-  const shortRangeInput = !hasDates && cleanText.trim().match(/(?:^|\b(?:do|de|dia|entre|para|pra|em|ent[aã]o)\s+)(?:do\s+)?(?:dia\s+)?(\d{1,2})\s+(?:ao|a|ate|até|-|–)\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})(?!\s*(?:anos?|adultos?|pessoas?|crian[cç]as?|reais|h|horas?))\b/i);
+  const shortRangeInput = !hasDates && cleanText.trim().match(/(?:^|\b(?:do|de|dia|entre|para|pra|em|ent[aã]o|pode\s+ser|ser|quero|queria|prefiro|fica(?:r)?|vamos|bora|muda(?:r)?|troca(?:r)?|ver|v[eê]|consulta(?:r)?|olh[ae]|checa(?:r)?)\s+)(?:do\s+)?(?:dia\s+)?(\d{1,2})\s+(?:ao|a|ate|até|-|–)\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})(?!\s*(?:anos?|adultos?|pessoas?|crian[cç]as?|reais|h|horas?))\b/i);
   if (shortRangeInput) {
     const dIn = parseInt(shortRangeInput[1], 10);
     const dOut = parseInt(shortRangeInput[2], 10);
@@ -2460,7 +2484,7 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     if (onlyMonthMatch) {
       const prevUserMsgs = historyForRegion.filter(m => m.role === 'user').slice(-4, -1).reverse();
       for (const pm of prevUserMsgs) {
-        const prevShort = String(pm.content || '').trim().match(/(?:^|\b(?:do|de|dia|entre|para|pra|em)\s+)(?:do\s+)?(?:dia\s+)?(\d{1,2})\s+(?:ao|a|ate|até|-|–)\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})(?!\s*(?:anos?|adultos?|pessoas?|crian[cç]as?|reais|h|horas?))\b/i);
+        const prevShort = String(pm.content || '').trim().match(/(?:^|\b(?:do|de|dia|entre|para|pra|em|pode\s+ser|ser|quero|queria|prefiro|fica(?:r)?|vamos|bora)\s+)(?:do\s+)?(?:dia\s+)?(\d{1,2})\s+(?:ao|a|ate|até|-|–)\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})(?!\s*(?:anos?|adultos?|pessoas?|crian[cç]as?|reais|h|horas?))\b/i);
         if (prevShort) {
           const dIn = parseInt(prevShort[1], 10);
           const dOut = parseInt(prevShort[2], 10);
@@ -2752,7 +2776,8 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
         const gTotal = (state.adults || 0) + (state.children || 0);
         const avNow = await checkAvailability(valNow.checkIn, valNow.checkOut, gTotal);
         if (avNow && !avNow.error && avNow.available != null) {
-          const altsNow = avNow.available === false
+          const effNow = resolveEffectiveAvailability(avNow, gTotal, state.selectedRoom || null);
+          const altsNow = !effNow.effectivelyAvailable
             ? await findAlternativeDates(valNow.checkIn, valNow.checkOut, gTotal)
             : [];
           const avReply = formatAvailabilityReply(avNow, valNow.checkIn, valNow.checkOut, gTotal, state.selectedRoom || null, altsNow, currentLang);
@@ -2764,9 +2789,9 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
               room: state.selectedRoom || null,
               ages: ((state.childrenAges || []).join(',')),
             }, {
-              available: avNow.available === true,
-              roomCount: avNow.availableRooms ? avNow.availableRooms.length : null,
-              availableRooms: Array.isArray(avNow.availableRooms) ? avNow.availableRooms : [],
+              available: effNow.effectivelyAvailable,
+              roomCount: effNow.effectivelyAvailable ? effNow.recommended.length : 0,
+              availableRooms: effNow.availableRoomNames,
             });
             nextStepMsg = avReply;
           }
@@ -3071,8 +3096,9 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
         }
         // Registra os parâmetros consultados ANTES de entregar a lista: sem isso a mensagem
         // seguinte ("gostei do foguete") cai na LLM porque a disponibilidade parece inexistente.
-        persistResult(phoneNumber, 'availability', { checkIn: finalCheckIn, checkOut: finalCheckOut, guests: qTotal || null, room: selectedRoom ? selectedRoom.name : null, ages: ((confirmState && confirmState.childrenAges) || []).join(',') }, { available: result.available === true, roomCount: result.availableRooms ? result.availableRooms.length : null });
-        const alternatives = result.available === false
+        const effConf = resolveEffectiveAvailability(result, qTotal, selectedRoom);
+        persistResult(phoneNumber, 'availability', { checkIn: finalCheckIn, checkOut: finalCheckOut, guests: qTotal || null, room: selectedRoom ? selectedRoom.name : null, ages: ((confirmState && confirmState.childrenAges) || []).join(',') }, { available: effConf.effectivelyAvailable, roomCount: effConf.effectivelyAvailable ? effConf.recommended.length : 0, availableRooms: effConf.availableRoomNames });
+        const alternatives = !effConf.effectivelyAvailable
           ? await findAlternativeDates(finalCheckIn, finalCheckOut, qTotal)
           : [];
         const reply = formatAvailabilityReply(result, finalCheckIn, finalCheckOut, qTotal, selectedRoom, alternatives, currentLang);
@@ -3360,31 +3386,24 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
       return await handoffAfterFailure(phoneNumber, 'falha_consulta_disponibilidade');
     }
     // 2C.15: a lista de suítes não repete endereço/pin — localização só na etapa inicial.
-    const alternatives = result.available === false
+    const effMain = resolveEffectiveAvailability(result, totalGuests, selectedRoom);
+    const alternatives = !effMain.effectivelyAvailable
       ? await findAlternativeDates(finalCheckIn, finalCheckOut, totalGuests)
       : [];
     const reply = formatAvailabilityReply(result, finalCheckIn, finalCheckOut, totalGuests, selectedRoom, alternatives, currentLang);
     // Registra os parâmetros consultados: sem isso a cotação seguinte repete a consulta
     // à HospedInn com os mesmos dados (e o certo é reaproveitar o que já foi verificado).
-    if (result.available === true) {
-      // C1: grava as datas VALIDADAS (ano corrigido, mês completado) no estado — a FASE 0
-      // só grava a data crua da mensagem, então sem isso check_in fica null e a cotação
-      // seguinte pede as datas de novo, mesmo tendo acabado de consultá-las.
-      // Precisa vir ANTES do persistResult: mudar datas invalida a disponibilidade anterior.
-      try {
-        updateState(phoneNumber, { checkIn: finalCheckIn, checkOut: finalCheckOut });
-      } catch (e) {
-        logWarn('[orchestrator] updateState failed persisting validated dates', { phoneNumber, error: e.message });
-      }
-      // Registra os parâmetros consultados: sem isso a cotação seguinte repete a consulta
-      // à HospedInn com os mesmos dados (e o certo é reaproveitar o que já foi verificado).
-      persistResult(phoneNumber, 'availability', { checkIn: finalCheckIn, checkOut: finalCheckOut, guests: totalGuests, room: selectedRoom ? selectedRoom.name : null, ages: ((currentState.childrenAges || []).join(',')) }, { available: true, roomCount: result.availableRooms ? result.availableRooms.length : null });
+    try {
+      updateState(phoneNumber, { checkIn: finalCheckIn, checkOut: finalCheckOut });
+    } catch (e) {
+      logWarn('[orchestrator] updateState failed persisting validated dates', { phoneNumber, error: e.message });
     }
+    persistResult(phoneNumber, 'availability', { checkIn: finalCheckIn, checkOut: finalCheckOut, guests: totalGuests, room: selectedRoom ? selectedRoom.name : null, ages: ((currentState.childrenAges || []).join(',')) }, { available: effMain.effectivelyAvailable, roomCount: effMain.effectivelyAvailable ? effMain.recommended.length : 0, availableRooms: effMain.availableRoomNames });
     const sendLocationAfterReply = false;
 
     // Divide a resposta em duas mensagens para humanizar: confirmação + recomendações
     const splitPoint = reply.indexOf('\n\n🏡');
-    if (splitPoint > 0 && result.available === true) {
+    if (splitPoint > 0 && effMain.effectivelyAvailable) {
       let msg1 = reply.substring(0, splitPoint).trim();
       let msg2 = reply.substring(splitPoint).trim();
       // Sanitizador WhatsApp: remove --- e protege contra alucinação em multi_reply
@@ -3456,9 +3475,14 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     if (!forcedResult || forcedResult.error || forcedResult.available == null) {
       return await handoffAfterFailure(phoneNumber, 'falha_consulta_disponibilidade_fallback');
     }
-    if (forcedResult.available === false) {
+    const effForced = resolveEffectiveAvailability(forcedResult, forcedGuests, blockRoom);
+    if (!effForced.effectivelyAvailable) {
       const alternatives = await findAlternativeDates(blockState.checkIn, blockState.checkOut, forcedGuests);
       const reply = formatAvailabilityReply(forcedResult, blockState.checkIn, blockState.checkOut, forcedGuests, blockRoom, alternatives, currentLang);
+      persistResult(phoneNumber, 'availability', {
+        checkIn: blockState.checkIn, checkOut: blockState.checkOut, guests: forcedGuests,
+        room: blockRoom ? blockRoom.name : null, ages: ((blockState.childrenAges || []).join(','))
+      }, { available: false, roomCount: 0, availableRooms: effForced.availableRoomNames });
       appendMessage(phoneNumber, 'assistant', reply);
       return { type: 'reply', content: reply };
     }
@@ -3467,7 +3491,7 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     persistResult(phoneNumber, 'availability', {
       checkIn: blockState.checkIn, checkOut: blockState.checkOut, guests: forcedGuests,
       room: blockRoom ? blockRoom.name : null, ages: ((blockState.childrenAges || []).join(','))
-    }, { available: true, roomCount: forcedResult.availableRooms ? forcedResult.availableRooms.length : null });
+    }, { available: true, roomCount: effForced.recommended.length, availableRooms: effForced.availableRoomNames });
     const forcedQuote = buildQuoteReply({ history: historyForRegion, checkIn: blockState.checkIn, checkOut: blockState.checkOut, room: blockRoom, state: blockState });
     if (forcedQuote && forcedQuote.content) {
       appendMessage(phoneNumber, 'assistant', forcedQuote.content);
@@ -3594,8 +3618,9 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
         }
         // Mesmo motivo do caminho de confirmação: a lista entregue aqui precisa ficar registrada,
         // senão a escolha da suíte na mensagem seguinte não encontra disponibilidade.
-        persistResult(phoneNumber, 'availability', { checkIn: promisedValidation.checkIn, checkOut: promisedValidation.checkOut, guests: promisedGuests, room: null, ages: promisedAges.join(',') }, { available: promisedResult.available === true, roomCount: promisedResult.availableRooms ? promisedResult.availableRooms.length : null });
-        const promisedAlts = promisedResult.available === false
+        const effPromised = resolveEffectiveAvailability(promisedResult, promisedGuests, null);
+        persistResult(phoneNumber, 'availability', { checkIn: promisedValidation.checkIn, checkOut: promisedValidation.checkOut, guests: promisedGuests, room: null, ages: promisedAges.join(',') }, { available: effPromised.effectivelyAvailable, roomCount: effPromised.effectivelyAvailable ? effPromised.recommended.length : 0, availableRooms: effPromised.availableRoomNames });
+        const promisedAlts = !effPromised.effectivelyAvailable
           ? await findAlternativeDates(promisedValidation.checkIn, promisedValidation.checkOut, promisedGuests)
           : [];
         const promisedReply = formatAvailabilityReply(promisedResult, promisedValidation.checkIn, promisedValidation.checkOut, promisedGuests, null, promisedAlts, currentLang);

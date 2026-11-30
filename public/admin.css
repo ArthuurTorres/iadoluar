@@ -1274,6 +1274,7 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 .folio-stage-pill[data-stage="fechamento"] { background: rgba(245, 158, 11, 0.26); border-color: rgba(252, 211, 77, 0.50); color: #fef3c7; }
 .folio-stage-pill[data-stage="revisao_ia"] { background: rgba(225, 29, 72, 0.30); border-color: rgba(253, 164, 175, 0.55); color: #ffe4e6; }
 .folio-stage-pill[data-stage="sem_contato"] { background: rgba(168, 162, 158, 0.26); border-color: rgba(214, 211, 209, 0.40); color: #f5f5f4; }
+.folio-stage-pill[data-stage="sem_retorno_cotacao"] { background: rgba(2, 132, 199, 0.26); border-color: rgba(125, 211, 252, 0.48); color: #e0f2fe; }
 .folio-stage-pill[data-stage="confirmada"] { background: rgba(34, 197, 94, 0.28); border-color: rgba(134, 239, 172, 0.55); color: #dcfce7; }
 .folio-stage-pill[data-stage="perdida"] { background: rgba(239, 68, 68, 0.28); border-color: rgba(252, 165, 165, 0.50); color: #fee2e2; }
 
@@ -1715,6 +1716,7 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 .k-col[data-stage="fechamento"] { --k-stage-color: #d97706; }
 .k-col[data-stage="revisao_ia"] { --k-stage-color: #be185d; }
 .k-col[data-stage="sem_contato"] { --k-stage-color: #78716c; }
+.k-col[data-stage="sem_retorno_cotacao"] { --k-stage-color: #0284c7; }
 .k-col[data-stage="confirmada"] { --k-stage-color: #16a34a; }
 .k-col[data-stage="perdida"] { --k-stage-color: #dc2626; }
 .k-col[data-stage="colaboradores"] { --k-stage-color: #475569; }
@@ -2028,13 +2030,47 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
   -webkit-line-clamp: 1;
 }
 .k-fu-tag {
-  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
   font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
   background: #fff4e5;
   color: #9a5b13;
+  border: 1px solid rgba(217, 119, 6, 0.22);
+  width: fit-content;
 }
+.k-fu-tag.is-contact {
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: rgba(234, 88, 12, 0.26);
+}
+.k-fu-tag.is-quote {
+  background: #f0f9ff;
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.26);
+}
+.k-fu-tag.is-exhausted {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: rgba(220, 38, 38, 0.26);
+}
+.k-fu-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.k-fu-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.26);
+}
+.k-fu-tag.is-contact .k-fu-dot.done { background: #ea580c; }
+.k-fu-tag.is-quote .k-fu-dot.done { background: #0284c7; }
+.k-fu-tag.is-exhausted .k-fu-dot.done { background: #dc2626; }
 .k-msg-card {
   display: flex;
   flex-direction: column;
@@ -5507,6 +5543,18 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 .k-card.is-unread {
   box-shadow: 0 2px 10px -2px rgba(239, 68, 68, 0.16), 0 0 0 1px rgba(239, 68, 68, 0.22);
 }
+.k-card.is-just-arrived {
+  animation: kbCardArrive 2.4s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+@keyframes kbCardArrive {
+  0%   { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.52), 0 8px 22px -6px rgba(239, 68, 68, 0.32); transform: translateY(-2px); }
+  35%  { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.16), 0 6px 18px -4px rgba(239, 68, 68, 0.24); transform: translateY(0); }
+  70%  { box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.28), 0 4px 12px -2px rgba(239, 68, 68, 0.18); }
+  100% { box-shadow: 0 2px 10px -2px rgba(239, 68, 68, 0.16), 0 0 0 1px rgba(239, 68, 68, 0.22); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-card.is-just-arrived { animation: none; }
+}
 .k-card.is-unread-fading {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
 }
@@ -7414,6 +7462,8 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 .fs-dot.st-tentativa_contato { background: #ea580c; }
 .k-col[data-stage="duvidas"] { --k-stage-color: #7c3aed; }
 .fs-dot.st-duvidas { background: #7c3aed; }
+.fs-dot.st-sem_retorno_cotacao { background: #0284c7; }
+.folio-funnel-pill[data-stage="sem_retorno_cotacao"] { background: #e0f2fe; color: #0369a1; border-color: #7dd3fc; }
 
 /* ── COLUNA HÓSPEDES & STATUS DE ESTADIA (HOSPEDADO / FORA / JÁ FOI) ── */
 .k-col[data-stage="hospedes"] .k-col-dot,

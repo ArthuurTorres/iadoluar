@@ -72,6 +72,7 @@ const DEFAULTS = {
   reactivationExcludedTags: ['Aguardando parceiro'],
   reactivationMoveAfterMax: true,
   reactivationExhaustedStage: 'sem_contato',
+  reactivationQuoteExhaustedStage: 'sem_retorno_cotacao',
   reactivationExhaustedTag: '',
   reactivationLostEnabled: true,
   reactivationLostStage: 'perdida',
@@ -139,6 +140,9 @@ function getSettings() {
   if (typeof stored.reactivationExhaustedStage === 'string') {
     result.reactivationExhaustedStage = stored.reactivationExhaustedStage.trim().slice(0, 40);
   }
+  if (typeof stored.reactivationQuoteExhaustedStage === 'string') {
+    result.reactivationQuoteExhaustedStage = stored.reactivationQuoteExhaustedStage.trim().slice(0, 40);
+  }
   if (typeof stored.reactivationExhaustedTag === 'string') {
     result.reactivationExhaustedTag = stored.reactivationExhaustedTag.trim().slice(0, 60);
   }
@@ -201,6 +205,10 @@ function updateSettings(patch) {
     if (key === 'reactivationExhaustedStage' && typeof raw === 'string') {
       next.reactivationExhaustedStage = raw.trim().slice(0, 40);
       next.reactivationMoveAfterMax = Boolean(next.reactivationExhaustedStage);
+      continue;
+    }
+    if (key === 'reactivationQuoteExhaustedStage' && typeof raw === 'string') {
+      next.reactivationQuoteExhaustedStage = raw.trim().slice(0, 40);
       continue;
     }
     if (key === 'reactivationExhaustedTag' && typeof raw === 'string') {

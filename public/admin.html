@@ -124,7 +124,7 @@
       </button>
       <nav class="rail-nav" aria-label="Operação">
         <button class="nav-item active" data-screen="conversations"><svg class="ico"><use href="#i-chat"/></svg> Atendimentos <span id="nav-handoff-badge" class="nav-badge">0</span></button>
-        <button class="nav-item" data-screen="kanban"><svg class="ico"><use href="#i-kanban"/></svg> Funil Kanban <span id="nav-kanban-badge" class="nav-badge danger">0</span></button>
+        <button class="nav-item" data-screen="kanban"><svg class="ico"><use href="#i-kanban"/></svg> Funil Kanban</button>
         <button class="nav-item" data-screen="simulator"><svg class="ico"><use href="#i-sparkles"/></svg> Simulador &amp; Cotação</button>
         <button class="nav-item" data-screen="calendar"><svg class="ico"><use href="#i-calendar"/></svg> Calendário HospedInn</button>
       </nav>
@@ -651,6 +651,7 @@
                     <option value="duvidas">Dúvidas</option>
                     <option value="revisao_ia">Revisão IA</option>
                     <option value="sem_contato">Sem Contato</option>
+                    <option value="sem_retorno_cotacao">Sem Retorno (Cotação)</option>
                     <option value="confirmada">Reserva Confirmada</option>
                     <option value="hospedes">Hóspedes</option>
                     <option value="perdida">Perdida</option>
@@ -668,6 +669,7 @@
                     <button type="button" class="fs-opt" data-val="qualificacao"><span class="fs-dot st-qualificacao"></span><span class="fs-opt-name">Em Qualificação</span><span class="fs-tag ia">IA ativa</span></button>
                     <button type="button" class="fs-opt" data-val="cotacao"><span class="fs-dot st-cotacao"></span><span class="fs-opt-name">Cotação Enviada</span><span class="fs-tag ia">IA ativa</span></button>
                     <button type="button" class="fs-opt" data-val="sem_contato"><span class="fs-dot st-sem_contato"></span><span class="fs-opt-name">Sem Contato</span><span class="fs-tag hum">Pausa IA</span></button>
+                    <button type="button" class="fs-opt" data-val="sem_retorno_cotacao"><span class="fs-dot st-sem_retorno_cotacao"></span><span class="fs-opt-name">Sem Retorno (Cotação)</span><span class="fs-tag hum">Pausa IA</span></button>
                     <div class="fs-sep"></div>
                     <div class="fs-group-lbl">Atendimento humano · Pausa IA</div>
                     <button type="button" class="fs-opt" data-val="fechamento"><span class="fs-dot st-fechamento"></span><span class="fs-opt-name">Fechamento (Equipe)</span><span class="fs-tag hum">Pausa IA</span></button>
@@ -1055,7 +1057,8 @@
                       <label for="rx-lost-stage">Mover desinteressado para</label>
                       <select id="rx-lost-stage" class="select">
                         <option value="perdida">Perdida / Sem Vaga</option>
-                        <option value="sem_contato">Sem Contato (Follow-up)</option>
+                        <option value="sem_contato">Sem Contato</option>
+                        <option value="sem_retorno_cotacao">Sem Retorno (Cotação)</option>
                         <option value="revisao_ia">Revisão IA (Alerta)</option>
                         <option value="duvidas">Dúvidas</option>
                       </select>
@@ -1071,7 +1074,7 @@
 
                   <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
                     <div class="field">
-                      <label for="rx-exhausted-stage">Após esgotar tentativas</label>
+                      <label for="rx-exhausted-stage">Tentativa de Contato após esgotar</label>
                       <select id="rx-exhausted-stage" class="select">
                         <option value="sem_contato">Mover para Sem Contato</option>
                         <option value="perdida">Mover para Perdida / Sem Vaga</option>
@@ -1079,7 +1082,19 @@
                       </select>
                     </div>
                     <div class="field">
-                      <label for="rx-exhausted-tag">Etiqueta após esgotar</label>
+                      <label for="rx-quote-exhausted-stage">Follow-up de Cotação após esgotar</label>
+                      <select id="rx-quote-exhausted-stage" class="select">
+                        <option value="sem_retorno_cotacao">Mover para Sem Retorno (Cotação)</option>
+                        <option value="sem_contato">Mover para Sem Contato</option>
+                        <option value="perdida">Mover para Perdida / Sem Vaga</option>
+                        <option value="">Manter em Cotação Enviada</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="rx-num-grid" style="grid-template-columns:1fr">
+                    <div class="field">
+                      <label for="rx-exhausted-tag">Etiqueta após esgotar tentativas</label>
                       <select id="rx-exhausted-tag" class="select">
                         <option value="">Nenhuma etiqueta</option>
                       </select>
@@ -1714,6 +1729,7 @@
                 <option value="qualificacao">● Em Qualificação · IA ativa</option>
                 <option value="cotacao">● Cotação Enviada · IA ativa</option>
                 <option value="sem_contato">● Sem Contato · Pausa IA</option>
+                <option value="sem_retorno_cotacao">● Sem Retorno (Cotação) · Pausa IA</option>
                 <option value="fechamento">● Fechamento (Equipe) · Pausa IA</option>
                 <option value="duvidas">● Dúvidas · Pausa IA</option>
                 <option value="confirmada">● Reserva Confirmada · Fechada</option>
@@ -2868,6 +2884,7 @@ setInterval(function(){
     }, 480);
   }
 }, 15000);
+var kanbanRecentArrival = {};
 function updateUnreadBadge(items){
   var list=items||convState.items||[];
   var unread=list.filter(isConvUnread).length;
@@ -2875,11 +2892,6 @@ function updateUnreadBadge(items){
   if(badge){
     badge.textContent=String(unread);
     badge.classList.toggle('show', unread>0);
-  }
-  var kbBadge=$('nav-kanban-badge');
-  if(kbBadge){
-    kbBadge.textContent=String(unread);
-    kbBadge.classList.toggle('show', unread>0);
   }
   return unread;
 }
@@ -3091,7 +3103,7 @@ function renderFolio(state, humanTakeover){
   if(fsLbl) fsLbl.textContent=stageLabel;
   if(fsDot) fsDot.className='fs-dot st-'+funnel.id;
   if(fsMode){
-    var pauses=['fechamento','duvidas','revisao_ia','sem_contato','confirmada','hospedes','perdida','colaboradores'].indexOf(funnel.id)!==-1;
+    var pauses=['fechamento','duvidas','revisao_ia','sem_contato','sem_retorno_cotacao','confirmada','hospedes','perdida','colaboradores'].indexOf(funnel.id)!==-1;
     fsMode.textContent=pauses?'Pausa IA':'IA ativa';
     fsMode.className='fs-cur-mode '+(pauses?'hum':'ia');
   }
@@ -3121,6 +3133,7 @@ function renderFolio(state, humanTakeover){
       seg.className='folio-funnel-seg';
       if(funnel.id==='revisao_ia'||funnel.id==='perdida'){ if(i<=2) seg.classList.add('warn'); }
       else if(funnel.id==='sem_contato'){ if(i<=1) seg.classList.add('curr'); }
+      else if(funnel.id==='sem_retorno_cotacao'){ if(i<=2) seg.classList.add('curr'); }
       else if(idx>=0){
         if(i<idx || funnel.id==='confirmada') seg.classList.add('done');
         else if(i===idx) seg.classList.add('curr');
@@ -3801,13 +3814,14 @@ var KANBAN_COLS=[
   {id:'fechamento', label:'Fechamento (Equipe)', pausesAi:true},
   {id:'duvidas', label:'Dúvidas', pausesAi:true},
   {id:'revisao_ia', label:'Revisão IA (Alerta)', pausesAi:true},
-  {id:'sem_contato', label:'Sem Contato (Follow-up)', pausesAi:true},
+  {id:'sem_contato', label:'Sem Contato', pausesAi:true},
+  {id:'sem_retorno_cotacao', label:'Sem Retorno (Cotação)', pausesAi:true},
   {id:'confirmada', label:'Reserva Confirmada', pausesAi:true},
   {id:'hospedes', label:'Hóspedes', pausesAi:true},
   {id:'perdida', label:'Perdida / Sem Vaga', pausesAi:true},
   {id:'colaboradores', label:'Colaboradores / Fornecedores', pausesAi:true}
 ];
-var kanbanData={items:[], kpis:null, search:'', dateFrom:'', dateTo:'', onlyUnanswered:false, onlyHuman:false, hospedesFilter:'all', dragging:false};
+var kanbanData={items:[], kpis:null, maxAttempts:3, search:'', dateFrom:'', dateTo:'', onlyUnanswered:false, onlyHuman:false, hospedesFilter:'all', dragging:false};
 
 function getTodayBRT(){
   try {
@@ -4056,8 +4070,15 @@ function renderKanbanBoard(){
         var card=document.createElement('div');
         var primaryTag = (Array.isArray(it.tags) && it.tags.length) ? it.tags[0] : null;
         var cardUnread = isConvUnread(it);
+        var justArrived = !!(kanbanRecentArrival[it.phone_number] && kanbanRecentArrival[it.phone_number] > Date.now());
         card.dataset.phone = it.phone_number;
-        card.className='k-card'+(it.humanTakeover && !primaryTag ? ' is-human' : '')+(primaryTag ? ' has-tag-color' : '')+(cardUnread ? ' is-unread' : '');
+        card.className='k-card'+(it.humanTakeover && !primaryTag ? ' is-human' : '')+(primaryTag ? ' has-tag-color' : '')+(cardUnread ? ' is-unread' : '')+(justArrived ? ' is-just-arrived' : '');
+        if(justArrived){
+          (function(el, ph){
+            var rem = Math.max(200, kanbanRecentArrival[ph] - Date.now());
+            setTimeout(function(){ el.classList.remove('is-just-arrived'); }, rem);
+          })(card, it.phone_number);
+        }
         card.draggable=true;
         if(primaryTag && /^#[0-9a-fA-F]{6}$/.test(primaryTag.color||'')){
           card.style.setProperty('--k-tag-color', primaryTag.color);
@@ -4102,7 +4123,25 @@ function renderKanbanBoard(){
           var chTxt = it.children > 0 ? (' e ' + it.children + (it.children === 1 ? ' criança' : ' crianças')) : '';
           metaItems.push('<span class="k-meta-item"><svg class="k-ico"><use href="#i-users"/></svg>' + esc(adTxt + chTxt) + '</span>');
         }
-        var fuTag = (it.followupAttempts > 0) ? '<span class="k-fu-tag">Follow-up ' + it.followupAttempts + 'x</span>' : '';
+        var maxAtt = Number(kanbanData.maxAttempts || 3);
+        var att = Number(it.followupAttempts || 0);
+        var showCounter = (col.id === 'tentativa_contato' || col.id === 'cotacao' || att > 0);
+        var fuTag = '';
+        if(showCounter){
+          var isQuoteTrack = (col.id === 'cotacao' || col.id === 'sem_retorno_cotacao');
+          var lblBase = isQuoteTrack ? 'Follow-up' : (col.id === 'tentativa_contato' || col.id === 'sem_contato' ? 'Tentativa' : 'Follow-up');
+          var clsMod = isQuoteTrack ? ' is-quote' : ' is-contact';
+          if(att >= maxAtt) clsMod += ' is-exhausted';
+          var dotsHtml = '<span class="k-fu-dots">';
+          for(var di = 1; di <= maxAtt; di++){
+            dotsHtml += '<span class="k-fu-dot' + (di <= att ? ' done' : '') + '"></span>';
+          }
+          dotsHtml += '</span>';
+          var fuTip = isQuoteTrack
+            ? ('Mensagens de recuperação da cotação enviadas: ' + att + ' de ' + maxAtt + (att >= maxAtt ? ' (esgotado)' : ' (permanece em Cotação Enviada)'))
+            : ('Tentativas de contato enviadas: ' + att + ' de ' + maxAtt);
+          fuTag = '<span class="k-fu-tag' + clsMod + '" title="' + esc(fuTip) + '">' + dotsHtml + '<span>' + lblBase + ' ' + att + '/' + maxAtt + '</span></span>';
+        }
         var stayBadgeHtml = '';
         if(col.id === 'hospedes' || (col.id === 'confirmada' && (it.checkIn || it.stayStatus))){
           var si = computeStayInfo(it);
@@ -4317,7 +4356,8 @@ function loadKanban(){
     if(!d) return;
     kanbanData.items=d.items||[];
     kanbanData.kpis=d.kpis||null;
-    var rxCnt = kanbanData.items.filter(function(i){ return i.kanbanStage === 'tentativa_contato'; }).length;
+    if(d.reactivationMaxAttempts) kanbanData.maxAttempts=Number(d.reactivationMaxAttempts)||3;
+    var rxCnt = kanbanData.items.filter(function(i){ return i.kanbanStage === 'tentativa_contato' || (i.kanbanStage === 'cotacao' && (i.followupAttempts || 0) > 0); }).length;
     var rxBadge = $('nav-reactivation-badge');
     if(rxBadge){ rxBadge.textContent = String(rxCnt); rxBadge.classList.toggle('show', rxCnt > 0); }
     renderCommercialKpis(kanbanData.kpis);
@@ -4341,6 +4381,7 @@ function loadReactivationScreen(){
     if($('rx-lost-enabled')) $('rx-lost-enabled').checked = c.reactivationLostEnabled !== false;
     if($('rx-lost-stage')) $('rx-lost-stage').value = c.reactivationLostStage || 'perdida';
     if($('rx-exhausted-stage')) $('rx-exhausted-stage').value = c.reactivationExhaustedStage !== undefined ? c.reactivationExhaustedStage : 'sem_contato';
+    if($('rx-quote-exhausted-stage')) $('rx-quote-exhausted-stage').value = c.reactivationQuoteExhaustedStage !== undefined ? c.reactivationQuoteExhaustedStage : 'sem_retorno_cotacao';
     if($('rx-msg-1')) $('rx-msg-1').value = c.reactivationMessage1 || '';
     if($('rx-msg-2')) $('rx-msg-2').value = c.reactivationMessage2 || '';
     if($('rx-msg-3')) $('rx-msg-3').value = c.reactivationMessage3 || '';
@@ -4511,14 +4552,21 @@ function renderReactivationKpisAndLists(d){
         if(sentHist.length){
           histHtml = '<div class="rx-hist-inline">' + sentHist.slice(0, 3).map(formatRxHistItem).join('') + '</div>';
         }
+        var staysInQuote = !!(l.staysInStage || l.kanbanStage === 'cotacao');
+        var stageMetaTxt = staysInQuote
+          ? 'Coluna atual: <strong>Cotação Enviada</strong> (mantido na coluna)'
+          : ('Parou em: <strong>' + esc(prevLabel) + '</strong>');
+        var restoreBtnHtml = staysInQuote
+          ? ''
+          : '<button type="button" class="btn btn-ghost btn-sm rx-restore-lead" data-phone="' + esc(l.phone_number) + '" title="Devolver para a etapa onde parou">Devolver</button>';
         return '<div class="rx-lead-row is-col">' +
           '<div class="rx-lead-top">' +
             '<div class="rx-lead-info">' +
               '<div class="rx-lead-name">' + trackBadge + ' ' + esc(l.push_name || prettyPhone(l.phone_number)) + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + (l.quoteTotal != null ? ' <span class="rx-price-tag">' + fmtBRL(l.quoteTotal) + '</span>' : '') + '</div>' +
-              '<div class="rx-lead-meta">Parou em: <strong>' + esc(prevLabel) + '</strong> · ' + stepsHtml + ' · <span class="rx-sched-pill">⏰ ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
+              '<div class="rx-lead-meta">' + stageMetaTxt + ' · ' + stepsHtml + ' · <span class="rx-sched-pill">⏰ ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
             '</div>' +
             '<div style="display:flex;gap:6px;flex-shrink:0">' +
-              '<button type="button" class="btn btn-ghost btn-sm rx-restore-lead" data-phone="' + esc(l.phone_number) + '" title="Devolver para a etapa onde parou">Devolver</button>' +
+              restoreBtnHtml +
               '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Abrir conversa</button>' +
             '</div>' +
           '</div>' +
@@ -4614,6 +4662,7 @@ if($('rx-btn-save')) $('rx-btn-save').addEventListener('click', function(){
     reactivationLostStage: ($('rx-lost-stage') && $('rx-lost-stage').value) || 'perdida',
     reactivationLostTag: ($('rx-lost-tag') && $('rx-lost-tag').value) || '',
     reactivationExhaustedStage: $('rx-exhausted-stage') ? $('rx-exhausted-stage').value : 'sem_contato',
+    reactivationQuoteExhaustedStage: $('rx-quote-exhausted-stage') ? $('rx-quote-exhausted-stage').value : 'sem_retorno_cotacao',
     reactivationExhaustedTag: ($('rx-exhausted-tag') && $('rx-exhausted-tag').value) || '',
     reactivationMessage1: ($('rx-msg-1').value || '').trim(),
     reactivationMessage2: ($('rx-msg-2').value || '').trim(),
@@ -6528,6 +6577,9 @@ function connectAdminSse(){
     adminEventSource.addEventListener('new_message', function(ev){
       var payload = {};
       try { payload = JSON.parse(ev.data || '{}'); } catch(e){}
+      if(payload.phone){
+        kanbanRecentArrival[payload.phone] = Date.now() + 2600;
+      }
       playNotifChime();
       var who = payload.pushName || prettyPhone(payload.phone || '');
       sendDesktopNotif('Nova mensagem · ' + who, payload.preview || 'Mensagem recebida no WhatsApp', payload.phone);
