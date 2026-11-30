@@ -7409,7 +7409,7 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 }
 
 /* Coluna Dúvidas + Tentativa de Contato (11 colunas no Kanban) */
-.kanban-board { grid-template-columns: repeat(11, minmax(272px, 282px)); }
+.kanban-board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(272px, 282px); }
 .k-col[data-stage="tentativa_contato"] { --k-stage-color: #ea580c; }
 .fs-dot.st-tentativa_contato { background: #ea580c; }
 .k-col[data-stage="duvidas"] { --k-stage-color: #7c3aed; }
