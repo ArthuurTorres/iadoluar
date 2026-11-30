@@ -4,7 +4,7 @@ const axios = require('axios');
 const { getHistory, getFullHistory, appendMessage, getState, updateState, persistResult, markQuotePresented, markHandoffConfirmed, markLeadNoAvailability, applyCarnavalTag, applyAnoNovoTag, isQuoteValidFor, appendMessageWithState, extractGuestsFromText, setKanbanStage, setConversationNotes, recordAiIncident, recordAiUsage } = require('./utils/context');
 const { shouldSilence, triggerHandoff } = require('./utils/handoff');
 const { getSettings } = require('./utils/settings');
-const { calculateQuote, getMinNightsForPeriod, formatQuote, extractChildrenAges, formatBRL, formatDateBR, toISO, buildPricingKnowledgeBlock } = require('./utils/pricing');
+const { calculateQuote, getMinNightsForPeriod, getPricingConfig, formatQuote, extractChildrenAges, formatBRL, formatDateBR, toISO, buildPricingKnowledgeBlock } = require('./utils/pricing');
 const { checkAvailability, getRoomTypes } = require('./adapters/hospedinn');
 const { info: logInfo, warn: logWarn, error: logError } = require('./utils/logger');
 const { ROOM_CATALOG, recommendRooms, computeJourneyStage, buildStageDirective } = require('./orchestrator/journey');
@@ -311,10 +311,155 @@ function detectSoldOutHolidayInMessage(text, validatedDates = null) {
   }
   const raw = String(text || '');
   if (!raw || HOLIDAY_EXCLUSION_PATTERN.test(raw)) return null;
+  // Se o cliente citou explicitamente um ano futuro fechado (ex.: "ano novo de 2027 para 2028" / "réveillon 2028"),
+  // NÃO confundir com o Réveillon 2026/2027 lotado — quem trata é a regra de calendário fechado.
+  if (/\b20(?:2[89]|3\d)\b/.test(raw) || /\b2027\s*(?:para|pro|pra|a|\/|-|–)\s*2028\b/i.test(raw)) {
+    return null;
+  }
   for (const holiday of SOLD_OUT_HOLIDAYS) {
     if (holiday.textPattern.test(raw)) return holiday;
   }
   return null;
+}
+
+// ── CALENDÁRIO FECHADO (datas além da última temporada aberta no tarifário / ex.: Ano Novo 2027/2028) ──
+function getMaxOpenCalendarDate() {
+  try {
+    const cfg = getPricingConfig();
+    const seasons = (cfg && Array.isArray(cfg.seasons)) ? cfg.seasons : [];
+    let maxTo = null;
+    for (const s of seasons) {
+      if (s && s.to && /^\d{4}-\d{2}-\d{2}$/.test(s.to)) {
+        if (!maxTo || s.to > maxTo) maxTo = s.to;
+      }
+    }
+    return maxTo || '2027-07-31';
+  } catch (_) {
+    return '2027-07-31';
+  }
+}
+
+function detectClosedCalendarInMessage(text, validatedDates = null) {
+  const maxOpen = getMaxOpenCalendarDate();
+  const maxOpenYear = parseInt(maxOpen.slice(0, 4), 10) || 2027;
+  const raw = String(text || '');
+
+  if (validatedDates && validatedDates.checkIn) {
+    const cin = String(validatedDates.checkIn).slice(0, 10);
+    const cout = validatedDates.checkOut ? String(validatedDates.checkOut).slice(0, 10) : cin;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cin) && (cin > maxOpen || cout > maxOpen)) {
+      return {
+        reason: 'dates_beyond_calendar',
+        maxOpen,
+        checkIn: cin,
+        checkOut: cout,
+        isNewYear: REVEILLON_TEXT_PATTERN.test(raw) || (cin.slice(5, 7) === '12' && cout.slice(5, 7) === '01'),
+      };
+    }
+  }
+
+  if (raw) {
+    const futureYearMatch = raw.match(/\b(20(?:2[89]|3\d))\b/);
+    const explicit2728 = /\b2027\s*(?:para|pro|pra|a|\/|-|–)\s*2028\b/i.test(raw);
+    const matchedYear = futureYearMatch ? parseInt(futureYearMatch[1], 10) : (explicit2728 ? 2028 : null);
+    if (matchedYear && matchedYear > maxOpenYear) {
+      return {
+        reason: 'future_year_text',
+        maxOpen,
+        year: matchedYear,
+        isNewYear: REVEILLON_TEXT_PATTERN.test(raw) || explicit2728,
+      };
+    }
+  }
+  return null;
+}
+
+function formatClosedCalendarReply(info, { isEs = false, isFirstTurn = false, pushName = '' } = {}) {
+  const firstName = pushName && String(pushName).trim() && !/^(cliente|desconhecido|unknown)$/i.test(String(pushName).trim())
+    ? String(pushName).trim().split(/\s+/)[0]
+    : '';
+  const greeting = isFirstTurn
+    ? (isEs
+      ? `¡Hola${firstName ? `, ${firstName}` : ''}! ¡Muy bienvenido al Casarão do Luar! 🏡\n\n`
+      : `Olá${firstName ? `, ${firstName}` : ''}! Seja muito bem-vindo ao Casarão do Luar! 🏡\n\n`)
+    : '';
+  const periodTxt = (info && info.isNewYear && info.year)
+    ? (isEs ? `Año Nuevo ${info.year - 1}/${info.year}` : `Ano Novo de ${info.year - 1} para ${info.year}`)
+    : (info && info.year ? String(info.year) : (isEs ? 'ese período' : 'esse período'));
+  const maxIso = (info && info.maxOpen) || getMaxOpenCalendarDate();
+  const monthNamesPt = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const monthNamesEs = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const maxM = Math.max(0, Math.min(11, parseInt(maxIso.slice(5, 7), 10) - 1));
+  const maxY = maxIso.slice(0, 4);
+  const openUntilPt = `${monthNamesPt[maxM]} de ${maxY}`;
+  const openUntilEs = `${monthNamesEs[maxM]} de ${maxY}`;
+
+  if (isEs) {
+    return `${greeting}Para *${periodTxt}*, nuestro calendario todavía está cerrado y aún no abrimos tarifas ni reservas para esa temporada.\n\nPor el momento tenemos calendario abierto hasta *${openUntilEs}*. Si querés consultar otra fecha dentro de ese período o seguir con alguna fecha que ya estábamos viendo, ¡con gusto te ayudo! 😊`;
+  }
+  return `${greeting}Para *${periodTxt}*, nosso calendário ainda está fechado e ainda não temos valores abertos para reserva.\n\nNo momento, nosso calendário está aberto até *${openUntilPt}*. Se quiser consultar alguma outra data dentro desse período ou continuar com alguma proposta que já estávamos vendo, é só me falar! 😊`;
+}
+
+// ── SEMANA SANTA 2027 (21/03 a 28/03/2027): preferência para grupos maiores (> 15 pessoas) — direcionar para equipe ──
+const SEMANA_SANTA_START_ISO = '2027-03-21';
+const SEMANA_SANTA_END_ISO = '2027-03-28';
+const SEMANA_SANTA_TEXT_PATTERN = /\bsemana\s+santa\b|\bp[aá]scoa\b|\bferiad[aã]o\s+da\s+p[aá]scoa\b|\bpascua\b/i;
+const SEMANA_SANTA_EXCLUSION_PATTERN = /\b(?:fora\s+da|depois\s+da|ap[oó]s\s+a|antes\s+da|sem\s+ser(?:\s+na)?|tirando\s+a|menos\s+na|despu[eé]s\s+de|antes\s+de|fuera\s+de)\s+(?:semana\s+santa|p[aá]scoa|pascua)\b/i;
+
+function isSemanaSantaPeriod(checkIn, checkOut) {
+  return isDateRangeOverlapping(checkIn, checkOut, SEMANA_SANTA_START_ISO, SEMANA_SANTA_END_ISO);
+}
+
+function detectSemanaSantaInMessage(text, validatedDates = null) {
+  if (validatedDates && validatedDates.checkIn) {
+    return isSemanaSantaPeriod(validatedDates.checkIn, validatedDates.checkOut);
+  }
+  const raw = String(text || '');
+  if (!raw || SEMANA_SANTA_EXCLUSION_PATTERN.test(raw)) return false;
+  return SEMANA_SANTA_TEXT_PATTERN.test(raw);
+}
+
+async function replySemanaSantaHandoff(phoneNumber, { triggerReason = '', checkIn = null, checkOut = null, totalGuests = null, isEs = false, pushName = '' } = {}) {
+  logInfo('[orchestrator] Semana Santa (21/03 a 28/03/2027) detected — directing to human team', {
+    phoneNumber,
+    triggerReason,
+    checkIn,
+    checkOut,
+    totalGuests,
+  });
+  try {
+    const st = getState(phoneNumber) || {};
+    const prevNotes = st.notes ? st.notes + '\n' : '';
+    const noteTag = '[Semana Santa 2027] Interesse na Semana Santa (21/03 a 28/03/2027) — direcionado para equipe';
+    if (!prevNotes.includes('[Semana Santa 2027]')) {
+      setConversationNotes(phoneNumber, (prevNotes + noteTag).trim());
+    }
+  } catch (_) {}
+
+  const history = getHistory(phoneNumber);
+  const isFirstTurn = !history.some(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]');
+  const firstName = pushName && String(pushName).trim() && !/^(cliente|desconhecido|unknown)$/i.test(String(pushName).trim())
+    ? String(pushName).trim().split(/\s+/)[0]
+    : '';
+  const greeting = isFirstTurn
+    ? (isEs
+      ? `¡Hola${firstName ? `, ${firstName}` : ''}! ¡Muy bienvenido al Casarão do Luar! 🏡\n\n`
+      : `Olá${firstName ? `, ${firstName}` : ''}! Seja muito bem-vindo ao Casarão do Luar! 🏡\n\n`)
+    : '';
+
+  const isLargeGroup = totalGuests != null && totalGuests >= 15;
+  const reply = isEs
+    ? (isLargeGroup
+      ? `${greeting}Para el período de *Semana Santa* (21/03 al 28/03/2027) trabajamos con propuestas especiales para grupos grandes. Voy a derivar tu atención directamente a nuestro equipo para ayudarte enseguida! 😊`
+      : `${greeting}Para el período de *Semana Santa* (21/03 al 28/03/2027), damos prioridad a grupos más grandes (más de 15 personas). Voy a derivar tu atención a nuestro equipo para revisar las opciones disponibles y conversar directamente con vos! 😊`)
+    : (isLargeGroup
+      ? `${greeting}Para o período da *Semana Santa* (21/03 a 28/03/2027), trabalhamos com atendimento personalizado para grupos grandes. Vou direcionar seu atendimento para a nossa equipe agora mesmo para preparar a melhor proposta para vocês! 😊`
+      : `${greeting}Para o período da *Semana Santa* (21/03 a 28/03/2027), damos preferência para grupos maiores (acima de 15 pessoas). Vou direcionar seu atendimento para a nossa equipe verificar as opções disponíveis e conversar diretamente com você! 😊`);
+
+  appendMessage(phoneNumber, 'assistant', reply);
+  await humanDelay();
+  triggerHandoff(phoneNumber, 'semana_santa_equipe');
+  return { type: 'handoff', content: reply, reason: 'semana_santa_equipe' };
 }
 
 function formatSoldOutHolidayReply(holiday, { checkIn = null, checkOut = null, alternatives = [], isEs = false, isFirstTurn = false, pushName = '' } = {}) {
@@ -563,6 +708,31 @@ async function executeLlmTool(name, args, ctx) {
       if (!validation.valid) {
         return { ok: false, error: validation.reason };
       }
+      const closedCalAvail = detectClosedCalendarInMessage('', { checkIn: validation.checkIn, checkOut: validation.checkOut });
+      if (closedCalAvail) {
+        const stTmp = getState(phoneNumber) || {};
+        const toolLangTmp = stTmp.language === 'es' ? 'es' : 'pt';
+        const suggestedClosedReply = formatClosedCalendarReply(closedCalAvail, { isEs: toolLangTmp === 'es', isFirstTurn: false });
+        return {
+          ok: true,
+          available: false,
+          closedCalendar: true,
+          suggestedReply: suggestedClosedReply,
+          message: 'Nosso calendário ainda está fechado para esse período. Informe ao cliente que ainda não abrimos reservas/valores para essas datas e NÃO gere cotação.',
+        };
+      }
+      if (isSemanaSantaPeriod(validation.checkIn, validation.checkOut)) {
+        triggerHandoff(phoneNumber, 'semana_santa_equipe');
+        toolState.handoffTriggered = true;
+        return {
+          ok: false,
+          available: false,
+          semanaSantaHandoff: true,
+          handedOff: true,
+          error: 'Semana Santa (21/03 a 28/03/2027) tem preferência para grupos maiores de 15 pessoas. Atendimento já direcionado para a equipe — informe que vamos direcionar para a equipe e NÃO recomende suítes nem gere cotação.',
+          suggestedReply: 'Para o período da *Semana Santa* (21/03 a 28/03/2027), damos preferência para grupos maiores (acima de 15 pessoas). Vou direcionar seu atendimento para a nossa equipe verificar as opções disponíveis e conversar diretamente com você! 😊',
+        };
+      }
       const soldOutHoliday = getSoldOutHolidayByDates(validation.checkIn, validation.checkOut);
       if (soldOutHoliday) {
         applySoldOutHolidayCrmActions(phoneNumber, soldOutHoliday);
@@ -708,6 +878,31 @@ async function executeLlmTool(name, args, ctx) {
       const validation = validateDates(args.checkIn, args.checkOut);
       if (!validation.valid) {
         return { ok: false, error: validation.reason };
+      }
+      const closedCalQuote = detectClosedCalendarInMessage('', { checkIn: validation.checkIn, checkOut: validation.checkOut });
+      if (closedCalQuote) {
+        const stTmp = getState(phoneNumber) || {};
+        const toolLangTmp = stTmp.language === 'es' ? 'es' : 'pt';
+        const suggestedClosedReply = formatClosedCalendarReply(closedCalQuote, { isEs: toolLangTmp === 'es', isFirstTurn: false });
+        return {
+          ok: false,
+          available: false,
+          closedCalendar: true,
+          error: 'Nosso calendário ainda está fechado para esse período. Não gere cotação — informe ao cliente que o calendário está fechado.',
+          suggestedReply: suggestedClosedReply,
+        };
+      }
+      if (isSemanaSantaPeriod(validation.checkIn, validation.checkOut)) {
+        triggerHandoff(phoneNumber, 'semana_santa_equipe');
+        toolState.handoffTriggered = true;
+        return {
+          ok: false,
+          available: false,
+          semanaSantaHandoff: true,
+          handedOff: true,
+          error: 'Semana Santa (21/03 a 28/03/2027) tem preferência para grupos maiores de 15 pessoas. Atendimento já direcionado para a equipe — NÃO gere cotação.',
+          suggestedReply: 'Para o período da *Semana Santa* (21/03 a 28/03/2027), damos preferência para grupos maiores (acima de 15 pessoas). Vou direcionar seu atendimento para a nossa equipe verificar as opções disponíveis e conversar diretamente com você! 😊',
+        };
       }
       const soldOutQuoteHoliday = getSoldOutHolidayByDates(validation.checkIn, validation.checkOut);
       if (soldOutQuoteHoliday) {
@@ -1485,9 +1680,9 @@ function extractDates(text) {
     }
   }
 
-  // Pattern 2: "DD/MM[/YYYY] a/ate/- DD/MM[/YYYY]"
-  // "ao" e o "dia" opcional cobrem "dia 05/01 ao dia 10/01" sem quebrar "05/01 a 10/01".
-  const slashRange = normalized.match(/(?:dia\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\s*(?:ate|ao|a|-|–)\s*(?:o\s+)?(?:dia\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/);
+  // Pattern 2: "DD/MM[/YYYY] a/ate/pro/- DD/MM[/YYYY]"
+  // "ao", "pro", "pra" e o "dia" opcional cobrem "dia 05/01 ao dia 10/01" e "30/01 pro dia 31/01".
+  const slashRange = normalized.match(/(?:dia\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\s*(?:ate|ao|a|-|–|para|pro|pra)\s*(?:o\s+)?(?:dia\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/);
   if (slashRange) {
     const dayIn = slashRange[1].padStart(2, '0');
     const monthIn = slashRange[2].padStart(2, '0');
@@ -1521,7 +1716,7 @@ function extractDates(text) {
   }
 
   // Pattern 5a: "dia DD ate dia DD de MES_A para MES_B" (mês só no final, ex: "dia 30 até o dia 4 de dezembro para janeiro")
-  const ptCrossMonth = normalized.match(/(?:dia\s+)?(\d{1,2})\s+(?:ate|a|-|para)\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})\s+de\s+([a-z]+)\s+(?:para|a|ate)\s+([a-z]+)(?:\s+de\s+(\d{4}))?/);
+  const ptCrossMonth = normalized.match(/(?:dia\s+)?(\d{1,2})\s+(?:ate|ao|a|-|para|pro|pra)\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})\s+de\s+([a-z]+)\s+(?:para|pro|pra|a|ate)\s+([a-z]+)(?:\s+de\s+(\d{4}))?/);
   if (ptCrossMonth) {
     const dayIn = ptCrossMonth[1].padStart(2, '0');
     const dayOut = ptCrossMonth[2].padStart(2, '0');
@@ -1537,14 +1732,14 @@ function extractDates(text) {
     }
   }
 
-  // Pattern 5b: "dia DD ate dia DD de MES" ou "DD de MES ate DD [de] MES"
+  // Pattern 5b: "dia DD ate dia DD de MES", "DD de MES ate DD [de] MES" ou "dia 30 de janeiro pro dia 31"
   // Nota: após normalização NFD + remoção de diacríticos, "até" vira "ate" e "–" vira ""
   // O mês após o primeiro dia só é capturado se seguido de espaço+de ou fim (evita confundir "ate" com mês)
-  const ptRangeCheckin = normalized.match(/(?:check[-\s]?in\s*|dia\s+)?(\d{1,2})\s+(?:de\s+)?(?:([a-z]+)\s+)?(?:de\s+(\d{4})\s+)?(?:ate|a|-|para)\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})(?:\s+de\s+)?([a-z]+)?(?:\s+de\s+(\d{4}))?/);
+  const ptRangeCheckin = normalized.match(/(?:check[-\s]?in\s*|de\s+|do\s+)?(?:dia\s+)?(\d{1,2})\s+(?:de\s+)?(?:([a-z]+)\s+)?(?:de\s+(\d{4})\s+)?(?:ate|ao|a|-|para|pro|pra)\s+(?:o\s+)?(?:dia\s+)?(\d{1,2})(?:\s+de\s+)?([a-z]+)?(?:\s+de\s+(\d{4}))?/);
   if (ptRangeCheckin) {
     const dayIn = ptRangeCheckin[1].padStart(2, '0');
     const dayOut = ptRangeCheckin[4].padStart(2, '0');
-    // Se só há um mês na frase (ex: "dia 20 até dia 24 de janeiro"), ele vale para ambas as datas
+    // Se só há um mês na frase (ex: "dia 20 até dia 24 de janeiro" ou "dia 30 de janeiro pro dia 31"), ele vale para ambas as datas
     const rawMonthIn = ptRangeCheckin[2];
     const rawMonthOut = ptRangeCheckin[5];
     const singleMonth = (!rawMonthIn && rawMonthOut) ? rawMonthOut : rawMonthIn;
@@ -1566,7 +1761,7 @@ function extractDates(text) {
   // O mês/ano vem de outro ponto da conversa ("seria para dezembro"). Sem isso a IA volta a
   // perguntar as datas que o cliente já disse — o erro relatado no atendimento.
   const monthMentionRegex = /\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/g;
-  const daysRangeRegex = /(?<![\d/])(\d{1,2})(?![\d/])\s*(?:ate|ao|a)\s*(?:o\s+)?(?:dia\s+)?(\d{1,2})(?![\d/])/g;
+  const daysRangeRegex = /(?<![\d/])(\d{1,2})(?![\d/])\s*(?:ate|ao|a|para|pro|pra)\s*(?:o\s+)?(?:dia\s+)?(\d{1,2})(?![\d/])/g;
   let daysRange;
   while ((daysRange = daysRangeRegex.exec(normalized)) !== null) {
     const dayIn = daysRange[1].padStart(2, '0');
@@ -1639,6 +1834,8 @@ function validateDates(checkIn, checkOut) {
       minNightsViolation: true,
       minNights,
       seasonLabel,
+      checkIn: finalIn,
+      checkOut: finalOut,
       reason: `Para ${seasonLabel ? `*${seasonLabel}*` : 'esse período'}, trabalhamos com o mínimo de *${minNights} diárias*. Gostaria de estender a estadia para ${minNights} noites para eu verificar a disponibilidade certinha para você?`,
     };
   }
@@ -2252,12 +2449,47 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
         }
       }
     }
+    const holIsEs = stHol.language === 'es' || (!stHol.language && detectSpanish(cleanText, { phoneNumber }));
+    const holAdults = (guestPartial.adults !== undefined ? guestPartial.adults : stHol.adults) || 0;
+    const holChildren = (guestPartial.children !== undefined ? guestPartial.children : stHol.children) || 0;
+    const holGuests = (holAdults + holChildren) || null;
+
+    // 1) CALENDÁRIO FECHADO (ex.: Ano Novo de 2027 para 2028 ou qualquer data além do calendário aberto):
+    // Informa claramente que o calendário ainda está fechado, sem reenviar cotações antigas e sem confundir com lotação de 2026/2027.
+    const closedCalendar = detectClosedCalendarInMessage(cleanText, currentDates);
+    if (closedCalendar) {
+      logInfo('[orchestrator] Closed calendar period detected — informing guest calendar is not open yet', {
+        phoneNumber,
+        reason: closedCalendar.reason,
+        year: closedCalendar.year || null,
+        maxOpen: closedCalendar.maxOpen,
+      });
+      const historyClosed = getHistory(phoneNumber);
+      const isFirstClosed = !historyClosed.some(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]');
+      const closedReply = formatClosedCalendarReply(closedCalendar, { isEs: holIsEs, isFirstTurn: isFirstClosed, pushName });
+      appendMessage(phoneNumber, 'assistant', closedReply);
+      await humanDelay();
+      return { type: 'reply', content: closedReply };
+    }
+
+    // 2) SEMANA SANTA 2027 (21/03 a 28/03/2027): preferência para grupos maiores (> 15 pessoas) — direcionar para equipe.
+    if (detectSemanaSantaInMessage(cleanText, currentDates)) {
+      const triggerReason = (currentDates && currentDates.checkIn)
+        ? `dates_${currentDates.checkIn}_${currentDates.checkOut || currentDates.checkIn}`
+        : 'text_semana_santa';
+      return await replySemanaSantaHandoff(phoneNumber, {
+        triggerReason,
+        checkIn: currentDates ? currentDates.checkIn : null,
+        checkOut: currentDates ? currentDates.checkOut : null,
+        totalGuests: holGuests,
+        isEs: holIsEs,
+        pushName,
+      });
+    }
+
+    // 3) RÉVEILLON 2026/2027 E CARNAVAL 2027 (lotação máxima — sem vagas):
     const soldOutHoliday = detectSoldOutHolidayInMessage(cleanText, currentDates);
     if (soldOutHoliday) {
-      const holIsEs = stHol.language === 'es' || (!stHol.language && detectSpanish(cleanText, { phoneNumber }));
-      const holAdults = (guestPartial.adults !== undefined ? guestPartial.adults : stHol.adults) || 0;
-      const holChildren = (guestPartial.children !== undefined ? guestPartial.children : stHol.children) || 0;
-      const holGuests = (holAdults + holChildren) || null;
       const triggerReason = (currentDates && currentDates.checkIn)
         ? `dates_${currentDates.checkIn}_${currentDates.checkOut || currentDates.checkIn}`
         : `text_${soldOutHoliday.id}`;
@@ -2502,9 +2734,30 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     }
   }
 
-  // Se datas recém-resolvidas (ex: faixa curta "5 a 10" + mês "fevereiro" ou "29 a 01" + "dezembro")
-  // caírem no Réveillon ou no Carnaval, informa imediatamente lotação máxima e recomenda outra data.
+  // Se datas recém-resolvidas (ex: faixa curta "21 a 28" + mês "março", "5 a 10" + "fevereiro" ou datas em 2028)
+  // caírem em calendário fechado, Semana Santa ou Réveillon/Carnaval, aplica a regra imediatamente.
   if (hasDates && hasDates.checkIn) {
+    const resolvedClosed = detectClosedCalendarInMessage(cleanText, hasDates);
+    if (resolvedClosed) {
+      const historyClosed = getHistory(phoneNumber);
+      const isFirstClosed = !historyClosed.some(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]');
+      const closedReply = formatClosedCalendarReply(resolvedClosed, { isEs, isFirstTurn: isFirstClosed, pushName });
+      appendMessage(phoneNumber, 'assistant', closedReply);
+      await humanDelay();
+      return { type: 'reply', content: closedReply };
+    }
+    if (isSemanaSantaPeriod(hasDates.checkIn, hasDates.checkOut)) {
+      const stResSs = getState(phoneNumber) || {};
+      const resGuests = ((stResSs.adults || 0) + (stResSs.children || 0)) || null;
+      return await replySemanaSantaHandoff(phoneNumber, {
+        triggerReason: `resolved_dates_${hasDates.checkIn}_${hasDates.checkOut || hasDates.checkIn}`,
+        checkIn: hasDates.checkIn,
+        checkOut: hasDates.checkOut || null,
+        totalGuests: resGuests,
+        isEs,
+        pushName,
+      });
+    }
     const resolvedHoliday = getSoldOutHolidayByDates(hasDates.checkIn, hasDates.checkOut);
     if (resolvedHoliday) {
       const stResHol = getState(phoneNumber) || {};
@@ -2905,10 +3158,6 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
 
     const totalGuestsForQuote = quoteGuests.adults + quoteGuests.children;
     let roomForQuote = selectedRoom;
-    if (!roomForQuote) {
-      const bestFit = recommendRooms(totalGuestsForQuote, null);
-      roomForQuote = bestFit.length > 0 ? bestFit[0] : null;
-    }
 
     // Só consulta se os parâmetros forem diferentes da última consulta (ou se nunca consultou).
     const currentParams = { checkIn: quoteDates.checkIn, checkOut: quoteDates.checkOut, guests: totalGuestsForQuote, room: selectedRoom ? selectedRoom.name : null, ages: (quoteGuests.ages || []).join(',') };
@@ -2924,26 +3173,34 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
       if (!result || result.error || result.available == null) {
         return await handoffAfterFailure(phoneNumber, 'falha_consulta_disponibilidade_cotacao');
       }
+      const effLive = resolveEffectiveAvailability(result, totalGuestsForQuote, selectedRoom);
       // Só registra o marcador APÓS consulta bem-sucedida; falha permite nova tentativa com mesmos parâmetros.
-      if (result.available === true) {
+      if (effLive.effectivelyAvailable) {
         appendMessage(phoneNumber, 'assistant', `[AVAILABILITY_CHECK:${JSON.stringify(currentParams)}]`);
-        persistResult(phoneNumber, 'availability', currentParams, { available: true, roomCount: result.availableRooms ? result.availableRooms.length : null });
-      }
-      if (result.available !== true) {
-        const alternatives = result.available === false
-          ? await findAlternativeDates(quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote)
-          : [];
+        persistResult(phoneNumber, 'availability', currentParams, {
+          available: true,
+          roomCount: effLive.recommended.length || (result.availableRooms ? result.availableRooms.length : null),
+          availableRooms: effLive.availableRoomNames,
+        });
+      } else {
+        persistResult(phoneNumber, 'availability', currentParams, {
+          available: false,
+          roomCount: 0,
+          availableRooms: effLive.availableRoomNames,
+          noSuitableRoomForGroup: effLive.noSuitableSize,
+        });
+        const alternatives = await findAlternativeDates(quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote);
         const reply = formatAvailabilityReply(result, quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote, selectedRoom, alternatives, currentLang);
         appendMessage(phoneNumber, 'assistant', reply);
         return { type: 'reply', content: reply };
       }
-      const availableNames = result.availableRooms && result.availableRooms.length > 0 ? result.availableRooms : null;
+      const availableNames = effLive.availableRoomNames.length > 0 ? effLive.availableRoomNames : null;
       if (selectedRoom && availableNames) {
-        const availableFit = recommendRooms(totalGuestsForQuote, availableNames);
+        const availableFit = recommendRooms(totalGuestsForQuote, availableNames, { allowOversized: true });
         const selectedIsAvailable = availableFit.some((r) => normalizeForMatch(r.name) === normalizeForMatch(selectedRoom.name));
         if (!selectedIsAvailable) {
-          if (availableFit.length > 0) {
-            const list = availableFit.map((r) => `• *${r.name}* (até ${r.capacity} pessoas): ${r.link}`).join('\n');
+          if (effLive.recommended.length > 0) {
+            const list = effLive.recommended.map((r) => `• *${r.name}* (até ${r.capacity} pessoas): ${r.link}`).join('\n');
             const reply = `A suíte *${selectedRoom.name}* não está disponível para esse período, mas temos estas opções livres para o seu grupo:\n\n${list}\n\nQual delas você prefere que eu cote?`;
             appendMessage(phoneNumber, 'assistant', reply);
             return { type: 'reply', content: reply };
@@ -2955,9 +3212,35 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
         }
       }
       if (!roomForQuote) {
-        const fitForQuote = recommendRooms(totalGuestsForQuote, availableNames);
-        roomForQuote = fitForQuote.length > 0 ? fitForQuote[0] : null;
+        roomForQuote = effLive.recommended.length > 0 ? effLive.recommended[0] : null;
       }
+    } else {
+      // Mesmo quando paramsChanged === false, NUNCA cotar uma data cuja última consulta
+      // foi indisponível ou só tinha suítes grandes demais para o grupo (caso Ana Paula #9)!
+      const cachedResult = freshState.lastAvailability && freshState.lastAvailability.result;
+      if (cachedResult) {
+        const effCached = resolveEffectiveAvailability(cachedResult, totalGuestsForQuote, selectedRoom);
+        if (!effCached.effectivelyAvailable) {
+          logWarn('[orchestrator] Blocked stale quote on unavailable/oversized cached availability', {
+            phoneNumber,
+            checkIn: quoteDates.checkIn,
+            checkOut: quoteDates.checkOut,
+            guests: totalGuestsForQuote,
+          });
+          const alternatives = await findAlternativeDates(quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote);
+          const reply = formatAvailabilityReply(cachedResult, quoteDates.checkIn, quoteDates.checkOut, totalGuestsForQuote, selectedRoom, alternatives, currentLang);
+          appendMessage(phoneNumber, 'assistant', reply);
+          return { type: 'reply', content: reply };
+        }
+        if (!roomForQuote && effCached.recommended.length > 0) {
+          roomForQuote = effCached.recommended[0];
+        }
+      }
+    }
+
+    if (!roomForQuote) {
+      const bestFit = recommendRooms(totalGuestsForQuote, null);
+      roomForQuote = bestFit.length > 0 ? bestFit[0] : null;
     }
 
     const quote = buildQuoteReply({
@@ -3863,4 +4146,12 @@ module.exports = {
   getSoldOutHolidayByDates,
   detectSoldOutHolidayInMessage,
   formatSoldOutHolidayReply,
+  SEMANA_SANTA_START_ISO,
+  SEMANA_SANTA_END_ISO,
+  isSemanaSantaPeriod,
+  detectSemanaSantaInMessage,
+  detectClosedCalendarInMessage,
+  formatClosedCalendarReply,
+  extractDates,
+  resolveEffectiveAvailability,
 };

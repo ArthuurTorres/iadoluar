@@ -1705,11 +1705,13 @@ app.get('/admin/incidents', (req, res) => {
     const type = req.query.type === 'anotacao_equipe' || req.query.type === 'auto' ? req.query.type : null;
     const incidents = listAiIncidents(status, 200, type);
     const allOpen = listAiIncidents('open', 500);
+    const allResolved = listAiIncidents('resolved', 500);
     const openNotesCount = allOpen.filter((i) => i.incidentType === 'anotacao_equipe').length;
     const openAutoCount = allOpen.length - openNotesCount;
     res.json({
       incidents,
       openCount: allOpen.length,
+      resolvedCount: allResolved.length,
       openNotesCount,
       openAutoCount,
     });
