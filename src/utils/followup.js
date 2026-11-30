@@ -325,9 +325,16 @@ async function runReactivationCycle({ dryRun = false, now = new Date() } = {}) {
       if (!withinHours) continue;
 
       const attemptNum = lead.nextAttempt || 1;
-      const tpl = attemptNum === 1
-        ? settings.reactivationMessage1
-        : (attemptNum === 2 ? settings.reactivationMessage2 : settings.reactivationMessage3);
+      const isQuoteLead = lead.previousStage === 'cotacao';
+      const tpl = isQuoteLead
+        ? (attemptNum === 1
+          ? (settings.reactivationQuoteMessage1 || settings.reactivationMessage1)
+          : (attemptNum === 2
+            ? (settings.reactivationQuoteMessage2 || settings.reactivationMessage2)
+            : (settings.reactivationQuoteMessage3 || settings.reactivationMessage3)))
+        : (attemptNum === 1
+          ? settings.reactivationMessage1
+          : (attemptNum === 2 ? settings.reactivationMessage2 : settings.reactivationMessage3));
       const fallbackMsg = renderReactivationTemplate(tpl, lead);
       let msg = fallbackMsg;
       let usedAi = false;

@@ -242,11 +242,18 @@ async function generateContextualReactivationMessage({ phoneNumber, attemptNum =
       qualificacao: 'O hóspede já informou parte dos dados (datas ou hóspedes) mas parou antes de receber ou escolher uma opção.',
       cotacao: 'O hóspede já recebeu a cotação com valores e parou antes de confirmar a reserva.',
     };
-    const toneByAttempt = attemptNum === 1
-      ? '1ª tentativa: retome naturalmente exatamente do último assunto/dúvida da conversa, com tom acolhedor e prestativo.'
-      : (attemptNum === 2
-        ? '2ª tentativa: dê um acompanhamento leve e simpático, oferecendo ajustar datas, suíte ou esclarecer qualquer dúvida pendente.'
-        : 'Última tentativa: seja super gentil, sem pressão, deixando a porta aberta caso decida retomar a viagem em breve.');
+    const isQuoteFollowup = previousStage === 'cotacao' || Boolean(state.quotePresented || state.lastQuote);
+    const toneByAttempt = isQuoteFollowup
+      ? (attemptNum === 1
+        ? '1ª tentativa (Cotação Enviada): pergunte de forma leve e cordial se conseguiu analisar a cotação enviada (citando a suíte/datas se houver) e se ficou alguma dúvida sobre valores ou condições.'
+        : (attemptNum === 2
+          ? '2ª tentativa (Cotação Enviada): acompanhe com simpatia, oferecendo ajustar datas, mostrar outra suíte ou ajudar a garantir a reserva com o sinal.'
+          : 'Última tentativa (Cotação Enviada): seja super gentil e sem pressão, deixando a cotação registrada e a porta aberta caso decida fechar em breve.'))
+      : (attemptNum === 1
+        ? '1ª tentativa: retome naturalmente exatamente do último assunto/dúvida da conversa, com tom acolhedor e prestativo.'
+        : (attemptNum === 2
+          ? '2ª tentativa: dê um acompanhamento leve e simpático, oferecendo ajustar datas, suíte ou esclarecer qualquer dúvida pendente.'
+          : 'Última tentativa: seja super gentil, sem pressão, deixando a porta aberta caso decida retomar a viagem em breve.'));
 
     const quoteObj = state.lastQuote ? (state.lastQuote.result || state.lastQuote) : null;
     const stateContext = [

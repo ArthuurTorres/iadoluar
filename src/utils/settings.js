@@ -36,6 +36,13 @@ const DEFAULT_REACTIVATION_MSG_2 =
 const DEFAULT_REACTIVATION_MSG_3 =
   'Olá{nome}! Este é nosso último toque por aqui para não te incomodar 😊 Caso decida vir para Cabo Frio em breve, é só me chamar que retomamos exatamente de onde paramos!';
 
+const DEFAULT_REACTIVATION_QUOTE_MSG_1 =
+  'Olá{nome}! Tudo bem? Passando para saber se você conseguiu analisar a cotação{suite} que te enviei 😊 Ficou alguma dúvida sobre valores, datas ou a suíte?';
+const DEFAULT_REACTIVATION_QUOTE_MSG_2 =
+  'Oi{nome}! Só acompanhando por aqui — se quiser ajustar as datas, ver outra opção de suíte ou tirar alguma dúvida sobre o orçamento{suite}, pode contar comigo! 🏡✨';
+const DEFAULT_REACTIVATION_QUOTE_MSG_3 =
+  'Olá{nome}! Este é nosso último toque por aqui para não te incomodar 😊 A cotação{suite} fica registrada caso decida garantir suas datas em breve. Estamos à disposição!';
+
 // Padrão: respeita a variável de ambiente (se existir) para não quebrar deploys antigos.
 const DEFAULTS = {
   debounceMs: parseInt(process.env.DEBOUNCE_MS || '2500', 10),
@@ -72,6 +79,9 @@ const DEFAULTS = {
   reactivationMessage1: DEFAULT_REACTIVATION_MSG_1,
   reactivationMessage2: DEFAULT_REACTIVATION_MSG_2,
   reactivationMessage3: DEFAULT_REACTIVATION_MSG_3,
+  reactivationQuoteMessage1: DEFAULT_REACTIVATION_QUOTE_MSG_1,
+  reactivationQuoteMessage2: DEFAULT_REACTIVATION_QUOTE_MSG_2,
+  reactivationQuoteMessage3: DEFAULT_REACTIVATION_QUOTE_MSG_3,
 };
 
 function readJson() {
@@ -117,6 +127,9 @@ function getSettings() {
     'reactivationMessage1',
     'reactivationMessage2',
     'reactivationMessage3',
+    'reactivationQuoteMessage1',
+    'reactivationQuoteMessage2',
+    'reactivationQuoteMessage3',
   ];
   for (const sk of strKeys) {
     if (typeof stored[sk] === 'string' && stored[sk].trim()) {
@@ -171,6 +184,9 @@ function updateSettings(patch) {
     'reactivationMessage1',
     'reactivationMessage2',
     'reactivationMessage3',
+    'reactivationQuoteMessage1',
+    'reactivationQuoteMessage2',
+    'reactivationQuoteMessage3',
   ]);
   for (const [key, raw] of Object.entries(patch || {})) {
     if (boolSet.has(key) && typeof raw === 'boolean') {

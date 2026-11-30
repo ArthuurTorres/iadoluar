@@ -286,6 +286,15 @@ function getDb() {
       db.prepare('INSERT OR IGNORE INTO tags (name, color, category) VALUES (?, ?, ?)').run('Carnaval', '#db2777', 'campanha');
       db.prepare('INSERT INTO schema_version (version) VALUES (18)').run();
     }
+    // Migration v19: stay_status em conversation_state (null = automático por check-in/check-out; hospedado | fora | ja_foi)
+    const hasVersion19 = db.prepare('SELECT version FROM schema_version WHERE version = 19').get();
+    if (!hasVersion19) {
+      const cols = db.prepare('PRAGMA table_info(conversation_state)').all();
+      if (!cols.some(c => c.name === 'stay_status')) {
+        db.exec('ALTER TABLE conversation_state ADD COLUMN stay_status TEXT');
+      }
+      db.prepare('INSERT INTO schema_version (version) VALUES (19)').run();
+    }
   }
   return db;
 }
@@ -382,7 +391,8 @@ function clearHistory(phoneNumber) {
 // --- Structured state management ---
 
 const STAGES = ['greeting', 'collecting', 'quoting', 'confirming', 'handed_off'];
-const KANBAN_STAGES = ['novo', 'tentativa_contato', 'qualificacao', 'cotacao', 'fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'confirmada', 'perdida', 'colaboradores'];
+const KANBAN_STAGES = ['novo', 'tentativa_contato', 'qualificacao', 'cotacao', 'fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'confirmada', 'hospedes', 'perdida', 'colaboradores'];
+const VALID_STAY_STATUSES = ['hospedado', 'fora', 'ja_foi'];
 
 const stmtGetState = () => getDb().prepare(`
   SELECT phone_number, stage, check_in, check_out, adults, children,
@@ -391,7 +401,7 @@ const stmtGetState = () => getDb().prepare(`
          COALESCE(quote_presented, 0) AS quote_presented,
          COALESCE(quote_generated, 0) AS quote_generated,
          COALESCE(handoff_confirmed, 0) AS handoff_confirmed,
-         kanban_stage, notes
+         kanban_stage, stay_status, notes
   FROM conversation_state
   WHERE phone_number = ?
 `);
@@ -448,6 +458,7 @@ function rowToState(row) {
     quoteGenerated: !!row.quote_generated,
     handoffConfirmed: !!row.handoff_confirmed,
     kanbanStage: row.kanban_stage || null,
+    stayStatus: row.stay_status || null,
     notes: row.notes || '',
     updatedAt: row.updated_at,
   };
@@ -1314,6 +1325,22 @@ function setKanbanStage(phoneNumber, stage) {
 }
 
 /**
+ * Sets or clears (null = automatic by check-in/check-out dates) the guest stay status ('hospedado' | 'fora' | 'ja_foi').
+ */
+function setStayStatus(phoneNumber, stayStatus) {
+  if (stayStatus !== null && !VALID_STAY_STATUSES.includes(stayStatus)) {
+    throw new Error(`Invalid stayStatus: ${stayStatus}`);
+  }
+  getState(phoneNumber);
+  getDb().prepare(`
+    UPDATE conversation_state
+    SET stay_status = ?, updated_at = ?
+    WHERE phone_number = ?
+  `).run(stayStatus, new Date().toISOString(), phoneNumber);
+  return getState(phoneNumber);
+}
+
+/**
  * Saves internal team notes on a guest's reservation card.
  */
 function setConversationNotes(phoneNumber, notes) {
@@ -1391,6 +1418,56 @@ function buildKanbanSummary({ st, stage, available, room, quoteTotal, humanTakeo
   return 'Primeiro contato · aguardando datas e número de hóspedes.';
 }
 
+function computeClosingScore({ stage, st, available, room, quoteTotal, userText, tags, lastRole, lastMessageAt, userMsgCount }) {
+  if (stage === 'colaboradores') return { score: null, level: null, factors: [] };
+  if (stage === 'confirmada' || stage === 'hospedes') {
+    return { score: 100, level: 'won', factors: ['Reserva confirmada'] };
+  }
+  const tagNames = (Array.isArray(tags) ? tags : []).map(t => String(t && t.name || '').toLowerCase());
+  if (stage === 'perdida' || tagNames.includes('sem interesse')) {
+    return { score: 5, level: 'cold', factors: ['Perdida / Sem interesse'] };
+  }
+
+  let score = 10;
+  const factors = [];
+  const normTxt = String(userText || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+  if ((userMsgCount || 0) >= 2) { score += 8; factors.push('Engajou na conversa'); }
+  if (st && st.checkIn && st.checkOut) { score += 15; factors.push('Datas definidas'); }
+  if (st && st.adults != null && st.adults > 0) { score += 10; factors.push('Grupo definido'); }
+  if (available === true) { score += 10; factors.push('Vaga confirmada'); }
+  if (room) { score += 10; factors.push('Suíte escolhida'); }
+  if ((st && st.quotePresented) || quoteTotal != null) { score += 20; factors.push('Cotação enviada'); }
+
+  const hasPartnerSignal = tagNames.includes('aguardando parceiro') ||
+    /\b(?:falar|ver|conversar|confirmar|decidir|alinhar)\s+(?:com\s+)?(?:meu|minha|o|a)\s+(?:esposa|marido|namorad[oa]|noiv[oa]|companheir[oa]|familia|pessoal|amig[oa]s)\b|\bvou\s+ver\s+com\s+(?:ele|ela|eles)\b|\bpassando\s+pr[ao]s?\s+pesso/.test(normTxt);
+  if (hasPartnerSignal) { score += 10; factors.push('Alinhando com parceiro/grupo'); }
+
+  const hasPaymentSignal = /\b(?:pix|cartao|parcela|parcelamento|sinal|pagar|pagamento|como\s+(?:faco|faço|reservo|fecho)|quero\s+(?:reservar|fechar)|pode\s+confirmar)\b/.test(normTxt);
+  if (hasPaymentSignal) { score += 12; factors.push('Interesse em pagamento/reserva'); }
+
+  if (stage === 'fechamento') { score += 10; factors.push('Em fechamento com equipe'); }
+
+  const hasPositiveTone = /\b(?:adorei|amei|gostei|perfeito|maravilha|excelente|otimo|muito\s+bom|linda)\b/.test(normTxt);
+  if (hasPositiveTone) { score += 5; factors.push('Reação positiva'); }
+
+  // Esfriamento por inatividade quando a última mensagem foi nossa
+  if (lastRole === 'assistant' && lastMessageAt) {
+    const idleHours = (Date.now() - new Date(lastMessageAt).getTime()) / 3600000;
+    if (stage === 'sem_contato' || idleHours > 120) {
+      score -= 20;
+      factors.push('Inativo há +5 dias');
+    } else if (idleHours > 48) {
+      score -= 10;
+      factors.push('Sem resposta há +48h');
+    }
+  }
+
+  score = Math.max(5, Math.min(95, Math.round(score)));
+  const level = score >= 70 ? 'hot' : (score >= 40 ? 'warm' : 'cold');
+  return { score, level, factors };
+}
+
 function getKanbanAndKpis(handoffPhonesSet = new Set()) {
   const rows = listConversations();
   const userMsgRows = getDb().prepare(`
@@ -1427,7 +1504,7 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
            COALESCE(quote_presented, 0) AS quote_presented,
            COALESCE(quote_generated, 0) AS quote_generated,
            COALESCE(handoff_confirmed, 0) AS handoff_confirmed,
-           kanban_stage, notes, ai_summary,
+           kanban_stage, stay_status, notes, ai_summary,
            COALESCE(followup_attempts, 0) AS followup_attempts,
            followup_sent_at
     FROM conversation_state
@@ -1439,8 +1516,8 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
     followupSentAt: r.followup_sent_at || null,
   }]));
 
-  const stageCounts = { novo: 0, tentativa_contato: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
-  const stageValues = { novo: 0, tentativa_contato: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, perdida: 0, colaboradores: 0 };
+  const stageCounts = { novo: 0, tentativa_contato: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, hospedes: 0, perdida: 0, colaboradores: 0 };
+  const stageValues = { novo: 0, tentativa_contato: 0, qualificacao: 0, cotacao: 0, fechamento: 0, duvidas: 0, revisao_ia: 0, sem_contato: 0, confirmada: 0, hospedes: 0, perdida: 0, colaboradores: 0 };
   const roomStats = {};
 
   let totalQuotedValue = 0;
@@ -1527,6 +1604,19 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
             userText: userTextMap.get(r.phone_number) || '',
           }),
       notes: st ? (st.notes || '') : '',
+      stayStatus: st ? (st.stayStatus || null) : null,
+      closing: computeClosingScore({
+        stage: derived.stage,
+        st,
+        available: availObj && availObj.available !== undefined ? availObj.available : null,
+        room,
+        quoteTotal,
+        userText: userTextMap.get(r.phone_number) || '',
+        tags: r.tags,
+        lastRole: r.last_role,
+        lastMessageAt: r.last_message_at,
+        userMsgCount: r.message_count ? Math.ceil(r.message_count / 2) : 0,
+      }),
       recentMessages: recentMsgsMap.get(r.phone_number) || [],
       tags: Array.isArray(r.tags) ? r.tags : [],
     };
@@ -1534,10 +1624,10 @@ function getKanbanAndKpis(handoffPhonesSet = new Set()) {
 
   const totalLeads = items.length;
   const pipelineValue = (stageValues.cotacao || 0) + (stageValues.fechamento || 0);
-  const confirmedRevenue = stageValues.confirmada || 0;
-  const confirmedCount = stageCounts.confirmada || 0;
-  const reachedQuote = items.filter(i => i.quoteTotal != null || ['cotacao', 'fechamento', 'confirmada'].includes(i.kanbanStage)).length;
-  const reachedFechamento = items.filter(i => ['fechamento', 'confirmada'].includes(i.kanbanStage) || i.humanTakeover).length;
+  const confirmedRevenue = (stageValues.confirmada || 0) + (stageValues.hospedes || 0);
+  const confirmedCount = (stageCounts.confirmada || 0) + (stageCounts.hospedes || 0);
+  const reachedQuote = items.filter(i => i.quoteTotal != null || ['cotacao', 'fechamento', 'confirmada', 'hospedes'].includes(i.kanbanStage)).length;
+  const reachedFechamento = items.filter(i => ['fechamento', 'confirmada', 'hospedes'].includes(i.kanbanStage) || i.humanTakeover).length;
 
   const topRooms = Object.values(roomStats).sort((a, b) => b.count - a.count || b.value - a.value);
 
@@ -2331,8 +2421,10 @@ module.exports = {
   hydrateStateFromHistory,
   extractGuestsFromText,
   KANBAN_STAGES,
+  VALID_STAY_STATUSES,
   deriveKanbanStage,
   setKanbanStage,
+  setStayStatus,
   moveToContactAttempt,
   restoreFromContactAttempt,
   recordReactivationEvent,

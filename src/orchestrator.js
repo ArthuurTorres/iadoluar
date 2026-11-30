@@ -320,6 +320,7 @@ const LLM_TOOLS = [
           adults: { type: 'integer', description: 'Quantidade de adultos (para 1 quarto)' },
           children: { type: 'integer', description: 'Quantidade de crianças (para 1 quarto)' },
           childrenAges: { type: 'array', items: { type: 'integer' }, description: 'Idades das crianças (para 1 quarto)' },
+          hasPet: { type: 'boolean', description: 'true se o hóspede informou que trará pet (inclui taxa pet de R$ 50,00 no total)' },
           rooms: {
             type: 'array',
             description: 'Use quando o grupo quiser quartos separados (ex.: 2 casais em 2 suítes). Gera um orçamento individual para cada suíte + total geral.',
@@ -734,7 +735,7 @@ async function executeLlmTool(name, args, ctx) {
       try { updateState(phoneNumber, statePatch); } catch (_) {}
 
       const updatedState = getState(phoneNumber);
-      const quote = buildQuoteReply({ history: getHistory(phoneNumber), checkIn: validation.checkIn, checkOut: validation.checkOut, room: chosenRoom, state: updatedState });
+      const quote = buildQuoteReply({ history: getHistory(phoneNumber), checkIn: validation.checkIn, checkOut: validation.checkOut, room: chosenRoom, state: updatedState, hasPet: typeof args.hasPet === 'boolean' ? args.hasPet : undefined });
       if (!quote) {
         return { ok: false, error: 'Período fora da tabela de preços automática. Encaminhe para um atendente via handoff_to_human.' };
       }
@@ -1196,7 +1197,7 @@ function detectAudio(text) {
 }
 
 function extractDates(text) {
-  const rawNorm = normalizeMonthTypos(text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+  const rawNorm = normalizeMonthTypos(String(text || '').replace(/[*_]/g, '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
   // Separa dia colado no nome/abreviação do mês (ex.: "31dez até 3jan" -> "31 de dez ate 3 de jan")
   const normalized = rawNorm.replace(/\b(\d{1,2})\s*(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\b/gi, '$1 de $2');
   const currentYear = new Date().getFullYear();
@@ -1263,9 +1264,10 @@ function extractDates(text) {
   const isoRange = normalized.match(/(\d{4}-\d{2}-\d{2}).*?(\d{4}-\d{2}-\d{2})/);
   if (isoRange) return { checkIn: isoRange[1], checkOut: isoRange[2] };
 
-  // Pattern 4: check-in/check-out labels with ISO or slash dates
-  const ciMatch = normalized.match(/check[-\s]?in\s*:?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{4})?)/);
-  const coMatch = normalized.match(/check[-\s]?out\s*:?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{4})?)/);
+  // Pattern 4: check-in/check-out labels with ISO or slash dates (accepts optional weekday like "qua, 23/12/2026")
+  const wkOpt = '(?:(?:dom(?:ingo)?|seg(?:unda)?|ter(?:ca)?|qua(?:rta)?|qui(?:nta)?|sex(?:ta)?|sab(?:ado)?|lun(?:es)?|mar(?:tes)?|mie(?:rcoles)?|jue(?:ves)?|vie(?:rnes)?)(?:-feira)?[\\s,.-]+)?';
+  const ciMatch = normalized.match(new RegExp(`check[-\\s]?in\\s*:?\\s*${wkOpt}(\\d{4}-\\d{2}-\\d{2}|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{4})?)`));
+  const coMatch = normalized.match(new RegExp(`check[-\\s]?out\\s*:?\\s*${wkOpt}(\\d{4}-\\d{2}-\\d{2}|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{4})?)`));
   if (ciMatch && coMatch) {
     const parseDate = (raw) => {
       if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
@@ -1453,7 +1455,20 @@ function guestsFromHistory(history) {
  * Valor por hóspede adicional e total são calculados em utils/pricing — aqui só
  * se monta o texto que o cliente recebe.
  */
-function buildQuoteReply({ history, checkIn, checkOut, room, state }) {
+function detectPetInHistory(history) {
+  if (!Array.isArray(history) || !history.length) return false;
+  const userText = history
+    .filter(m => m && m.role === 'user')
+    .map(m => String(m.content || ''))
+    .join(' ');
+  if (!userText) return false;
+  if (/(?:n[aã]o\s+(?:tenho|levo|vou\s+levar|trago)\s+(?:pet|cachorro|gato)|sem\s+pet\b)/i.test(userText)) {
+    return false;
+  }
+  return /\b(?:pet|pets|cachorro|cachorrinho|cachorrinha|c[aã]o|c[aã]ozinho|cadela|gato|gatinho|mascota|perro|pomer[aâ]nia|shih[\s-]?tzu|yorkshire|spitz|poodle|pug|pinscher)\b/i.test(userText);
+}
+
+function buildQuoteReply({ history, checkIn, checkOut, room, state, hasPet }) {
   // Usa estado estruturado como fonte primária; fallback para regex quando estado não tem dados de hóspedes
   const s = state || {};
   let adults = s.adults != null ? s.adults : null;
@@ -1476,7 +1491,8 @@ function buildQuoteReply({ history, checkIn, checkOut, room, state }) {
     return null;
   }
   const childrenAges = ages.slice(0, children > 0 ? children : ages.length);
-  const quote = calculateQuote(checkIn, checkOut, adults, childrenAges, { capacity: room ? room.capacity : null });
+  const resolvedHasPet = typeof hasPet === 'boolean' ? hasPet : detectPetInHistory(history);
+  const quote = calculateQuote(checkIn, checkOut, adults, childrenAges, { capacity: room ? room.capacity : null, hasPet: resolvedHasPet });
   if (!quote.ok) {
     logWarn('[orchestrator] Quote not available, deferring to specialist', { reason: quote.reason, missingDate: quote.missingDate });
     return null;
@@ -2295,17 +2311,58 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     const knowsRegion = !negativeRegionAnswer && !/n[aã]o|\bno\b|desconhe[cç]o|no\s+conozco|nunca\s+(?:fui|estuve)|primeira\s+vez|primera\s+vez/i.test(cleanText);
     logInfo('[orchestrator] Region answer received', { phoneNumber, knowsRegion });
     updateState(phoneNumber, { regionKnown: true });
-    const nextStepMsg = isEs
+    const hasAllDataAfterRegion = !!(
+      state.checkIn && state.checkOut &&
+      state.adults != null && state.adults > 0 &&
+      (!state.children || (Array.isArray(state.childrenAges) && state.childrenAges.length >= state.children))
+    );
+    let nextStepMsg = isEs
       ? ((state.checkIn && state.checkOut)
         ? ((state.adults != null && state.adults > 0)
-          ? '¡Voy a verificar la disponibilidad para las fechas que me pasaste!'
+          ? (state.children > 0 && (!state.childrenAges || state.childrenAges.length < state.children)
+            ? '¡Perfecto, anoté los niños! ¿Qué edad tiene cada uno?'
+            : '¡Voy a verificar la disponibilidad para las fechas que me pasaste!')
           : 'Ahora contame: ¿cuántas personas se van a hospedar? (adultos y niños)')
         : 'Ahora contame: ¿para qué fechas estás pensando viajar?')
       : ((state.checkIn && state.checkOut)
         ? ((state.adults != null && state.adults > 0)
-          ? 'Vou verificar a disponibilidade para as datas que você passou!'
+          ? (state.children > 0 && (!state.childrenAges || state.childrenAges.length < state.children)
+            ? 'Perfeito, anotei as crianças! Qual a idade de cada uma?'
+            : 'Vou verificar a disponibilidade para as datas que você passou!')
           : 'Agora me conta: quantas pessoas vão se hospedar? (adultos e crianças)')
         : 'Agora me conta: para quais datas você está pensando?');
+
+    // Se o cliente já mandou TODOS os dados logo de cara (datas + adultos + crianças/idades), já consulta
+    // a disponibilidade imediatamente em vez de parar em uma promessa vazia!
+    if (hasAllDataAfterRegion) {
+      const valNow = validateDates(state.checkIn, state.checkOut);
+      if (valNow && valNow.valid) {
+        const gTotal = (state.adults || 0) + (state.children || 0);
+        const avNow = await checkAvailability(valNow.checkIn, valNow.checkOut, gTotal);
+        if (avNow && !avNow.error && avNow.available != null) {
+          const altsNow = avNow.available === false
+            ? await findAlternativeDates(valNow.checkIn, valNow.checkOut, gTotal)
+            : [];
+          const avReply = formatAvailabilityReply(avNow, valNow.checkIn, valNow.checkOut, gTotal, state.selectedRoom || null, altsNow, currentLang);
+          if (avReply) {
+            persistResult(phoneNumber, 'availability', {
+              checkIn: valNow.checkIn,
+              checkOut: valNow.checkOut,
+              guests: gTotal,
+              room: state.selectedRoom || null,
+              ages: ((state.childrenAges || []).join(',')),
+            }, {
+              available: avNow.available === true,
+              roomCount: avNow.availableRooms ? avNow.availableRooms.length : null,
+              availableRooms: Array.isArray(avNow.availableRooms) ? avNow.availableRooms : [],
+            });
+            nextStepMsg = avReply;
+          }
+        }
+      } else if (valNow && valNow.reason) {
+        nextStepMsg = valNow.reason;
+      }
+    }
     if (!knowsRegion) {
       const ctxMsg = isEs
         ? '¡Qué lindo poder presentártela! Estamos en el encantador Bairro da Passagem, a solo 500 metros de la Praia do Forte y al lado del polo gastronómico de Cabo Frio. ¡Se puede recorrer todo caminando! 🏖️'

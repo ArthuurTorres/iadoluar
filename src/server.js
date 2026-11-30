@@ -31,7 +31,9 @@ const {
   markMessageDeleted,
   markQuotePresented,
   KANBAN_STAGES,
+  VALID_STAY_STATUSES,
   setKanbanStage,
+  setStayStatus,
   setConversationNotes,
   getKanbanAndKpis,
   listAiIncidents,
@@ -722,8 +724,52 @@ const evolutionWebhookHandler = async (req, res) => {
       if (savedDocFile) {
         persistedText = `[DOC:/chat-media/${savedDocFile}|${fileName}]${caption ? `\n${caption}` : ''}`;
       }
+    } else if (message.stickerMessage || message.ephemeralMessage?.message?.stickerMessage) {
+      const stkMsg = message.stickerMessage || message.ephemeralMessage?.message?.stickerMessage;
+      const mime = stkMsg.mimetype || 'image/webp';
+      let savedStkFile = null;
+      try {
+        let stkB64 = stkMsg.base64 || message.base64 || data.base64 || null;
+        if (!stkB64 && data.key) {
+          const instanceName = body?.instance || data?.metadata?.instance || process.env.EVOLUTION_INSTANCE_NAME || 'casaraodoluar';
+          const apiKey = process.env.EVOLUTION_API_KEY;
+          const baseUrl = (process.env.EVOLUTION_API_URL && process.env.EVOLUTION_API_URL.trim()) || 'https://api.fluxixy.com';
+          if (apiKey) {
+            const resp = await fetch(`${baseUrl}/chat/getBase64FromMediaMessage/${instanceName}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', apikey: apiKey },
+              body: JSON.stringify({ message: { key: data.key }, convertToMp4: false }),
+            });
+            if (resp.ok) {
+              const rj = await resp.json();
+              stkB64 = rj.base64 || rj.message?.stickerMessage?.base64 || null;
+            }
+          }
+        }
+        if (!stkB64 && stkMsg.mediaKey && stkMsg.directPath) {
+          try {
+            const stream = await downloadContentFromMessage(
+              { mediaKey: stkMsg.mediaKey, directPath: stkMsg.directPath, url: stkMsg.url },
+              'sticker'
+            );
+            const chunks = [];
+            for await (const chunk of stream) chunks.push(chunk);
+            if (chunks.length) stkB64 = Buffer.concat(chunks).toString('base64');
+          } catch (_) {}
+        }
+        if (stkB64) {
+          savedStkFile = saveChatMediaFile(stkB64, mime, 'sticker.webp');
+        }
+      } catch (stkErr) {
+        logWarn('[sticker] Falha opcional ao salvar figurinha recebida', { error: stkErr.message });
+      }
+      const stkContent = savedStkFile ? `[STICKER:/chat-media/${savedStkFile}]` : '[Figurinha]';
+      appendMessage(phoneNumber, 'user', stkContent, { waMessageId: key.id || null });
+      broadcastAdminEvent('new_message', { phone: phoneNumber, pushName: data.pushName || '', preview: 'Figurinha' });
+      logInfo('[webhook] Sticker received — saved for panel display, skipping AI reply', { phoneNumber, savedStkFile });
+      return;
     } else {
-      // Other non-text message (video, sticker, etc.) — only if not audio/image/document
+      // Other non-text message (video, etc.) — only if not audio/image/document/sticker
       text = '[mídia]';
     }
 
@@ -825,7 +871,7 @@ const evolutionWebhookHandler = async (req, res) => {
 app.post('/webhook/evolution', evolutionWebhookHandler);
 app.post('/webhook/whatsapp', evolutionWebhookHandler);
 
-const LOCATION_PIN = { latitude: -22.8797, longitude: -42.0188, name: 'Casarão do Luar', address: 'Bairro da Passagem, Cabo Frio' };
+const LOCATION_PIN = { latitude: -22.878400, longitude: -42.012198, name: 'Casarão do Luar', address: 'Praça Bandeira, 10 - Passagem, Cabo Frio - RJ' };
 
 // Envia o pin somente depois que a mensagem textual com endereço/diferenciais foi entregue.
 async function sendLocationPin(phoneNumber) {
@@ -1095,6 +1141,9 @@ app.get('/admin/reactivation', (_req, res) => {
         reactivationMessage1: settings.reactivationMessage1,
         reactivationMessage2: settings.reactivationMessage2,
         reactivationMessage3: settings.reactivationMessage3,
+        reactivationQuoteMessage1: settings.reactivationQuoteMessage1,
+        reactivationQuoteMessage2: settings.reactivationQuoteMessage2,
+        reactivationQuoteMessage3: settings.reactivationQuoteMessage3,
       },
       allTags: listTags(),
       withinBusinessHours: isWithinReactivationHours(settings, now),
@@ -1131,6 +1180,9 @@ app.post('/admin/reactivation/config', (req, res) => {
       'reactivationMessage1',
       'reactivationMessage2',
       'reactivationMessage3',
+      'reactivationQuoteMessage1',
+      'reactivationQuoteMessage2',
+      'reactivationQuoteMessage3',
     ];
     const patch = {};
     for (const k of allowed) {
@@ -1344,7 +1396,7 @@ app.get('/admin/kanban', (req, res) => {
 });
 
 // Etapas do Kanban que pausam a IA automaticamente para o hóspede
-const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'confirmada', 'perdida', 'colaboradores']);
+const KANBAN_PAUSE_STAGES = new Set(['fechamento', 'duvidas', 'revisao_ia', 'sem_contato', 'confirmada', 'hospedes', 'perdida', 'colaboradores']);
 
 // Admin: apagar mensagem para todos no WhatsApp via Evolution API
 app.post('/admin/messages/:id/delete-for-everyone', async (req, res) => {
@@ -1368,6 +1420,26 @@ app.post('/admin/messages/:id/delete-for-everyone', async (req, res) => {
 });
 
 // Admin: move guest card on Kanban (stage = null returns to automatic AI tracking)
+app.post('/admin/conversations/:phone/stay-status', (req, res) => {
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(phone)) {
+    return res.status(400).json({ error: 'phone inválido' });
+  }
+  const raw = req.body ? req.body.stayStatus : null;
+  const stayStatus = (raw === '' || raw === 'auto' || raw == null) ? null : String(raw);
+  if (stayStatus !== null && !VALID_STAY_STATUSES.includes(stayStatus)) {
+    return res.status(400).json({ error: `stayStatus inválido. Use null ou: ${VALID_STAY_STATUSES.join(', ')}` });
+  }
+  try {
+    const updated = setStayStatus(phone, stayStatus);
+    broadcastAdminEvent('conversation_update', { phone, source: 'stay_status', stayStatus });
+    res.json({ ok: true, phone, stayStatus, state: updated });
+  } catch (err) {
+    logError('[admin] Falha ao atualizar stayStatus', err.message);
+    res.status(500).json({ error: 'Erro ao atualizar status de estadia' });
+  }
+});
+
 app.post('/admin/conversations/:phone/stage', (req, res) => {
   const phone = String(req.params.phone || '').replace(/\D/g, '');
   if (!/^\d{10,15}$/.test(phone)) {

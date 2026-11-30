@@ -28,6 +28,7 @@ const DEFAULT_POLICIES = {
   includesBreakfast: false,
   breakfastNote: 'Não inclui café da manhã.',
   depositPercent: 50,
+  petFee: 50,
   paymentNote: 'Sinal de 50% via Pix para confirmar a reserva e saldo no check-in.',
   extraNotes: '',
 };
@@ -316,17 +317,26 @@ function calculateQuote(checkIn, checkOut, adults, childrenAges, options = {}) {
   const extras = extraPerNight(adults, childrenAges || []);
   const roomsTotal = nights.reduce((sum, n) => sum + n.price, 0);
   const extrasTotal = extras * nights.length;
-  const total = roomsTotal + extrasTotal;
+  const cfg = getPricingConfig();
+  const configuredPetFee = (cfg && cfg.policies && cfg.policies.petFee != null && !isNaN(Number(cfg.policies.petFee)))
+    ? Number(cfg.policies.petFee)
+    : DEFAULT_POLICIES.petFee;
+  const petFee = options.hasPet
+    ? (options.petFee != null && !isNaN(Number(options.petFee)) ? Number(options.petFee) : configuredPetFee)
+    : 0;
+  const total = Math.round((roomsTotal + extrasTotal + petFee) * 100) / 100;
 
   return {
     ok: true,
     nights: nights.length,
     nightlyPrices: nights.map((n) => n.price),
     distinctNightly: [...new Set(nights.map((n) => n.price))],
-    averageNightly: total / nights.length,
+    averageNightly: (roomsTotal + extrasTotal) / nights.length,
     extrasPerNight: extras,
     roomsTotal,
     extrasTotal,
+    petFee,
+    hasPet: !!options.hasPet,
     total,
   };
 }
@@ -360,7 +370,10 @@ function formatQuote(quote, { roomName, roomCapacity, checkIn, checkOut, adults,
   if (quote.extrasPerNight > 0) {
     lines.push(`👤 Hóspedes adicionais: ${formatBRL(quote.extrasPerNight)} por noite`);
   }
-  lines.push(`💳 Total (${nightsLabel}): ${formatBRL(quote.total)}`);
+  if (quote.petFee > 0) {
+    lines.push(`🐾 Taxa pet (até 10 kg): ${formatBRL(quote.petFee)}`);
+  }
+  lines.push(`💳 Total (${nightsLabel}${quote.petFee > 0 ? ' + taxa pet' : ''}): ${formatBRL(quote.total)}`);
   if (pol.breakfastNote) {
     lines.push('', `${pol.includesBreakfast ? '☕' : '⚠️'} ${pol.breakfastNote}`);
   }
@@ -395,6 +408,7 @@ function buildPricingKnowledgeBlock() {
     '### Políticas da pousada:',
     `- Check-in: a partir das ${pol.checkInTime} | Check-out: até as ${pol.checkOutTime}`,
     `- Café da manhã: ${pol.breakfastNote || (pol.includesBreakfast ? 'Incluso.' : 'Não incluso.')}`,
+    `- Pets (até 10 kg): taxa adicional única de ${formatBRL(pol.petFee != null ? Number(pol.petFee) : DEFAULT_POLICIES.petFee)} (já incluída e discriminada no orçamento quando o cliente trouxer pet).`,
     `- Pagamento / Sinal: ${pol.paymentNote || `Sinal de ${pol.depositPercent}% para confirmação.`}`,
   ];
   if (pol.extraNotes) {

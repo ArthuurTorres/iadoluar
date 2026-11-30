@@ -651,6 +651,7 @@
                     <option value="revisao_ia">Revisão IA</option>
                     <option value="sem_contato">Sem Contato</option>
                     <option value="confirmada">Reserva Confirmada</option>
+                    <option value="hospedes">Hóspedes</option>
                     <option value="perdida">Perdida</option>
                     <option value="colaboradores">Colaboradores / Fornecedores</option>
                   </select>
@@ -671,6 +672,7 @@
                     <button type="button" class="fs-opt" data-val="fechamento"><span class="fs-dot st-fechamento"></span><span class="fs-opt-name">Fechamento (Equipe)</span><span class="fs-tag hum">Pausa IA</span></button>
                     <button type="button" class="fs-opt" data-val="duvidas"><span class="fs-dot st-duvidas"></span><span class="fs-opt-name">Dúvidas</span><span class="fs-tag warn">Pausa IA</span></button>
                     <button type="button" class="fs-opt" data-val="confirmada"><span class="fs-dot st-confirmada"></span><span class="fs-opt-name">Reserva Confirmada</span><span class="fs-tag ok">Fechada</span></button>
+                    <button type="button" class="fs-opt" data-val="hospedes"><span class="fs-dot st-hospedes"></span><span class="fs-opt-name">Hóspedes</span><span class="fs-tag ok">Estadia</span></button>
                     <button type="button" class="fs-opt" data-val="revisao_ia"><span class="fs-dot st-revisao_ia"></span><span class="fs-opt-name">Revisão IA (Alerta)</span><span class="fs-tag warn">Alerta</span></button>
                     <button type="button" class="fs-opt" data-val="perdida"><span class="fs-dot st-perdida"></span><span class="fs-opt-name">Perdida / Sem Vaga</span><span class="fs-tag mut">Encerrada</span></button>
                     <button type="button" class="fs-opt" data-val="colaboradores"><span class="fs-dot st-colaboradores"></span><span class="fs-opt-name">Colaboradores / Fornecedores</span><span class="fs-tag mut">Pausa IA</span></button>
@@ -796,206 +798,302 @@
       </div>
     </div>
 
-    <!-- ==================== 2B-1. REATIVAÇÃO & TENTATIVA DE CONTATO ==================== -->
+    <!-- ==================== 2B-1. REATIVAÇÃO & FOLLOW-UP (CENTRO DE COMANDO) ==================== -->
     <div id="view-reactivation" class="screen">
       <div class="stage">
         <div class="stage-head">
           <div>
-            <h1>Reativação &amp; Tentativa de Contato</h1>
-            <p class="stage-sub">Leads que interagiram e ficaram sem resposta entram automaticamente em <strong>Tentativa de Contato</strong>. Quando responderem, retornam para a etapa exata onde pararam.</p>
+            <h1>Reativação &amp; Follow-up</h1>
+            <p class="stage-sub">Controle em um só lugar a cadência de <strong>Tentativa de Contato</strong> (Novo Lead / Qualificação) e o <strong>Follow-up de Cotação Enviada</strong>.</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <span class="pill pill-neutral" id="rx-hours-pill">Horário comercial: —</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="rx-btn-refresh"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
             <button type="button" class="btn btn-ghost btn-sm" id="rx-btn-dry">Simular ciclo</button>
             <button type="button" class="btn btn-brand btn-sm" id="rx-btn-run"><svg class="ico ico-sm"><use href="#i-restore"/></svg> Executar agora</button>
           </div>
         </div>
 
-        <div class="rx-grid">
-          <!-- CARD 1: ENTRADA & FILTROS -->
-          <div class="card">
-            <div class="card-head">
-              <h2>1. Entrada &amp; Horário Comercial</h2>
+        <!-- FAIXA DE KPIs DE REATIVAÇÃO -->
+        <div class="rx-kpi-strip">
+          <div class="rx-kpi-card">
+            <div class="rx-kpi-lbl"><span class="rx-kpi-dot is-contact"></span>Tentativa de Contato</div>
+            <div class="rx-kpi-val" id="rx-kpi-contact">0</div>
+            <div class="rx-kpi-sub" id="rx-kpi-contact-sub">Novo Lead / Qualificação</div>
+          </div>
+          <div class="rx-kpi-card">
+            <div class="rx-kpi-lbl"><span class="rx-kpi-dot is-quote"></span>Follow-up de Cotação</div>
+            <div class="rx-kpi-val" id="rx-kpi-quote">0</div>
+            <div class="rx-kpi-sub" id="rx-kpi-quote-sub">R$ 0,00 em aberto</div>
+          </div>
+          <div class="rx-kpi-card">
+            <div class="rx-kpi-lbl"><span class="rx-kpi-dot is-elig"></span>Elegíveis agora</div>
+            <div class="rx-kpi-val" id="rx-kpi-elig">0</div>
+            <div class="rx-kpi-sub" id="rx-kpi-elig-sub">Prontos para entrar na fila</div>
+          </div>
+          <div class="rx-kpi-card">
+            <div class="rx-kpi-lbl"><span class="rx-kpi-dot is-status" id="rx-kpi-status-dot"></span>Status do Motor</div>
+            <div class="rx-kpi-val is-sm" id="rx-kpi-status">—</div>
+            <div class="rx-kpi-sub" id="rx-kpi-status-sub">Aguardando leitura</div>
+          </div>
+        </div>
+
+        <!-- ABAS PRINCIPAIS DO CENTRO DE REATIVAÇÃO -->
+        <div class="rx-main-tabs" id="rx-main-tabs" role="tablist">
+          <button type="button" class="rx-main-tab active" data-rxtab="queue">Fila Ativa <span class="rx-tab-cnt" id="rx-leads-cnt">0</span></button>
+          <button type="button" class="rx-main-tab" data-rxtab="messages">Mensagens &amp; IA</button>
+          <button type="button" class="rx-main-tab" data-rxtab="rules">Regras &amp; Horários</button>
+        </div>
+
+        <!-- ABA 1: FILA ATIVA (TENTATIVA DE CONTATO + FOLLOW-UP COTAÇÃO) -->
+        <div class="rx-pane active" id="rx-pane-queue">
+          <div class="rx-track-bar">
+            <div class="rx-track-pills" id="rx-track-pills">
+              <button type="button" class="rx-track-pill active" data-track="all">Todas as trilhas</button>
+              <button type="button" class="rx-track-pill is-contact" data-track="contact">Tentativa de Contato</button>
+              <button type="button" class="rx-track-pill is-quote" data-track="quote">Follow-up de Cotação</button>
             </div>
-            <div class="rx-form">
-              <label class="rx-toggle-row">
-                <div>
-                  <strong>Ativar automação de Tentativa de Contato</strong>
-                  <div class="rx-help">Move leads inativos (que já tiveram interação) das etapas selecionadas abaixo para a coluna Tentativa de Contato.</div>
-                </div>
-                <input type="checkbox" id="rx-enabled" class="rx-chk">
-              </label>
+            <button type="button" class="btn btn-brand btn-sm" id="rx-btn-move-all">Mover todos elegíveis (<span id="rx-elig-cnt">0</span>)</button>
+          </div>
 
-              <label class="rx-toggle-row">
-                <div>
-                  <strong>Enviar mensagens de reativação no WhatsApp</strong>
-                  <div class="rx-help">Desligado = apenas organiza o Kanban. Ligado = dispara as tentativas dentro do horário comercial.</div>
-                </div>
-                <input type="checkbox" id="rx-send-msgs" class="rx-chk">
-              </label>
-
-              <div class="rx-num-grid">
-                <div class="field">
-                  <label for="rx-inactivity">Tempo sem resposta (h)</label>
-                  <input type="number" id="rx-inactivity" class="input" min="1" max="72" value="1">
-                </div>
-                <div class="field">
-                  <label for="rx-retry">Intervalo tentativas (h)</label>
-                  <input type="number" id="rx-retry" class="input" min="1" max="168" value="24">
-                </div>
-                <div class="field">
-                  <label for="rx-max">Máx. tentativas</label>
-                  <input type="number" id="rx-max" class="input" min="1" max="5" value="3">
-                </div>
+          <div class="card" style="margin-top:12px">
+            <div class="card-head">
+              <div>
+                <h2>Em andamento na cadência</h2>
+                <div class="rx-help">Leads que estão recebendo follow-up automático. Assim que responderem, voltam sozinhos para a etapa original.</div>
               </div>
-
-              <div class="rx-hours-box">
-                <div class="rx-hours-title">Colunas que entram em Tentativa de Contato</div>
-                <div class="rx-excl-tags" id="rx-source-stages">
-                  <button type="button" class="rx-stage-chip active" data-stage="novo">Novo Lead</button>
-                  <button type="button" class="rx-stage-chip active" data-stage="qualificacao">Em Qualificação</button>
-                  <button type="button" class="rx-stage-chip active" data-stage="cotacao">Cotação Enviada</button>
-                  <button type="button" class="rx-stage-chip" data-stage="duvidas">Dúvidas</button>
-                </div>
-              </div>
-
-              <div class="rx-hours-box">
-                <div class="rx-hours-title">Janela de Horário Comercial (Brasília)</div>
-                <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
-                  <div class="field">
-                    <label for="rx-start-h">Início (hora)</label>
-                    <input type="number" id="rx-start-h" class="input" min="0" max="23" value="9">
-                  </div>
-                  <div class="field">
-                    <label for="rx-end-h">Fim (hora)</label>
-                    <input type="number" id="rx-end-h" class="input" min="1" max="24" value="19">
-                  </div>
-                </div>
-                <div class="rx-days" id="rx-days">
-                  <button type="button" class="rx-day-btn" data-dow="0">Dom</button>
-                  <button type="button" class="rx-day-btn active" data-dow="1">Seg</button>
-                  <button type="button" class="rx-day-btn active" data-dow="2">Ter</button>
-                  <button type="button" class="rx-day-btn active" data-dow="3">Qua</button>
-                  <button type="button" class="rx-day-btn active" data-dow="4">Qui</button>
-                  <button type="button" class="rx-day-btn active" data-dow="5">Sex</button>
-                  <button type="button" class="rx-day-btn active" data-dow="6">Sáb</button>
-                </div>
-              </div>
-
-              <div class="rx-hours-box">
-                <div class="rx-hours-title">Etiquetas que NÃO entram na reativação</div>
-                <div class="rx-help" style="margin-top:-4px">Leads com qualquer etiqueta marcada abaixo não serão movidos para Tentativa de Contato nem receberão follow-up automático.</div>
-                <div class="rx-excl-tags" id="rx-excl-tags"></div>
-              </div>
+            </div>
+            <div id="rx-leads-list" class="rx-leads-list">
+              <div class="empty-note" style="padding:18px">Nenhum lead em Tentativa de Contato no momento.</div>
             </div>
           </div>
 
-          <!-- CARD 2: SAÍDAS INTELIGENTES & MENSAGENS -->
+          <div class="card" style="margin-top:14px">
+            <div class="card-head">
+              <div>
+                <h2>Elegíveis para entrar agora</h2>
+                <div class="rx-help">Leads nas colunas de origem que já passaram do tempo sem resposta e não possuem etiqueta excluída.</div>
+              </div>
+            </div>
+            <div id="rx-elig-list" class="rx-leads-list">
+              <div class="empty-note" style="padding:16px">Nenhum lead elegível para entrar agora.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ABA 2: MENSAGENS & IA (TRILHA CONTATO vs TRILHA COTAÇÃO) -->
+        <div class="rx-pane" id="rx-pane-messages">
           <div class="card">
             <div class="card-head">
-              <h2>2. Saídas Automáticas &amp; Mensagens</h2>
-              <span class="rx-var-hint">Variáveis: <code>{nome}</code> · <code>{suite}</code></span>
+              <div>
+                <h2>Mensagens da Cadência</h2>
+                <div class="rx-help">Personalize os modelos para cada trilha. Variáveis disponíveis: <code>{nome}</code> · <code>{suite}</code></div>
+              </div>
+              <button type="button" class="btn btn-brand btn-sm rx-save-trigger"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar</button>
             </div>
             <div class="rx-form">
-              <div class="rx-hours-box">
-                <div class="rx-hours-title">Regras de Saída da Reativação</div>
-
-                <div class="rx-rule-line">
-                  <span class="rx-rule-badge is-ok">Respondeu</span>
-                  <span class="rx-help" style="margin:0">Retorna automaticamente para a etapa exata da jornada onde o hóspede parou.</span>
-                </div>
-
-                <label class="rx-toggle-row" style="padding:8px 10px">
-                  <div>
-                    <strong>IA identificou "Sem interesse / Desistência"</strong>
-                    <div class="rx-help">Quando o hóspede disser que não quer mais, fechou em outro lugar ou desistiu, move e etiqueta automaticamente.</div>
-                  </div>
-                  <input type="checkbox" id="rx-lost-enabled" class="rx-chk" checked>
-                </label>
-
-                <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
-                  <div class="field">
-                    <label for="rx-lost-stage">Mover desinteressado para</label>
-                    <select id="rx-lost-stage" class="select">
-                      <option value="perdida">Perdida / Sem Vaga</option>
-                      <option value="sem_contato">Sem Contato (Follow-up)</option>
-                      <option value="revisao_ia">Revisão IA (Alerta)</option>
-                      <option value="duvidas">Dúvidas</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label for="rx-lost-tag">Aplicar etiqueta automática</label>
-                    <select id="rx-lost-tag" class="select">
-                      <option value="">Nenhuma etiqueta</option>
-                      <option value="Sem interesse">Sem interesse</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
-                  <div class="field">
-                    <label for="rx-exhausted-stage">Após esgotar tentativas sem resposta</label>
-                    <select id="rx-exhausted-stage" class="select">
-                      <option value="sem_contato">Mover para Sem Contato</option>
-                      <option value="perdida">Mover para Perdida / Sem Vaga</option>
-                      <option value="">Manter em Tentativa de Contato</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label for="rx-exhausted-tag">Aplicar etiqueta após esgotar</label>
-                    <select id="rx-exhausted-tag" class="select">
-                      <option value="">Nenhuma etiqueta</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
               <label class="rx-toggle-row">
                 <div>
                   <strong>Retomada contextual com IA</strong>
-                  <div class="rx-help">A IA lê o histórico real da conversa e gera uma mensagem personalizada retomando exatamente de onde o hóspede parou (usa os modelos abaixo como referência/fallback).</div>
+                  <div class="rx-help">A IA lê o histórico real da conversa e personaliza a mensagem conforme a trilha (dúvida/qualificação ou análise da cotação enviada), usando os textos abaixo como referência/fallback.</div>
                 </div>
                 <input type="checkbox" id="rx-use-ai" class="rx-chk" checked>
               </label>
-              <div class="field">
-                <label for="rx-msg-1">1ª Tentativa (primeiro toque de reativação)</label>
-                <textarea id="rx-msg-1" class="input rx-textarea" rows="2"></textarea>
-              </div>
-              <div class="field">
-                <label for="rx-msg-2">2ª Tentativa (acompanhamento)</label>
-                <textarea id="rx-msg-2" class="input rx-textarea" rows="2"></textarea>
-              </div>
-              <div class="field">
-                <label for="rx-msg-3">3ª Tentativa (último toque gentil)</label>
-                <textarea id="rx-msg-3" class="input rx-textarea" rows="2"></textarea>
-              </div>
-              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
-                <button type="button" class="btn btn-brand" id="rx-btn-save"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar configurações</button>
+
+              <div class="rx-msg-split">
+                <div class="rx-msg-col">
+                  <div class="rx-msg-col-head is-contact">
+                    <span class="rx-kpi-dot is-contact"></span>
+                    <div>
+                      <strong>Tentativa de Contato</strong>
+                      <div class="rx-help" style="margin:0">Leads de Novo Lead / Em Qualificação</div>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="rx-msg-1">1ª Tentativa (primeiro toque)</label>
+                    <textarea id="rx-msg-1" class="input rx-textarea" rows="3"></textarea>
+                  </div>
+                  <div class="field">
+                    <label for="rx-msg-2">2ª Tentativa (acompanhamento)</label>
+                    <textarea id="rx-msg-2" class="input rx-textarea" rows="3"></textarea>
+                  </div>
+                  <div class="field">
+                    <label for="rx-msg-3">3ª Tentativa (último toque gentil)</label>
+                    <textarea id="rx-msg-3" class="input rx-textarea" rows="3"></textarea>
+                  </div>
+                </div>
+
+                <div class="rx-msg-col">
+                  <div class="rx-msg-col-head is-quote">
+                    <span class="rx-kpi-dot is-quote"></span>
+                    <div>
+                      <strong>Follow-up de Cotação Enviada</strong>
+                      <div class="rx-help" style="margin:0">Leads que já receberam orçamento (objetivo: saber se analisou)</div>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="rx-qmsg-1">1ª Tentativa (analisou a cotação?)</label>
+                    <textarea id="rx-qmsg-1" class="input rx-textarea" rows="3"></textarea>
+                  </div>
+                  <div class="field">
+                    <label for="rx-qmsg-2">2ª Tentativa (dúvidas / ajustar datas)</label>
+                    <textarea id="rx-qmsg-2" class="input rx-textarea" rows="3"></textarea>
+                  </div>
+                  <div class="field">
+                    <label for="rx-qmsg-3">3ª Tentativa (último toque da cotação)</label>
+                    <textarea id="rx-qmsg-3" class="input rx-textarea" rows="3"></textarea>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
 
-        <div class="card" style="margin-top:16px">
-          <div class="card-head">
-            <div>
-              <h2>Elegíveis para entrar agora (<span id="rx-elig-cnt">0</span>)</h2>
-              <div class="rx-help">Leads nas colunas de origem que já passaram do tempo sem resposta e não possuem etiqueta excluída.</div>
-            </div>
-            <button type="button" class="btn btn-brand btn-sm" id="rx-btn-move-all">Mover todos para Tentativa de Contato</button>
-          </div>
-          <div id="rx-elig-list" class="rx-leads-list">
-            <div class="empty-note" style="padding:16px">Nenhum lead elegível para entrar agora.</div>
-          </div>
-        </div>
+        <!-- ABA 3: REGRAS & HORÁRIOS -->
+        <div class="rx-pane" id="rx-pane-rules">
+          <div class="rx-grid">
+            <!-- CARD 1: ENTRADA & FILTROS -->
+            <div class="card">
+              <div class="card-head">
+                <h2>1. Entrada &amp; Horário Comercial</h2>
+              </div>
+              <div class="rx-form">
+                <label class="rx-toggle-row">
+                  <div>
+                    <strong>Ativar automação de Reativação</strong>
+                    <div class="rx-help">Move leads inativos das etapas selecionadas abaixo para a fila de follow-up.</div>
+                  </div>
+                  <input type="checkbox" id="rx-enabled" class="rx-chk">
+                </label>
 
-        <div class="card" style="margin-top:16px">
-          <div class="card-head">
-            <h2>Leads em Tentativa de Contato (<span id="rx-leads-cnt">0</span>)</h2>
-            <button type="button" class="btn btn-ghost btn-sm" id="rx-btn-refresh"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
-          </div>
-          <div id="rx-leads-list" class="rx-leads-list">
-            <div class="empty-note" style="padding:18px">Nenhum lead em Tentativa de Contato no momento.</div>
+                <label class="rx-toggle-row">
+                  <div>
+                    <strong>Enviar mensagens no WhatsApp</strong>
+                    <div class="rx-help">Desligado = apenas organiza o Kanban. Ligado = dispara automaticamente no horário comercial.</div>
+                  </div>
+                  <input type="checkbox" id="rx-send-msgs" class="rx-chk">
+                </label>
+
+                <div class="rx-num-grid">
+                  <div class="field">
+                    <label for="rx-inactivity">Tempo sem resposta (h)</label>
+                    <input type="number" id="rx-inactivity" class="input" min="1" max="72" value="1">
+                  </div>
+                  <div class="field">
+                    <label for="rx-retry">Intervalo tentativas (h)</label>
+                    <input type="number" id="rx-retry" class="input" min="1" max="168" value="24">
+                  </div>
+                  <div class="field">
+                    <label for="rx-max">Máx. tentativas</label>
+                    <input type="number" id="rx-max" class="input" min="1" max="5" value="3">
+                  </div>
+                </div>
+
+                <div class="rx-hours-box">
+                  <div class="rx-hours-title">Colunas que entram na cadência</div>
+                  <div class="rx-excl-tags" id="rx-source-stages">
+                    <button type="button" class="rx-stage-chip active" data-stage="novo">Novo Lead</button>
+                    <button type="button" class="rx-stage-chip active" data-stage="qualificacao">Em Qualificação</button>
+                    <button type="button" class="rx-stage-chip active" data-stage="cotacao">Cotação Enviada</button>
+                    <button type="button" class="rx-stage-chip" data-stage="duvidas">Dúvidas</button>
+                  </div>
+                </div>
+
+                <div class="rx-hours-box">
+                  <div class="rx-hours-title">Janela de Horário Comercial (Brasília)</div>
+                  <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
+                    <div class="field">
+                      <label for="rx-start-h">Início (hora)</label>
+                      <input type="number" id="rx-start-h" class="input" min="0" max="23" value="9">
+                    </div>
+                    <div class="field">
+                      <label for="rx-end-h">Fim (hora)</label>
+                      <input type="number" id="rx-end-h" class="input" min="1" max="24" value="19">
+                    </div>
+                  </div>
+                  <div class="rx-days" id="rx-days">
+                    <button type="button" class="rx-day-btn" data-dow="0">Dom</button>
+                    <button type="button" class="rx-day-btn active" data-dow="1">Seg</button>
+                    <button type="button" class="rx-day-btn active" data-dow="2">Ter</button>
+                    <button type="button" class="rx-day-btn active" data-dow="3">Qua</button>
+                    <button type="button" class="rx-day-btn active" data-dow="4">Qui</button>
+                    <button type="button" class="rx-day-btn active" data-dow="5">Sex</button>
+                    <button type="button" class="rx-day-btn active" data-dow="6">Sáb</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- CARD 2: EXCLUSÕES & SAÍDAS -->
+            <div class="card">
+              <div class="card-head">
+                <h2>2. Exclusões &amp; Saídas Automáticas</h2>
+              </div>
+              <div class="rx-form">
+                <div class="rx-hours-box">
+                  <div class="rx-hours-title">Etiquetas que NÃO entram na reativação</div>
+                  <div class="rx-help" style="margin-top:-4px">Leads com qualquer etiqueta marcada abaixo ficam protegidos do follow-up automático.</div>
+                  <div class="rx-excl-tags" id="rx-excl-tags"></div>
+                </div>
+
+                <div class="rx-hours-box">
+                  <div class="rx-hours-title">Regras de Saída</div>
+
+                  <div class="rx-rule-line">
+                    <span class="rx-rule-badge is-ok">Respondeu</span>
+                    <span class="rx-help" style="margin:0">Retorna automaticamente para a etapa exata onde o hóspede parou.</span>
+                  </div>
+
+                  <label class="rx-toggle-row" style="padding:8px 10px">
+                    <div>
+                      <strong>IA identificou "Sem interesse / Desistência"</strong>
+                      <div class="rx-help">Move e etiqueta automaticamente se o hóspede desistir ou fechar em outro lugar.</div>
+                    </div>
+                    <input type="checkbox" id="rx-lost-enabled" class="rx-chk" checked>
+                  </label>
+
+                  <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
+                    <div class="field">
+                      <label for="rx-lost-stage">Mover desinteressado para</label>
+                      <select id="rx-lost-stage" class="select">
+                        <option value="perdida">Perdida / Sem Vaga</option>
+                        <option value="sem_contato">Sem Contato (Follow-up)</option>
+                        <option value="revisao_ia">Revisão IA (Alerta)</option>
+                        <option value="duvidas">Dúvidas</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="rx-lost-tag">Etiqueta de desinteresse</label>
+                      <select id="rx-lost-tag" class="select">
+                        <option value="">Nenhuma etiqueta</option>
+                        <option value="Sem interesse">Sem interesse</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="rx-num-grid" style="grid-template-columns:1fr 1fr">
+                    <div class="field">
+                      <label for="rx-exhausted-stage">Após esgotar tentativas</label>
+                      <select id="rx-exhausted-stage" class="select">
+                        <option value="sem_contato">Mover para Sem Contato</option>
+                        <option value="perdida">Mover para Perdida / Sem Vaga</option>
+                        <option value="">Manter em Tentativa de Contato</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="rx-exhausted-tag">Etiqueta após esgotar</label>
+                      <select id="rx-exhausted-tag" class="select">
+                        <option value="">Nenhuma etiqueta</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+                  <button type="button" class="btn btn-brand" id="rx-btn-save"><svg class="ico ico-sm"><use href="#i-save"/></svg> Salvar configurações</button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1581,6 +1679,14 @@
               <span class="folio-meta-chip"><svg class="ico ico-sm" style="width:12px;height:12px"><use href="#i-calendar"/></svg> <span id="lm-dates">—</span></span>
               <span class="folio-meta-chip"><svg class="ico ico-sm" style="width:12px;height:12px"><use href="#i-user"/></svg> <span id="lm-guests">—</span></span>
             </div>
+            <div class="lm-score-box" id="lm-score-box" style="display:none">
+              <div class="lm-score-head">
+                <span>Probabilidade de fechamento</span>
+                <strong id="lm-score-val">—</strong>
+              </div>
+              <div class="lm-score-track"><div class="lm-score-fill" id="lm-score-fill" style="width:0%"></div></div>
+              <div class="lm-score-factors" id="lm-score-factors"></div>
+            </div>
           </div>
 
           <span id="lm-room" style="display:none">—</span>
@@ -1599,10 +1705,20 @@
                 <option value="fechamento">● Fechamento (Equipe) · Pausa IA</option>
                 <option value="duvidas">● Dúvidas · Pausa IA</option>
                 <option value="confirmada">● Reserva Confirmada · Fechada</option>
+                <option value="hospedes">● Hóspedes · Estadia (Pausa IA)</option>
                 <option value="revisao_ia">● Revisão IA (Alerta) · Pausa IA</option>
                 <option value="perdida">● Perdida / Sem Vaga · Encerrada</option>
                 <option value="colaboradores">● Colaboradores / Fornecedores · Pausa IA</option>
               </select>
+            </div>
+            <div class="folio-stage-box" id="lm-stay-box" style="display:none;margin-top:8px">
+              <div class="folio-stage-lbl">Status da estadia</div>
+              <div class="stay-pill-group" id="lm-stay-group">
+                <button type="button" class="stay-opt" data-stay="">Auto</button>
+                <button type="button" class="stay-opt is-in" data-stay="hospedado">Hospedado</button>
+                <button type="button" class="stay-opt is-out" data-stay="fora">Fora</button>
+                <button type="button" class="stay-opt is-past" data-stay="ja_foi">Já foi</button>
+              </div>
             </div>
             <div class="folio-act-row">
               <button type="button" class="btn btn-sale btn-sm" id="lm-close-sale" style="flex:1"><svg class="ico ico-sm"><use href="#i-check"/></svg> Confirmar</button>
@@ -2628,6 +2744,7 @@ function formatPreviewText(raw){
   if(/^\[IMG:[^\]]+\]/i.test(s) || /^\[Imagem enviada:/i.test(s)) return '📷 Imagem';
   if(/^\[DOC:[^\]]+\]/i.test(s) || /^\[Documento enviado:/i.test(s)) return '📄 Documento';
   if(/^\[LOCATION_SENT\]$/i.test(s)) return '📍 Localização da pousada enviada';
+  if(/^\[STICKER:\/chat-media\/[^\]]+\]/i.test(s) || /^\[Figurinha\]$/i.test(s)) return 'Figurinha';
   var av = parseAvailabilityToken(s);
   if(av) return av.rest ? av.rest.replace(/\*/g,'') : av.label;
   return s.replace(/\*/g,'');
@@ -2938,7 +3055,7 @@ function renderFolio(state, humanTakeover){
   if(fsLbl) fsLbl.textContent=stageLabel;
   if(fsDot) fsDot.className='fs-dot st-'+funnel.id;
   if(fsMode){
-    var pauses=['fechamento','duvidas','revisao_ia','sem_contato','confirmada','perdida','colaboradores'].indexOf(funnel.id)!==-1;
+    var pauses=['fechamento','duvidas','revisao_ia','sem_contato','confirmada','hospedes','perdida','colaboradores'].indexOf(funnel.id)!==-1;
     fsMode.textContent=pauses?'Pausa IA':'IA ativa';
     fsMode.className='fs-cur-mode '+(pauses?'hum':'ia');
   }
@@ -3038,6 +3155,16 @@ function appendChatContent(parent, rawText){
     if(imgM[2] && imgM[2].trim()){
       var cap=document.createElement('span'); cap.textContent=imgM[2].trim(); parent.appendChild(cap);
     }
+    return;
+  }
+  var stkM=text.match(/^\[STICKER:(\/chat-media\/[^\]]+)\]$/);
+  if(stkM){
+    var simg=document.createElement('img');
+    simg.className='chat-sticker-img';
+    simg.src=stkM[1];
+    simg.alt='Figurinha';
+    simg.loading='lazy';
+    parent.appendChild(simg);
     return;
   }
   var audM=text.match(/^\[AUDIO:(\/chat-media\/[^\]]+)\]\n?([\s\S]*)$/);
@@ -3640,10 +3767,56 @@ var KANBAN_COLS=[
   {id:'revisao_ia', label:'Revisão IA (Alerta)', pausesAi:true},
   {id:'sem_contato', label:'Sem Contato (Follow-up)', pausesAi:true},
   {id:'confirmada', label:'Reserva Confirmada', pausesAi:true},
+  {id:'hospedes', label:'Hóspedes', pausesAi:true},
   {id:'perdida', label:'Perdida / Sem Vaga', pausesAi:true},
   {id:'colaboradores', label:'Colaboradores / Fornecedores', pausesAi:true}
 ];
-var kanbanData={items:[], kpis:null, search:'', dateFrom:'', dateTo:'', onlyUnanswered:false, onlyHuman:false, dragging:false};
+var kanbanData={items:[], kpis:null, search:'', dateFrom:'', dateTo:'', onlyUnanswered:false, onlyHuman:false, hospedesFilter:'all', dragging:false};
+
+function getTodayBRT(){
+  try {
+    var parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    var y='', m='', d='';
+    parts.forEach(function(p){ if(p.type==='year') y=p.value; if(p.type==='month') m=p.value; if(p.type==='day') d=p.value; });
+    if(y && m && d) return y + '-' + m + '-' + d;
+  } catch(e){}
+  return new Date().toISOString().slice(0, 10);
+}
+
+function computeStayInfo(it){
+  if(!it) return null;
+  var manual = it.stayStatus || null;
+  var cin = it.checkIn || '';
+  var cout = it.checkOut || '';
+  var cinBr = cin ? fmtISODate(cin).slice(0, 5) : '';
+  var coutBr = cout ? fmtISODate(cout).slice(0, 5) : '';
+  if(manual === 'hospedado'){
+    return { code: 'hospedado', label: 'Hospedado agora', sub: coutBr ? ('sai ' + coutBr) : '', cls: 'is-in', order: 1, manual: true };
+  }
+  if(manual === 'fora'){
+    return { code: 'fora', label: 'Fora', sub: cinBr ? ('chega ' + cinBr) : 'aguardando', cls: 'is-out', order: 2, manual: true };
+  }
+  if(manual === 'ja_foi'){
+    return { code: 'ja_foi', label: 'Já foi', sub: coutBr ? ('saiu ' + coutBr) : 'check-out feito', cls: 'is-past', order: 3, manual: true };
+  }
+  if(!cin && !cout){
+    return { code: 'fora', label: 'Fora', sub: 'sem datas', cls: 'is-out', order: 2, manual: false };
+  }
+  var today = getTodayBRT();
+  if(cout && today === cout){
+    return { code: 'hospedado', label: 'Check-out hoje', sub: 'até 12h', cls: 'is-checkout', order: 0, manual: false };
+  }
+  if(cin && today >= cin && (!cout || today < cout)){
+    return { code: 'hospedado', label: (today === cin ? 'Check-in hoje' : 'Hospedado agora'), sub: coutBr ? ('sai ' + coutBr) : '', cls: 'is-in', order: 1, manual: false };
+  }
+  if(cin && today < cin){
+    var dToday = new Date(today + 'T12:00:00'), dIn = new Date(cin + 'T12:00:00');
+    var diff = Math.round((dIn - dToday) / 86400000);
+    var inTxt = diff === 1 ? 'chega amanhã' : ('chega em ' + diff + 'd');
+    return { code: 'fora', label: 'Fora · ' + inTxt, sub: cinBr, cls: 'is-out', order: 2, manual: false };
+  }
+  return { code: 'ja_foi', label: 'Já foi', sub: coutBr ? ('saiu ' + coutBr) : '', cls: 'is-past', order: 3, manual: false };
+}
 
 function renderCommercialKpis(kpis){
   if(!kpis) return;
@@ -3758,6 +3931,34 @@ function renderKanbanBoard(){
   KANBAN_COLS.forEach(function(col){
     var colItems=items.filter(function(i){ return i.kanbanStage===col.id; });
     var colSum=colItems.reduce(function(acc,i){ return acc+(i.quoteTotal||0); }, 0);
+    var hospFilterHtml = '';
+    if(col.id === 'hospedes'){
+      var cIn = 0, cOut = 0, cPast = 0;
+      colItems.forEach(function(it){
+        var si = computeStayInfo(it);
+        if(si.code === 'hospedado') cIn++;
+        else if(si.code === 'fora') cOut++;
+        else cPast++;
+      });
+      var hf = kanbanData.hospedesFilter || 'all';
+      hospFilterHtml =
+        '<div class="k-stay-tabs">' +
+          '<button type="button" class="k-stay-tab' + (hf === 'all' ? ' active' : '') + '" data-hf="all">Todos (' + colItems.length + ')</button>' +
+          '<button type="button" class="k-stay-tab is-in' + (hf === 'hospedado' ? ' active' : '') + '" data-hf="hospedado">Hospedados (' + cIn + ')</button>' +
+          '<button type="button" class="k-stay-tab is-out' + (hf === 'fora' ? ' active' : '') + '" data-hf="fora">Fora (' + cOut + ')</button>' +
+          '<button type="button" class="k-stay-tab is-past' + (hf === 'ja_foi' ? ' active' : '') + '" data-hf="ja_foi">Já foram (' + cPast + ')</button>' +
+        '</div>';
+      colItems = colItems.slice().sort(function(a, b){
+        var sa = computeStayInfo(a), sb = computeStayInfo(b);
+        return (sa ? sa.order : 9) - (sb ? sb.order : 9);
+      });
+      if(hf !== 'all'){
+        colItems = colItems.filter(function(it){
+          var si = computeStayInfo(it);
+          return si && si.code === hf;
+        });
+      }
+    }
 
     var colEl=document.createElement('div');
     colEl.className='k-col'; colEl.dataset.stage=col.id;
@@ -3788,8 +3989,18 @@ function renderKanbanBoard(){
           colValHtml +
         '</div>' +
         '<div class="k-col-sub">' + aiBadge + '</div>' +
+        hospFilterHtml +
       '</div>' +
       '<div class="k-cards"></div>';
+    if(col.id === 'hospedes'){
+      colEl.querySelectorAll('.k-stay-tab').forEach(function(btn){
+        btn.addEventListener('click', function(ev){
+          ev.stopPropagation();
+          kanbanData.hospedesFilter = btn.dataset.hf || 'all';
+          renderKanbanBoard();
+        });
+      });
+    }
 
     colEl.addEventListener('dragover', function(e){ e.preventDefault(); e.dataTransfer.dropEffect='move'; colEl.classList.add('drag-over'); });
     colEl.addEventListener('dragleave', function(e){ if(!colEl.contains(e.relatedTarget)) colEl.classList.remove('drag-over'); });
@@ -3830,7 +4041,15 @@ function renderKanbanBoard(){
         });
 
         var resetBtn = it.kanbanManual ? '<button type="button" class="k-auto-reset" title="Etapa fixa — clique para voltar ao automático"><svg class="k-ico"><use href="#i-restore"/></svg></button>' : '';
+        var closingHtml = '';
+        if(it.closing && it.closing.score != null){
+          var sc = it.closing.score;
+          var lvl = it.closing.level || (sc >= 70 ? 'hot' : (sc >= 40 ? 'warm' : 'cold'));
+          var fTip = 'Probabilidade de fechamento: ' + sc + '%' + (Array.isArray(it.closing.factors) && it.closing.factors.length ? (' · ' + it.closing.factors.join(' + ')) : '');
+          closingHtml = '<span class="k-score-pill is-' + lvl + '" title="' + esc(fTip) + '">' + sc + '%</span>';
+        }
         var modeHtml = '<div class="k-status-wrap">' +
+          closingHtml +
           (it.humanTakeover
             ? '<span class="k-mode is-human-badge" title="Atendimento humano ativo (IA pausada)"><svg class="k-ico"><use href="#i-user"/></svg>Humano</span>'
             : '<span class="k-mode is-ia-badge" title="Atendimento automático pela IA"><svg class="k-ico"><use href="#i-bot"/></svg>IA</span>') +
@@ -3848,8 +4067,15 @@ function renderKanbanBoard(){
           metaItems.push('<span class="k-meta-item"><svg class="k-ico"><use href="#i-users"/></svg>' + esc(adTxt + chTxt) + '</span>');
         }
         var fuTag = (it.followupAttempts > 0) ? '<span class="k-fu-tag">Follow-up ' + it.followupAttempts + 'x</span>' : '';
+        var stayBadgeHtml = '';
+        if(col.id === 'hospedes' || (col.id === 'confirmada' && (it.checkIn || it.stayStatus))){
+          var si = computeStayInfo(it);
+          if(si){
+            stayBadgeHtml = '<div class="k-stay-pill ' + si.cls + '"><span class="k-stay-dot"></span><span>' + esc(si.label) + (si.sub ? (' · ' + esc(si.sub)) : '') + '</span></div>';
+          }
+        }
 
-        var hasDeal = !!(it.room || it.quoteTotal != null || metaItems.length || fuTag);
+        var hasDeal = !!(it.room || it.quoteTotal != null || metaItems.length || fuTag || stayBadgeHtml);
         var dealHtml = '';
         if(hasDeal){
           var suiteRow = (it.room || it.quoteTotal != null)
@@ -3858,7 +4084,7 @@ function renderKanbanBoard(){
           var metaRow = (metaItems.length || fuTag)
             ? '<div class="k-meta-stack">' + metaItems.join('') + fuTag + '</div>'
             : '';
-          dealHtml = '<div class="k-deal-strip">' + suiteRow + metaRow + '</div>';
+          dealHtml = '<div class="k-deal-strip">' + stayBadgeHtml + suiteRow + metaRow + '</div>';
         }
 
         var noteHtml = it.notes
@@ -4082,6 +4308,9 @@ function loadReactivationScreen(){
     if($('rx-msg-1')) $('rx-msg-1').value = c.reactivationMessage1 || '';
     if($('rx-msg-2')) $('rx-msg-2').value = c.reactivationMessage2 || '';
     if($('rx-msg-3')) $('rx-msg-3').value = c.reactivationMessage3 || '';
+    if($('rx-qmsg-1')) $('rx-qmsg-1').value = c.reactivationQuoteMessage1 || '';
+    if($('rx-qmsg-2')) $('rx-qmsg-2').value = c.reactivationQuoteMessage2 || '';
+    if($('rx-qmsg-3')) $('rx-qmsg-3').value = c.reactivationQuoteMessage3 || '';
     var srcStages = Array.isArray(c.reactivationSourceStages) && c.reactivationSourceStages.length ? c.reactivationSourceStages : ['novo','qualificacao','cotacao'];
     document.querySelectorAll('#rx-source-stages .rx-stage-chip').forEach(function(b){
       b.classList.toggle('active', srcStages.indexOf(b.dataset.stage) !== -1);
@@ -4128,88 +4357,170 @@ function loadReactivationScreen(){
         : ('Fora do horário comercial (' + String(d.currentHourBRT).padStart(2,'0') + 'h BRT)');
       hp.className = 'pill ' + (d.withinBusinessHours ? 'pill-ok' : 'pill-warn');
     }
-    var elig = Array.isArray(d.eligibleToEnter) ? d.eligibleToEnter : [];
-    if($('rx-elig-cnt')) $('rx-elig-cnt').textContent = String(elig.length);
-    var btnMoveAll = $('rx-btn-move-all');
-    if(btnMoveAll) btnMoveAll.disabled = elig.length === 0;
-    var eligBox = $('rx-elig-list');
-    if(eligBox){
-      if(!elig.length){
-        eligBox.innerHTML = '<div class="empty-note" style="padding:16px">Nenhum lead elegível para entrar agora.</div>';
-      } else {
-        eligBox.innerHTML = elig.map(function(l){
-          var curLabel = ((KANBAN_COLS.find(function(x){ return x.id === l.kanbanStage; }) || {}).label) || l.kanbanStage;
-          return '<div class="rx-lead-row">' +
-            '<div class="rx-lead-info">' +
-              '<div class="rx-lead-name">' + esc(l.push_name || prettyPhone(l.phone_number)) + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + '</div>' +
-              '<div class="rx-lead-meta">Etapa atual: <strong>' + esc(curLabel) + '</strong> · Sem resposta há ' + esc(String(l.hoursSinceLastMsg || 1)) + 'h · <span class="rx-sched-pill">⏰ 1ª msg: ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
-            '</div>' +
-            '<div style="display:flex;gap:6px">' +
-              '<button type="button" class="btn btn-brand btn-sm rx-move-one" data-phone="' + esc(l.phone_number) + '">Mover agora</button>' +
-              '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Ver chat</button>' +
-            '</div>' +
-          '</div>';
-        }).join('');
-        eligBox.querySelectorAll('.rx-move-one').forEach(function(btn){
-          btn.addEventListener('click', function(){
-            api('/admin/reactivation/move-eligible', { method: 'POST', body: { phone: btn.dataset.phone } }).then(function(r){
-              if(r && r.ok){ showToast('Lead movido para Tentativa de Contato!', 'ok'); loadReactivationScreen(); loadKanban(); }
-            });
-          });
-        });
-        eligBox.querySelectorAll('.rx-open-lead').forEach(function(btn){
-          btn.addEventListener('click', function(){ openLeadModal(btn.dataset.phone, false); });
-        });
-      }
-    }
 
-    var leads = Array.isArray(d.inAttemptLeads) ? d.inAttemptLeads : [];
-    if($('rx-leads-cnt')) $('rx-leads-cnt').textContent = String(leads.length);
-    var rxBadge = $('nav-reactivation-badge');
-    if(rxBadge){ rxBadge.textContent = String(leads.length); rxBadge.classList.toggle('show', leads.length > 0); }
-    var box = $('rx-leads-list');
-    if(box){
-      if(!leads.length){
-        box.innerHTML = '<div class="empty-note" style="padding:18px">Nenhum lead em Tentativa de Contato no momento.</div>';
-      } else {
-        box.innerHTML = leads.map(function(l){
-          var prevLabel = ((KANBAN_COLS.find(function(x){ return x.id === l.previousStage; }) || {}).label) || 'Novo Lead';
-          var maxA = c.reactivationMaxAttempts || 3;
-          var histHtml = '';
-          var sentHist = Array.isArray(l.history) ? l.history.filter(function(h){ return h && h.event_type === 'attempt_sent'; }) : [];
-          if(sentHist.length){
-            histHtml = '<div class="rx-hist-inline">' + sentHist.slice(0, 3).map(formatRxHistItem).join('') + '</div>';
-          }
-          return '<div class="rx-lead-row is-col">' +
-            '<div class="rx-lead-top">' +
-              '<div class="rx-lead-info">' +
-                '<div class="rx-lead-name">' + esc(l.push_name || prettyPhone(l.phone_number)) + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + '</div>' +
-                '<div class="rx-lead-meta">Parou em: <strong>' + esc(prevLabel) + '</strong> · Tentativas: ' + l.attempts + '/' + maxA + (l.quoteTotal != null ? ' · ' + fmtBRL(l.quoteTotal) : '') + ' · <span class="rx-sched-pill">⏰ ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
-              '</div>' +
-              '<div style="display:flex;gap:6px;flex-shrink:0">' +
-                '<button type="button" class="btn btn-ghost btn-sm rx-restore-lead" data-phone="' + esc(l.phone_number) + '" title="Devolver para a etapa onde parou">Devolver</button>' +
-                '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Abrir conversa</button>' +
-              '</div>' +
-            '</div>' +
-            histHtml +
-          '</div>';
-        }).join('');
-        box.querySelectorAll('.rx-open-lead').forEach(function(btn){
-          btn.addEventListener('click', function(){
-            openLeadModal(btn.dataset.phone, false);
-          });
-        });
-        box.querySelectorAll('.rx-restore-lead').forEach(function(btn){
-          btn.addEventListener('click', function(){
-            api('/admin/reactivation/restore/' + encodeURIComponent(btn.dataset.phone), { method: 'POST' }).then(function(r){
-              if(r && r.ok){ showToast('Lead devolvido para a jornada!', 'ok'); loadReactivationScreen(); loadKanban(); }
-            });
-          });
-        });
-      }
-    }
+    window.__rxLastData = d;
+    renderReactivationKpisAndLists(d);
   });
 }
+
+var rxActiveTrack = 'all';
+
+function renderReactivationKpisAndLists(d){
+  if(!d) return;
+  var c = d.config || {};
+  var maxA = c.reactivationMaxAttempts || 3;
+  var elig = Array.isArray(d.eligibleToEnter) ? d.eligibleToEnter : [];
+  var leads = Array.isArray(d.inAttemptLeads) ? d.inAttemptLeads : [];
+
+  var isQuoteLead = function(l){ return l && (l.previousStage === 'cotacao' || l.kanbanStage === 'cotacao'); };
+  var contactLeads = leads.filter(function(l){ return !isQuoteLead(l); });
+  var quoteLeads = leads.filter(isQuoteLead);
+  var quoteSum = quoteLeads.reduce(function(acc, l){ return acc + (Number(l.quoteTotal) || 0); }, 0);
+  var eligContact = elig.filter(function(l){ return !isQuoteLead(l); }).length;
+  var eligQuote = elig.filter(isQuoteLead).length;
+
+  if($('rx-kpi-contact')) $('rx-kpi-contact').textContent = String(contactLeads.length);
+  if($('rx-kpi-contact-sub')) $('rx-kpi-contact-sub').textContent = eligContact > 0 ? ('+' + eligContact + ' elegível(is) para entrar') : 'Novo Lead / Qualificação';
+  if($('rx-kpi-quote')) $('rx-kpi-quote').textContent = String(quoteLeads.length);
+  if($('rx-kpi-quote-sub')) $('rx-kpi-quote-sub').textContent = (quoteSum > 0 ? fmtBRL(quoteSum) + ' em aberto' : 'Sem valor em aberto') + (eligQuote > 0 ? (' · +' + eligQuote + ' elegível') : '');
+  if($('rx-kpi-elig')) $('rx-kpi-elig').textContent = String(elig.length);
+  if($('rx-kpi-elig-sub')) $('rx-kpi-elig-sub').textContent = elig.length ? (eligContact + ' contato · ' + eligQuote + ' cotação') : 'Nenhum pendente agora';
+  if($('rx-kpi-status')){
+    var stTxt = !c.reactivationEnabled ? 'Pausado' : (c.reactivationSendMessages ? 'Ativo · Enviando' : 'Ativo · Só organiza');
+    $('rx-kpi-status').textContent = stTxt;
+    if($('rx-kpi-status-sub')) $('rx-kpi-status-sub').textContent = (c.reactivationUseAi !== false ? 'IA contextual ligada' : 'Templates fixos') + ' · ' + (c.reactivationStartHour ?? 9) + 'h–' + (c.reactivationEndHour ?? 19) + 'h';
+    if($('rx-kpi-status-dot')) $('rx-kpi-status-dot').className = 'rx-kpi-dot ' + (!c.reactivationEnabled ? 'is-off' : (c.reactivationSendMessages ? 'is-on' : 'is-elig'));
+  }
+
+  document.querySelectorAll('#rx-track-pills .rx-track-pill').forEach(function(p){
+    var tr = p.dataset.track;
+    p.classList.toggle('active', tr === rxActiveTrack);
+    if(tr === 'all') p.textContent = 'Todas as trilhas (' + (leads.length + elig.length) + ')';
+    else if(tr === 'contact') p.textContent = 'Tentativa de Contato (' + (contactLeads.length + eligContact) + ')';
+    else if(tr === 'quote') p.textContent = 'Follow-up de Cotação (' + (quoteLeads.length + eligQuote) + ')';
+  });
+
+  if($('rx-elig-cnt')) $('rx-elig-cnt').textContent = String(elig.length);
+  var btnMoveAll = $('rx-btn-move-all');
+  if(btnMoveAll) btnMoveAll.disabled = elig.length === 0;
+
+  var filteredElig = elig.filter(function(l){
+    if(rxActiveTrack === 'quote') return isQuoteLead(l);
+    if(rxActiveTrack === 'contact') return !isQuoteLead(l);
+    return true;
+  });
+  var eligBox = $('rx-elig-list');
+  if(eligBox){
+    if(!filteredElig.length){
+      eligBox.innerHTML = '<div class="empty-note" style="padding:16px">Nenhum lead elegível nesta trilha agora.</div>';
+    } else {
+      eligBox.innerHTML = filteredElig.map(function(l){
+        var isQ = isQuoteLead(l);
+        var curLabel = ((KANBAN_COLS.find(function(x){ return x.id === l.kanbanStage; }) || {}).label) || l.kanbanStage;
+        var trackBadge = isQ
+          ? '<span class="rx-track-badge is-quote">Follow-up Cotação</span>'
+          : '<span class="rx-track-badge is-contact">Tentativa de Contato</span>';
+        return '<div class="rx-lead-row">' +
+          '<div class="rx-lead-info">' +
+            '<div class="rx-lead-name">' + trackBadge + ' ' + esc(l.push_name || prettyPhone(l.phone_number)) + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + '</div>' +
+            '<div class="rx-lead-meta">Etapa atual: <strong>' + esc(curLabel) + '</strong> · Sem resposta há ' + esc(String(l.hoursSinceLastMsg || 1)) + 'h · <span class="rx-sched-pill">⏰ 1ª msg: ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
+          '</div>' +
+          '<div style="display:flex;gap:6px;flex-shrink:0">' +
+            '<button type="button" class="btn btn-brand btn-sm rx-move-one" data-phone="' + esc(l.phone_number) + '">Mover agora</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Ver chat</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+      eligBox.querySelectorAll('.rx-move-one').forEach(function(btn){
+        btn.addEventListener('click', function(){
+          api('/admin/reactivation/move-eligible', { method: 'POST', body: { phone: btn.dataset.phone } }).then(function(r){
+            if(r && r.ok){ showToast('Lead movido para a cadência!', 'ok'); loadReactivationScreen(); loadKanban(); }
+          });
+        });
+      });
+      eligBox.querySelectorAll('.rx-open-lead').forEach(function(btn){
+        btn.addEventListener('click', function(){ openLeadModal(btn.dataset.phone, false); });
+      });
+    }
+  }
+
+  if($('rx-leads-cnt')) $('rx-leads-cnt').textContent = String(leads.length);
+  var rxBadge = $('nav-reactivation-badge');
+  if(rxBadge){ rxBadge.textContent = String(leads.length); rxBadge.classList.toggle('show', leads.length > 0); }
+
+  var filteredLeads = leads.filter(function(l){
+    if(rxActiveTrack === 'quote') return isQuoteLead(l);
+    if(rxActiveTrack === 'contact') return !isQuoteLead(l);
+    return true;
+  });
+  var box = $('rx-leads-list');
+  if(box){
+    if(!filteredLeads.length){
+      box.innerHTML = '<div class="empty-note" style="padding:18px">Nenhum lead em andamento nesta trilha no momento.</div>';
+    } else {
+      box.innerHTML = filteredLeads.map(function(l){
+        var isQ = isQuoteLead(l);
+        var prevLabel = ((KANBAN_COLS.find(function(x){ return x.id === l.previousStage; }) || {}).label) || 'Novo Lead';
+        var trackBadge = isQ
+          ? '<span class="rx-track-badge is-quote">Follow-up Cotação</span>'
+          : '<span class="rx-track-badge is-contact">Tentativa de Contato</span>';
+        var stepsHtml = '<span class="rx-steps" title="Tentativas enviadas: ' + l.attempts + ' de ' + maxA + '">';
+        for(var s = 1; s <= maxA; s++){
+          stepsHtml += '<span class="rx-step-dot' + (s <= l.attempts ? ' done' : '') + '"></span>';
+        }
+        stepsHtml += '<span class="rx-step-txt">' + l.attempts + '/' + maxA + '</span></span>';
+
+        var histHtml = '';
+        var sentHist = Array.isArray(l.history) ? l.history.filter(function(h){ return h && h.event_type === 'attempt_sent'; }) : [];
+        if(sentHist.length){
+          histHtml = '<div class="rx-hist-inline">' + sentHist.slice(0, 3).map(formatRxHistItem).join('') + '</div>';
+        }
+        return '<div class="rx-lead-row is-col">' +
+          '<div class="rx-lead-top">' +
+            '<div class="rx-lead-info">' +
+              '<div class="rx-lead-name">' + trackBadge + ' ' + esc(l.push_name || prettyPhone(l.phone_number)) + (l.room ? ' <span class="rx-suite-tag">Suíte ' + esc(l.room) + '</span>' : '') + (l.quoteTotal != null ? ' <span class="rx-price-tag">' + fmtBRL(l.quoteTotal) + '</span>' : '') + '</div>' +
+              '<div class="rx-lead-meta">Parou em: <strong>' + esc(prevLabel) + '</strong> · ' + stepsHtml + ' · <span class="rx-sched-pill">⏰ ' + esc(l.nextScheduledLabel || '—') + '</span></div>' +
+            '</div>' +
+            '<div style="display:flex;gap:6px;flex-shrink:0">' +
+              '<button type="button" class="btn btn-ghost btn-sm rx-restore-lead" data-phone="' + esc(l.phone_number) + '" title="Devolver para a etapa onde parou">Devolver</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm rx-open-lead" data-phone="' + esc(l.phone_number) + '">Abrir conversa</button>' +
+            '</div>' +
+          '</div>' +
+          histHtml +
+        '</div>';
+      }).join('');
+      box.querySelectorAll('.rx-open-lead').forEach(function(btn){
+        btn.addEventListener('click', function(){
+          openLeadModal(btn.dataset.phone, false);
+        });
+      });
+      box.querySelectorAll('.rx-restore-lead').forEach(function(btn){
+        btn.addEventListener('click', function(){
+          api('/admin/reactivation/restore/' + encodeURIComponent(btn.dataset.phone), { method: 'POST' }).then(function(r){
+            if(r && r.ok){ showToast('Lead devolvido para a jornada!', 'ok'); loadReactivationScreen(); loadKanban(); }
+          });
+        });
+      });
+    }
+  }
+}
+
+document.querySelectorAll('#rx-main-tabs .rx-main-tab').forEach(function(tab){
+  tab.addEventListener('click', function(){
+    var target = tab.dataset.rxtab || 'queue';
+    document.querySelectorAll('#rx-main-tabs .rx-main-tab').forEach(function(t){ t.classList.toggle('active', t === tab); });
+    document.querySelectorAll('#view-reactivation .rx-pane').forEach(function(p){ p.classList.toggle('active', p.id === 'rx-pane-' + target); });
+  });
+});
+document.querySelectorAll('#rx-track-pills .rx-track-pill').forEach(function(pill){
+  pill.addEventListener('click', function(){
+    rxActiveTrack = pill.dataset.track || 'all';
+    if(window.__rxLastData) renderReactivationKpisAndLists(window.__rxLastData);
+  });
+});
+document.querySelectorAll('.rx-save-trigger').forEach(function(b){
+  b.addEventListener('click', function(){ if($('rx-btn-save')) $('rx-btn-save').click(); });
+});
 
 document.querySelectorAll('#rx-days .rx-day-btn').forEach(function(btn){
   btn.addEventListener('click', function(){ btn.classList.toggle('active'); });
@@ -4271,6 +4582,9 @@ if($('rx-btn-save')) $('rx-btn-save').addEventListener('click', function(){
     reactivationMessage1: ($('rx-msg-1').value || '').trim(),
     reactivationMessage2: ($('rx-msg-2').value || '').trim(),
     reactivationMessage3: ($('rx-msg-3').value || '').trim(),
+    reactivationQuoteMessage1: ($('rx-qmsg-1') && $('rx-qmsg-1').value || '').trim(),
+    reactivationQuoteMessage2: ($('rx-qmsg-2') && $('rx-qmsg-2').value || '').trim(),
+    reactivationQuoteMessage3: ($('rx-qmsg-3') && $('rx-qmsg-3').value || '').trim(),
   };
   api('/admin/reactivation/config', { method: 'POST', body: payload }).then(function(r){
     if(r && r.ok){ showToast('Configurações de reativação salvas!', 'ok'); loadReactivationScreen(); }
@@ -4653,6 +4967,15 @@ function renderModalFolio(state, humanTakeover){
   $('lm-stage-select').value=(state&&state.kanbanStage)?state.kanbanStage:'';
   if(document.activeElement !== $('lm-notes')) $('lm-notes').value=(state&&state.notes)?state.notes:'';
   var fSt = computeLeadFunnelStage(state, humanTakeover);
+  var stayBox = $('lm-stay-box');
+  if(stayBox){
+    var showStay = (fSt.id === 'hospedes' || fSt.id === 'confirmada' || !!(state && state.stayStatus));
+    stayBox.style.display = showStay ? 'block' : 'none';
+    var curStay = (state && state.stayStatus) ? state.stayStatus : '';
+    stayBox.querySelectorAll('.stay-opt').forEach(function(b){
+      b.classList.toggle('active', (b.dataset.stay || '') === curStay);
+    });
+  }
   var lmPill = $('lm-funnel-pill');
   if(lmPill){
     var colInfo = (KANBAN_COLS.find(function(c){ return c.id === fSt.id; }) || { label: 'Novo Lead' });
@@ -4697,6 +5020,20 @@ function openLeadModal(phone, humanTakeover){
   $('lm-avatar').innerHTML = waAvatarInner(phone);
   $('lm-name').textContent = pushName || prettyPhone(phone);
   $('lm-phone').textContent = pushName ? prettyPhone(phone) : phone;
+  var scBox = $('lm-score-box');
+  if(scBox){
+    var cl = kbMatch && kbMatch.closing;
+    if(cl && cl.score != null){
+      var lvl = cl.level || (cl.score >= 70 ? 'hot' : (cl.score >= 40 ? 'warm' : 'cold'));
+      scBox.style.display = 'block';
+      scBox.className = 'lm-score-box is-' + lvl;
+      if($('lm-score-val')) $('lm-score-val').textContent = cl.score + '%';
+      if($('lm-score-fill')) $('lm-score-fill').style.width = cl.score + '%';
+      if($('lm-score-factors')) $('lm-score-factors').textContent = Array.isArray(cl.factors) && cl.factors.length ? cl.factors.join(' · ') : '';
+    } else {
+      scBox.style.display = 'none';
+    }
+  }
   syncLmModeBtns(modalLeadHuman);
   $('lm-reply').value = '';
   $('lm-reply').placeholder = 'Responder para ' + (pushName || prettyPhone(phone)) + '...';
@@ -4817,6 +5154,8 @@ $('lm-stage-select').addEventListener('change', function(){
   var st = this.value || null;
   api('/admin/conversations/' + encodeURIComponent(modalLeadPhone) + '/stage', {method:'POST', body:{stage:st}}).then(function(r){
     if(r && r.ok){
+      if(modalLeadState) modalLeadState.kanbanStage = st;
+      if($('lm-stay-box')) $('lm-stay-box').style.display = (st === 'hospedes' || st === 'confirmada' || (modalLeadState && modalLeadState.stayStatus)) ? 'block' : 'none';
       modalLeadHuman = !!r.aiPaused;
       syncLmModeBtns(modalLeadHuman);
       var lmPill = $('lm-funnel-pill');
@@ -4828,6 +5167,24 @@ $('lm-stage-select').addEventListener('change', function(){
       showToast(r.aiPaused ? 'Etapa atualizada · IA pausada' : 'Etapa atualizada · IA ativa', 'ok');
       loadKanban(); loadConversations();
     }
+  });
+});
+if($('lm-stay-group')) $('lm-stay-group').querySelectorAll('.stay-opt').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    if(!modalLeadPhone) return;
+    var val = btn.dataset.stay || null;
+    api('/admin/conversations/' + encodeURIComponent(modalLeadPhone) + '/stay-status', { method: 'POST', body: { stayStatus: val } }).then(function(r){
+      if(r && r.ok){
+        if(modalLeadState) modalLeadState.stayStatus = val;
+        $('lm-stay-group').querySelectorAll('.stay-opt').forEach(function(b){
+          b.classList.toggle('active', (b.dataset.stay || '') === (val || ''));
+        });
+        showToast('Status da estadia atualizado!', 'ok');
+        loadKanban();
+      } else {
+        showToast((r && r.error) || 'Falha ao atualizar status da estadia', 'error');
+      }
+    });
   });
 });
 $('lm-save-notes').addEventListener('click', function(){
