@@ -7,7 +7,7 @@
 
 const SPANISH_EXCLUSIVE_CHARS = /[¿¡ñÑ]/;
 
-// Palavras/expressões fortemente características do espanhol (raríssimas ou inexistentes em PT)
+// Palavras/expressões fortemente características do espanhol (SEM sobreposição com português!)
 const SPANISH_STRONG_WORDS = [
   /\bhola\b/i,
   /\bbuenos\s+d[ií]as\b/i,
@@ -22,7 +22,7 @@ const SPANISH_STRONG_WORDS = [
   /\bhospedaje\b/i,
   /\balojamiento\b/i,
   /\bnoches?\b/i,
-  /\bni[nñ][oa]s?\b/i,
+  /\bniñ[oa]s?\b/i,
   /\bpareja\b/i,
   /\bcu[aá]nt[oa]s?\b/i,
   /\bprecio[s]?\b/i,
@@ -30,7 +30,7 @@ const SPANISH_STRONG_WORDS = [
   /\bmascotas?\b/i,
   /\bperro[s]?\b/i,
   /\bestacionamiento\b/i,
-  /\bfechas?\b/i,
+  /\b(?:las|estas|esas|otras|qu[eé]|que|mis|sus)\s+fechas\b/i,
   /\benero\b/i,
   /\bfebrero\b/i,
   /\bmarzo\b/i,
@@ -48,17 +48,16 @@ const SPANISH_STRONG_WORDS = [
   /\btienen\b/i,
   /\btienes\b/i,
   /\bpodr[ií]a(?:mos)?\b/i,
-  /\bquer[ií]a(?:mos)?\b/i,
+  /\bquería(?:mos)?\b/i,
   /\bestoy\s+buscando\b/i,
   /\bestamos\s+buscando\b/i,
-  /\bviajamos\b/i,
   /\bllegada\b/i,
   /\bsalida\b/i,
   /\bd[oó]nde\b/i,
   /\bpersonas?\b/i,
-  /\ba[nñ]os\b/i,
+  /\baños\b/i,
   /\bhijos?\b/i,
-  /\bchicos?\b/i,
+  /\b(?:los|dos|tres|con)\s+chicos\b/i,
   /\bhay\s+(?:lugar|disponib|habitaci|vaga)/i,
   /\bme\s+gustar[ií]a\b/i,
   /\bpor\s+noche\b/i,
@@ -72,6 +71,10 @@ const PORTUGUESE_STRONG_WORDS = [
   /\bn[aã]o\b/i,
   /\bdi[aá]rias?\b/i,
   /\bcrian[cç]as?\b/i,
+  /\banos\b/i,
+  /\bfilh[oa]s?\b/i,
+  /\bcasal\b/i,
+  /\bqueria\b/i,
   /\bjaneiro\b/i,
   /\bfevereiro\b/i,
   /\bmar[cç]o\b/i,
@@ -90,13 +93,31 @@ const PORTUGUESE_STRONG_WORDS = [
   /\bpessoas?\b/i,
   /\bsu[ií]tes?\b/i,
   /\bdisponibilidade\b/i,
+  /\bvagas?\b/i,
+  /\bpre[cç]os?\b/i,
   /\btudo\s+bem\b/i,
   /\bbom\s+dia\b/i,
   /\bboa\s+tarde\b/i,
   /\bboa\s+noite\b/i,
 ];
 
-function detectSpanish(text) {
+/**
+ * Identifica se o telefone WhatsApp pertence ao Brasil (DDI +55 + DDD + 8 ou 9 dígitos).
+ */
+function isBrazilianPhone(phoneNumber) {
+  const digits = String(phoneNumber || '').replace(/\D/g, '');
+  return /^55[1-9]\d{9,10}$/.test(digits);
+}
+
+/**
+ * Detecta se a mensagem está em espanhol.
+ * Trava de segurança por DDI:
+ * - Para números do Brasil (+55), exige evidência forte e inequívoca (esScore >= 3 e zero sinais de PT)
+ *   para evitar falsos positivos em brasileiros.
+ * - Para números estrangeiros (não +55, ex.: +54 Argentina, +598 Uruguai, +56 Chile),
+ *   ativa com esScore >= 1 e esScore > ptScore.
+ */
+function detectSpanish(text, options = {}) {
   if (!text || typeof text !== 'string') return false;
   const trimmed = text.trim();
   if (trimmed.length < 2) return false;
@@ -110,6 +131,11 @@ function detectSpanish(text) {
   }
   for (const re of PORTUGUESE_STRONG_WORDS) {
     if (re.test(trimmed)) ptScore += 1;
+  }
+
+  const phone = typeof options === 'string' ? options : (options && options.phoneNumber);
+  if (phone && isBrazilianPhone(phone)) {
+    return esScore >= 3 && ptScore === 0;
   }
 
   return esScore >= 1 && esScore > ptScore;
@@ -185,6 +211,7 @@ function buildLanguageSystemDirective(lang) {
 }
 
 module.exports = {
+  isBrazilianPhone,
   detectSpanish,
   parseLanguageChoice,
   detectExplicitLanguageSwitch,

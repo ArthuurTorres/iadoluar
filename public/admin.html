@@ -1433,21 +1433,26 @@
       </div>
     </div>
 
-    <!-- ==================== 2C. RELATÓRIOS IA (INCIDENTES) ==================== -->
+    <!-- ==================== 2C. RELATÓRIOS IA (INCIDENTES + ANOTAÇÕES DA EQUIPE) ==================== -->
     <div id="view-incidents" class="screen">
       <div class="stage-head">
         <div>
           <h1>Relatórios de Aprimoramento da IA</h1>
-          <p class="stage-sub">Gerados automaticamente sempre que a IA detecta loop, erro técnico, bloqueio ou dúvida sem resposta — com lead movido para Revisão IA.</p>
+          <p class="stage-sub">Incidentes automáticos da IA (loops, bloqueios, erros) e todas as anotações feitas pela equipe nos leads para correção de bugs e melhorias.</p>
         </div>
         <div class="stage-actions">
           <button class="btn btn-ghost btn-sm" id="btn-refresh-incidents"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
         </div>
       </div>
-      <div class="toolbar" style="margin-bottom:16px">
+      <div class="toolbar" style="margin-bottom:12px;flex-wrap:wrap;gap:8px;align-items:center">
         <button class="chip active" data-inc-filter="open">Abertos</button>
         <button class="chip" data-inc-filter="resolved">Resolvidos</button>
         <button class="chip" data-inc-filter="all">Todos</button>
+        <span style="width:1px;height:18px;background:var(--line);margin:0 4px"></span>
+        <button class="chip active" data-inc-type="all">Todos os tipos</button>
+        <button class="chip" data-inc-type="anotacao_equipe">📝 Anotações da equipe</button>
+        <button class="chip" data-inc-type="auto">🤖 Automáticos IA</button>
+        <span id="inc-summary" style="margin-left:auto;font-size:12px;color:var(--ink-3)"></span>
       </div>
       <div id="incidents-list" class="inc-list"><div class="empty-note">Carregando relatórios...</div></div>
     </div>
@@ -4719,7 +4724,11 @@ if($('btn-save-notes')) $('btn-save-notes').addEventListener('click', function()
   if(!currentConversation) return;
   var btn=this; btn.disabled=true;
   api('/admin/conversations/'+encodeURIComponent(currentConversation)+'/notes', {method:'POST', body:{notes:$('folio-notes').value}}).then(function(r){
-    if(r&&r.ok){ showToast('Anotação salva','ok'); loadKanban(); }
+    if(r&&r.ok){
+      showToast(r.incidentRecorded ? 'Anotação salva e enviada ao Relatório IA' : 'Anotação salva','ok');
+      loadKanban();
+      loadIncidents();
+    }
     else{ showToast('Falha ao salvar anotação','error'); }
   }).finally(function(){ btn.disabled=false; });
 });
@@ -5223,7 +5232,11 @@ if($('lm-stay-group')) $('lm-stay-group').querySelectorAll('.stay-opt').forEach(
 $('lm-save-notes').addEventListener('click', function(){
   if(!modalLeadPhone) return;
   api('/admin/conversations/' + encodeURIComponent(modalLeadPhone) + '/notes', {method:'POST', body:{notes:$('lm-notes').value}}).then(function(r){
-    if(r && r.ok){ showToast('Anotação salva', 'ok'); loadKanban(); }
+    if(r && r.ok){
+      showToast(r.incidentRecorded ? 'Anotação salva e enviada ao Relatório IA' : 'Anotação salva', 'ok');
+      loadKanban();
+      loadIncidents();
+    }
   });
 });
 $('lm-copy').addEventListener('click', function(){
@@ -5244,9 +5257,11 @@ $('lm-send').addEventListener('click', function(){
 });
 $('lm-reply').addEventListener('keydown', function(e){ if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); $('lm-send').click(); } });
 
-// RELATÓRIOS IA (INCIDENTES AUTOMÁTICOS)
+// RELATÓRIOS IA (INCIDENTES AUTOMÁTICOS + ANOTAÇÕES DA EQUIPE)
 var incFilter = 'open';
+var incTypeFilter = 'all';
 var INC_LABELS = {
+  anotacao_equipe: '📝 Anotação da equipe',
   loop_detectado: 'Loop detectado',
   erro_llm: 'Erro na LLM',
   erro_hospedinn: 'Erro na HospedInn',
@@ -5264,14 +5279,24 @@ function updateIncidentsBadge(count){
 }
 
 function loadIncidents(){
-  var q = incFilter === 'all' ? '' : ('?status=' + incFilter);
+  var params = [];
+  if(incFilter !== 'all') params.push('status=' + encodeURIComponent(incFilter));
+  if(incTypeFilter !== 'all') params.push('type=' + encodeURIComponent(incTypeFilter));
+  var q = params.length ? ('?' + params.join('&')) : '';
   api('/admin/incidents' + q).then(function(d){
     if(!d) return;
     updateIncidentsBadge(d.openCount || 0);
+    var sumEl = $('inc-summary');
+    if(sumEl){
+      var tot = d.openCount || 0;
+      var nNotes = d.openNotesCount || 0;
+      var nAuto = d.openAutoCount || 0;
+      sumEl.textContent = tot + ' aberto(s) · ' + nNotes + ' anotação(ões) da equipe · ' + nAuto + ' automático(s)';
+    }
     var box = $('incidents-list'); if(!box) return;
     var list = d.incidents || [];
     if(!list.length){
-      box.innerHTML = '<div class="card empty-note">Nenhum relatório ' + (incFilter === 'open' ? 'em aberto — a IA está operando sem incidentes!' : 'neste filtro.') + '</div>';
+      box.innerHTML = '<div class="card empty-note">Nenhum relatório ' + (incFilter === 'open' ? 'em aberto neste filtro.' : 'neste filtro.') + '</div>';
       return;
     }
     box.innerHTML = '';
@@ -5280,15 +5305,18 @@ function loadIncidents(){
       el.className = 'inc-card' + (inc.status === 'resolved' ? ' resolved' : '');
       var lbl = INC_LABELS[inc.incidentType] || inc.incidentType;
       var isRes = inc.status === 'resolved';
+      var isHumanNote = inc.incidentType === 'anotacao_equipe';
+      var pillCls = isRes ? 'pill-ok' : (isHumanNote ? 'pill-warn' : 'pill-danger');
+      var guestLabel = (inc.pushName ? esc(inc.pushName) + ' · ' : '') + prettyPhone(inc.phoneNumber);
       el.innerHTML = '<div class="inc-head">' +
-        '<span class="pill ' + (isRes ? 'pill-ok' : 'pill-danger') + '">' + esc(lbl) + '</span>' +
-        '<span class="inc-phone">' + prettyPhone(inc.phoneNumber) + '</span>' +
+        '<span class="pill ' + pillCls + '">' + esc(lbl) + '</span>' +
+        '<span class="inc-phone">' + guestLabel + '</span>' +
         '<span class="inc-date">#' + inc.id + ' · ' + fmtDate(inc.createdAt) + '</span>' +
         '</div>' +
-        '<div class="inc-reason">' + esc(inc.reason) + '</div>' +
+        '<div class="inc-reason">' + (isHumanNote ? '<strong>Anotação:</strong> ' : '') + esc(inc.reason) + '</div>' +
         '<div class="inc-grid">' +
-          '<div class="inc-box"><span class="inc-box-lbl">Mensagem do hóspede</span>' + esc(inc.userMessage || '—') + '</div>' +
-          '<div class="inc-box"><span class="inc-box-lbl">Resposta da IA / Bloqueio</span>' + esc(inc.aiReply || '—') + '</div>' +
+          '<div class="inc-box"><span class="inc-box-lbl">Última mensagem do hóspede</span>' + esc(inc.userMessage || '—') + '</div>' +
+          '<div class="inc-box"><span class="inc-box-lbl">Última resposta da IA / Bloqueio</span>' + esc(inc.aiReply || '—') + '</div>' +
         '</div>' +
         (inc.suggestion ? '<div class="inc-sug"><strong>Sugestão de melhoria:</strong> ' + esc(inc.suggestion) + '</div>' : '') +
         '<div class="inc-actions">' +
@@ -5300,9 +5328,9 @@ function loadIncidents(){
       el.querySelector('.inc-copy').addEventListener('click', function(){
         var md = [
           '### Report IA #' + inc.id + ' — ' + lbl,
-          '- **Hóspede:** ' + prettyPhone(inc.phoneNumber),
+          '- **Hóspede:** ' + (inc.pushName ? inc.pushName + ' (' + prettyPhone(inc.phoneNumber) + ')' : prettyPhone(inc.phoneNumber)),
           '- **Data:** ' + fmtDate(inc.createdAt),
-          '- **Motivo:** ' + inc.reason,
+          '- **' + (isHumanNote ? 'Anotação da equipe' : 'Motivo') + ':** ' + inc.reason,
           '- **Mensagem do hóspede:** ' + (inc.userMessage || '—'),
           '- **Resposta da IA:** ' + (inc.aiReply || '—'),
           '- **Sugestão:** ' + (inc.suggestion || '—')
@@ -5326,6 +5354,12 @@ document.querySelectorAll('[data-inc-filter]').forEach(function(b){
   b.addEventListener('click', function(){
     document.querySelectorAll('[data-inc-filter]').forEach(function(x){ x.classList.remove('active'); });
     this.classList.add('active'); incFilter = this.dataset.incFilter; loadIncidents();
+  });
+});
+document.querySelectorAll('[data-inc-type]').forEach(function(b){
+  b.addEventListener('click', function(){
+    document.querySelectorAll('[data-inc-type]').forEach(function(x){ x.classList.remove('active'); });
+    this.classList.add('active'); incTypeFilter = this.dataset.incType; loadIncidents();
   });
 });
 if($('btn-refresh-incidents')) $('btn-refresh-incidents').addEventListener('click', function(){ loadIncidents(); showToast('Relatórios atualizados'); });
@@ -6525,6 +6559,9 @@ function connectAdminSse(){
     adminEventSource.addEventListener('tags_update', function(){
       if(window.AdminTags && window.AdminTags.load) window.AdminTags.load();
       if(modalLeadPhone) silentRefreshLeadModal();
+    });
+    adminEventSource.addEventListener('incidents_update', function(){
+      loadIncidents();
     });
     adminEventSource.addEventListener('status_update', function(ev){
       try {

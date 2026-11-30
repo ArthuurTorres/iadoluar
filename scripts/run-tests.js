@@ -24,6 +24,12 @@ const UNIT_TESTS = [
   'scripts/test-2c11-quote-before-handoff.js',
   'scripts/test-2c12-dates-and-quote-intent.js',
   'scripts/test-2c14-availability-persisted.js',
+  'scripts/test-soldout-holidays.js',
+  'scripts/test-language.js',
+  'scripts/test-bicudo-handoff-guard.js',
+  'scripts/test-clenilce-continuity.js',
+  'scripts/test-webhook-filter.js',
+  'scripts/test-lead-notes-report.js',
 ];
 
 let passed = 0;

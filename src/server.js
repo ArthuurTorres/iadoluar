@@ -37,6 +37,7 @@ const {
   setConversationNotes,
   getKanbanAndKpis,
   listAiIncidents,
+  recordLeadNoteIncident,
   resolveAiIncident,
   getAiMetrics,
   getAiSpentSince,
@@ -75,6 +76,7 @@ const {
 const promptHistory = require('./utils/promptHistory');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const { parseLines: parseLogLines, summarize: summarizeLogs, CATEGORIES: LOG_CATEGORIES } = require('./utils/logParser');
+const { shouldIgnoreWebhookMessage, isRealFallbackMediaMessage } = require('./utils/webhookFilter');
 
 // ── Descriptografia local via Baileys (fallback quando Evolution falha) ──
 async function decryptAudioLocally(audioMsg) {
@@ -484,6 +486,20 @@ const evolutionWebhookHandler = async (req, res) => {
       return;
     }
 
+    // Ignora reações com emoji (reactionMessage), mensagens de protocolo (apagar/editar/sync)
+    // e eventos de sistema do WhatsApp (tanto recebidos quanto fromMe), evitando contabilizar
+    // como "[mídia]", acordar a IA indevidamente ou pausar a IA em reação da equipe.
+    const ignoreCheck = shouldIgnoreWebhookMessage(data);
+    if (ignoreCheck.ignored) {
+      logInfo('[webhook] Ignoring non-conversational WhatsApp event', {
+        phoneNumber,
+        fromMe: !!key.fromMe,
+        reason: ignoreCheck.reason,
+        messageType: data.messageType || Object.keys(message).join(','),
+      });
+      return;
+    }
+
     // Detecta se a mensagem fromMe=true foi enviada pelo próprio bot ou por um atendente humano no celular/WhatsApp Web
     if (key.fromMe) {
       const outgoingText =
@@ -768,9 +784,17 @@ const evolutionWebhookHandler = async (req, res) => {
       broadcastAdminEvent('new_message', { phone: phoneNumber, pushName: data.pushName || '', preview: 'Figurinha' });
       logInfo('[webhook] Sticker received — saved for panel display, skipping AI reply', { phoneNumber, savedStkFile });
       return;
+    } else if (isRealFallbackMediaMessage(message)) {
+      // Mídia real sem handler dedicado (vídeo, localização, contato, visualização única)
+      const videoCaption = message.videoMessage?.caption || message.ephemeralMessage?.message?.videoMessage?.caption || '';
+      text = videoCaption ? `[Vídeo enviado pelo cliente — legenda: "${videoCaption}"]` : '[mídia]';
     } else {
-      // Other non-text message (video, etc.) — only if not audio/image/document/sticker
-      text = '[mídia]';
+      // Qualquer outro evento interno/desconhecido sem texto nem mídia real: ignora sem acordar a IA
+      logInfo('[webhook] Ignoring unsupported non-media payload (skipping AI)', {
+        phoneNumber,
+        messageType: data.messageType || Object.keys(message).join(','),
+      });
+      return;
     }
 
     if (!text) {
@@ -1467,15 +1491,33 @@ app.post('/admin/conversations/:phone/stage', (req, res) => {
   }
 });
 
-// Admin: save internal team notes on a guest reservation card
+// Admin: save internal team notes on a guest reservation card (and sync human notes to Relatórios IA)
 app.post('/admin/conversations/:phone/notes', (req, res) => {
   const phone = String(req.params.phone || '').replace(/\D/g, '');
   if (!/^\d{10,15}$/.test(phone)) {
     return res.status(400).json({ error: 'phone inválido' });
   }
   try {
+    const prevState = getState(phone) || {};
+    const prevNotes = prevState.notes || '';
     const updated = setConversationNotes(phone, (req.body && req.body.notes) || '');
-    res.json({ ok: true, phone, notes: updated.notes });
+    let incident = null;
+    try {
+      incident = recordLeadNoteIncident(phone, updated.notes, { prevNotes });
+      if (incident) {
+        broadcastAdminEvent('incidents_update', { phone, incidentId: incident.id, type: 'anotacao_equipe' });
+      }
+    } catch (incErr) {
+      logWarn('[admin] Falha opcional ao enviar anotação para Relatório IA', { phone, error: incErr.message });
+    }
+    res.json({
+      ok: true,
+      phone,
+      notes: updated.notes,
+      incidentRecorded: !!incident,
+      incidentId: incident ? incident.id : null,
+      incidentAction: incident ? incident.action : null,
+    });
   } catch (err) {
     logError('[admin] Falha ao salvar notas', err.message);
     res.status(500).json({ error: 'Falha ao salvar anotações.' });
@@ -1649,13 +1691,21 @@ app.delete('/admin/conversations/:phone/tags/:tagId', (req, res) => {
   }
 });
 
-// Admin: list automatic AI incident reports (loops, errors, hallucinations, uncertainty)
+// Admin: list AI incident reports (automatic + human team notes on leads)
 app.get('/admin/incidents', (req, res) => {
   try {
     const status = req.query.status === 'open' || req.query.status === 'resolved' ? req.query.status : null;
-    const incidents = listAiIncidents(status, 100);
-    const openCount = listAiIncidents('open', 200).length;
-    res.json({ incidents, openCount });
+    const type = req.query.type === 'anotacao_equipe' || req.query.type === 'auto' ? req.query.type : null;
+    const incidents = listAiIncidents(status, 200, type);
+    const allOpen = listAiIncidents('open', 500);
+    const openNotesCount = allOpen.filter((i) => i.incidentType === 'anotacao_equipe').length;
+    const openAutoCount = allOpen.length - openNotesCount;
+    res.json({
+      incidents,
+      openCount: allOpen.length,
+      openNotesCount,
+      openAutoCount,
+    });
   } catch (err) {
     logError('[admin] Falha ao listar incidentes da IA', err.message);
     res.status(500).json({ error: 'Falha ao carregar relatórios da IA.' });

@@ -295,6 +295,61 @@ function getDb() {
       }
       db.prepare('INSERT INTO schema_version (version) VALUES (19)').run();
     }
+    // Migration v20: tag padrão Ano Novo
+    const hasVersion20 = db.prepare('SELECT version FROM schema_version WHERE version = 20').get();
+    if (!hasVersion20) {
+      db.prepare('INSERT OR IGNORE INTO tags (name, color, category) VALUES (?, ?, ?)').run('Ano Novo', '#d97706', 'campanha');
+      db.prepare('INSERT INTO schema_version (version) VALUES (20)').run();
+    }
+    // Migration v21: sincroniza anotações humanas existentes dos leads para o Relatório IA (ai_incidents)
+    const hasVersion21 = db.prepare('SELECT version FROM schema_version WHERE version = 21').get();
+    if (!hasVersion21) {
+      try {
+        const notedLeads = db.prepare(`
+          SELECT phone_number, notes, push_name, kanban_stage, updated_at
+          FROM conversation_state
+          WHERE notes IS NOT NULL AND TRIM(notes) != ''
+        `).all();
+        const checkExisting = db.prepare("SELECT id FROM ai_incidents WHERE phone_number = ? AND incident_type = 'anotacao_equipe' LIMIT 1");
+        const insertInc = db.prepare(`
+          INSERT INTO ai_incidents (phone_number, incident_type, reason, user_message, ai_reply, suggestion, context_json, status, created_at)
+          VALUES (?, 'anotacao_equipe', ?, ?, ?, ?, ?, 'open', ?)
+        `);
+        const getLastMsg = db.prepare(`
+          SELECT role, content, timestamp
+          FROM conversations
+          WHERE phone_number = ?
+          ORDER BY id DESC
+          LIMIT 6
+        `);
+        for (const row of notedLeads) {
+          const humanNote = extractHumanNoteContent(row.notes);
+          if (!humanNote) continue;
+          if (checkExisting.get(row.phone_number)) continue;
+          const recentDesc = getLastMsg.all(row.phone_number);
+          const lastUser = recentDesc.find(m => m.role === 'user');
+          const lastAssistant = recentDesc.find(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]' && !/^\[AVAILABILITY_CHECK:/.test(m.content || ''));
+          const recent = recentDesc.reverse().map(m => ({ role: m.role, content: String(m.content || '').slice(0, 300), ts: m.timestamp }));
+          const ctx = JSON.stringify({
+            source: 'human_note_backfill',
+            pushName: row.push_name || '',
+            kanbanStage: row.kanban_stage || null,
+            fullNotes: String(row.notes || '').slice(0, 1000),
+            recent,
+          }).slice(0, 4000);
+          insertInc.run(
+            String(row.phone_number),
+            humanNote.slice(0, 1500),
+            String((lastUser && lastUser.content) || '').slice(0, 1000),
+            String((lastAssistant && lastAssistant.content) || '').slice(0, 1500),
+            'Anotação registrada pela equipe no lead — revisar possível erro/bug da IA ou ajuste no fluxo.',
+            ctx,
+            row.updated_at || new Date().toISOString()
+          );
+        }
+      } catch (_) { /* backfill opcional não deve bloquear abertura do banco */ }
+      db.prepare('INSERT INTO schema_version (version) VALUES (21)').run();
+    }
   }
   return db;
 }
@@ -1676,12 +1731,122 @@ function recordAiIncident({ phoneNumber, incidentType, reason, userMessage = '',
 }
 
 /**
- * Lists AI incident reports ordered newest first.
+ * Extrai apenas o texto escrito pela equipe humana em `conversation_state.notes`,
+ * ignorando linhas de marcadores automáticos do sistema ([Revisão IA · ...], [Carnaval 2027], [Réveillon 2026/2027]).
  */
-function listAiIncidents(statusFilter = null, limit = 100) {
-  const rows = statusFilter
-    ? getDb().prepare('SELECT * FROM ai_incidents WHERE status = ? ORDER BY id DESC LIMIT ?').all(statusFilter, limit)
-    : getDb().prepare('SELECT * FROM ai_incidents ORDER BY id DESC LIMIT ?').all(limit);
+function extractHumanNoteContent(notes) {
+  const raw = String(notes || '').trim();
+  if (!raw) return '';
+  const SYSTEM_NOTE_LINE_RE = /^\[(?:Revis[aã]o\s+IA\b|Carnaval\s+202\d|R[eé]veillon\s+202\d(?:\/202\d)?)\b/i;
+  const humanLines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !SYSTEM_NOTE_LINE_RE.test(l));
+  return humanLines.join('\n').trim();
+}
+
+/**
+ * Sincroniza uma anotação feita pela equipe humana no lead com o Relatório IA (`ai_incidents`).
+ * - Ignora notas vazias, apenas linhas automáticas ou sem alteração real no texto humano.
+ * - Se já houver um report `open` do tipo `anotacao_equipe` para esse lead, atualiza-o (evita duplicatas).
+ * - Caso contrário (ou se o anterior já foi resolvido), cria um novo report no Relatório IA.
+ */
+function recordLeadNoteIncident(phoneNumber, notes, { prevNotes = '' } = {}) {
+  const humanNote = extractHumanNoteContent(notes);
+  const prevHumanNote = extractHumanNoteContent(prevNotes);
+  if (!humanNote || humanNote === prevHumanNote) {
+    return null;
+  }
+
+  const db = getDb();
+  const st = getState(phoneNumber) || {};
+  const metaRow = db.prepare('SELECT push_name, kanban_stage FROM conversation_state WHERE phone_number = ?').get(phoneNumber);
+  const recentDesc = db.prepare(`
+    SELECT role, content, timestamp
+    FROM conversations
+    WHERE phone_number = ?
+    ORDER BY id DESC
+    LIMIT 6
+  `).all(phoneNumber);
+  const lastUser = recentDesc.find(m => m.role === 'user');
+  const lastAssistant = recentDesc.find(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]' && !/^\[AVAILABILITY_CHECK:/.test(m.content || ''));
+  const recent = recentDesc.slice().reverse().map(m => ({
+    role: m.role,
+    content: String(m.content || '').slice(0, 300),
+    ts: m.timestamp,
+  }));
+
+  const contextSnapshot = {
+    source: 'human_note',
+    pushName: (metaRow && metaRow.push_name) || '',
+    kanbanStage: (metaRow && metaRow.kanban_stage) || st.kanbanStage || null,
+    fullNotes: String(notes || '').slice(0, 1000),
+    recent,
+  };
+  const nowIso = new Date().toISOString();
+  const suggestion = 'Anotação registrada pela equipe no lead — revisar possível erro/bug da IA ou ajuste no fluxo.';
+
+  const existingOpen = db.prepare(`
+    SELECT id FROM ai_incidents
+    WHERE phone_number = ? AND incident_type = 'anotacao_equipe' AND status = 'open'
+    ORDER BY id DESC
+    LIMIT 1
+  `).get(String(phoneNumber));
+
+  if (existingOpen && existingOpen.id) {
+    db.prepare(`
+      UPDATE ai_incidents
+      SET reason = ?, user_message = ?, ai_reply = ?, suggestion = ?, context_json = ?, created_at = ?
+      WHERE id = ?
+    `).run(
+      humanNote.slice(0, 1500),
+      String((lastUser && lastUser.content) || '').slice(0, 1000),
+      String((lastAssistant && lastAssistant.content) || '').slice(0, 1500),
+      suggestion,
+      JSON.stringify(contextSnapshot).slice(0, 4000),
+      nowIso,
+      existingOpen.id
+    );
+    return { id: existingOpen.id, action: 'updated', createdAt: nowIso };
+  }
+
+  const created = recordAiIncident({
+    phoneNumber,
+    incidentType: 'anotacao_equipe',
+    reason: humanNote.slice(0, 1500),
+    userMessage: (lastUser && lastUser.content) || '',
+    aiReply: (lastAssistant && lastAssistant.content) || '',
+    suggestion,
+    contextSnapshot,
+  });
+  return { id: created.id, action: 'created', createdAt: created.createdAt };
+}
+
+/**
+ * Lists AI incident reports ordered newest first (with optional status and type filters).
+ */
+function listAiIncidents(statusFilter = null, limit = 100, typeFilter = null) {
+  const where = [];
+  const params = [];
+  if (statusFilter) {
+    where.push('i.status = ?');
+    params.push(statusFilter);
+  }
+  if (typeFilter === 'anotacao_equipe') {
+    where.push("i.incident_type = 'anotacao_equipe'");
+  } else if (typeFilter === 'auto') {
+    where.push("i.incident_type != 'anotacao_equipe'");
+  }
+  params.push(limit);
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const rows = getDb().prepare(`
+    SELECT i.*, cs.push_name AS lead_push_name
+    FROM ai_incidents i
+    LEFT JOIN conversation_state cs ON cs.phone_number = i.phone_number
+    ${whereSql}
+    ORDER BY i.id DESC
+    LIMIT ?
+  `).all(...params);
   return rows.map(r => {
     let context = null;
     if (r.context_json) {
@@ -1690,6 +1855,7 @@ function listAiIncidents(statusFilter = null, limit = 100) {
     return {
       id: r.id,
       phoneNumber: r.phone_number,
+      pushName: r.lead_push_name || (context && context.pushName) || '',
       incidentType: r.incident_type,
       reason: r.reason,
       userMessage: r.user_message || '',
@@ -1849,6 +2015,24 @@ function applyCarnavalTag(phoneNumber) {
     let tag = getDb().prepare('SELECT id, name, color, category FROM tags WHERE name = ? COLLATE NOCASE').get('Carnaval');
     if (!tag) {
       tag = createTag({ name: 'Carnaval', color: '#db2777', category: 'campanha' });
+    }
+    if (tag && tag.id) {
+      addConversationTag(phoneNumber, tag.id);
+    }
+    return tag || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Aplica automaticamente a etiqueta "Ano Novo" no lead (criando a tag se ainda não existir).
+ */
+function applyAnoNovoTag(phoneNumber) {
+  try {
+    let tag = getDb().prepare('SELECT id, name, color, category FROM tags WHERE name = ? COLLATE NOCASE').get('Ano Novo');
+    if (!tag) {
+      tag = createTag({ name: 'Ano Novo', color: '#d97706', category: 'campanha' });
     }
     if (tag && tag.id) {
       addConversationTag(phoneNumber, tag.id);
@@ -2438,6 +2622,8 @@ module.exports = {
   detectNoInterestMessage,
   getKanbanAndKpis,
   recordAiIncident,
+  extractHumanNoteContent,
+  recordLeadNoteIncident,
   listAiIncidents,
   resolveAiIncident,
   estimateLlmCostUsd,
@@ -2448,6 +2634,7 @@ module.exports = {
   getInactiveLeadsForNoContact,
   markLeadNoAvailability,
   applyCarnavalTag,
+  applyAnoNovoTag,
   getInactiveNoAvailabilityLeads,
   markFollowupSent,
   listPendingQuoteFollowups,

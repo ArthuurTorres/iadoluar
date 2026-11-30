@@ -74,6 +74,8 @@ function computeJourneyStage(state = {}, history = []) {
 
   const hasQuote = !!(s.lastQuote && ((s.lastQuote.result && s.lastQuote.result.total != null) || s.lastQuote.total != null));
   const hasAvailability = !!s.lastAvailability;
+  const lastAvailResult = s.lastAvailability && s.lastAvailability.result;
+  const isUnavailable = !!(hasAvailability && lastAvailResult && lastAvailResult.available === false);
 
   if (s.handoffConfirmed) {
     return {
@@ -93,6 +95,15 @@ function computeJourneyStage(state = {}, history = []) {
     };
   }
 
+  if (isUnavailable) {
+    return {
+      stage: 'sem_vaga',
+      label: 'Período sem disponibilidade (lotado)',
+      missingFields: ['nova data disponível'],
+      directive: 'ETAPA ATUAL [SEM VAGA / LOTAÇÃO MÁXIMA]: As datas consultadas estão LOTADAS (sem disponibilidade). É TERMINANTEMENTE PROIBIDO montar resumo de reserva (👤 Nome / 📅 Check-in / 🏡 Suíte), pedir confirmação para encaminhamento, prometer reserva ou chamar `handoff_to_human` para fechar reserva nesse período. Reforce com empatia que estamos sem vagas nessas datas e convide o hóspede a escolher outra data disponível (ou aceitar uma das datas próximas sugeridas). Se ele informar novas datas, chame `check_availability` para as novas datas.',
+    };
+  }
+
   if (hasAllRequiredData && !hasAvailability) {
     return {
       stage: 'disponibilidade',
@@ -100,7 +111,7 @@ function computeJourneyStage(state = {}, history = []) {
       missingFields: [],
       directive: s.regionAsked
         ? 'ETAPA ATUAL [DISPONIBILIDADE]: Todos os dados estão completos. Chame `check_availability` e `calculate_quote` AGORA — nunca prometa consultar depois nem repita perguntas já respondidas.'
-        : 'ETAPA ATUAL [REGIÃO OBRIGATÓRIA]: Antes de consultar disponibilidade ou passar valores, pergunte primeiro se o cliente já conhece nossa região ("Vou verificar agora mesmo! Mas antes, você já conhece nossa região?").',
+        : 'ETAPA ATUAL [REGIÃO OBRIGATÓRIA]: Antes de consultar disponibilidade ou passar valores, faça a pergunta natural sobre Cabo Frio ("Me conta uma coisa antes de eu te passar as opções: você já conhece Cabo Frio ou seria sua primeira vez por aqui?").',
     };
   }
 
@@ -109,7 +120,7 @@ function computeJourneyStage(state = {}, history = []) {
       stage: 'regiao',
       label: 'Região e localização pendentes',
       missingFields,
-      directive: 'ETAPA ATUAL [REGIÃO E LOCALIZAÇÃO]: Ainda não perguntamos se o cliente conhece Cabo Frio / nossa região. Faça a transição curta obrigatória ("Vou verificar agora mesmo! Mas antes, você já conhece nossa região?") e aguarde a resposta antes de iniciar a coleta de dados.',
+      directive: 'ETAPA ATUAL [REGIÃO E LOCALIZAÇÃO]: Ainda não perguntamos se o cliente conhece Cabo Frio. Faça a pergunta natural ("Me conta uma coisa antes de eu te passar as opções: você já conhece Cabo Frio ou seria sua primeira vez por aqui?") e aguarde a resposta antes de iniciar a coleta de dados.',
     };
   }
 
@@ -118,7 +129,7 @@ function computeJourneyStage(state = {}, history = []) {
       stage: 'saudacao',
       label: 'Saudação inicial',
       missingFields,
-      directive: 'ETAPA ATUAL [SAUDAÇÃO]: Primeira interação com este hóspede. Dê SEMPRE as boas-vindas calorosas e acolhedoras ao *Casarão do Luar* (em Cabo Frio), sem nome próprio e sem dizer "especialista". Se o cliente já veio com mensagem predefinida perguntando sobre disponibilidade ou reserva (ex.: "Olá, ainda tem disponibilidade?"), faça as boas-vindas ao Casarão de forma natural e já emende gentilmente perguntando as datas de entrada e saída (ou o próximo dado que faltar) — sem perguntar "Como posso ajudar?" se ele já disse o que precisa.',
+      directive: 'ETAPA ATUAL [SAUDAÇÃO]: Primeira interação com este hóspede. Dê SEMPRE as boas-vindas calorosas ao *Casarão do Luar*, já situando Cabo Frio, em 2 blocos curtos separados por `---`: "Olá! Tudo bem? Seja muito bem-vindo ao Casarão do Luar, aqui em Cabo Frio 🏡" e "Me conta uma coisa antes de eu te passar as opções: você já conhece Cabo Frio ou seria sua primeira vez por aqui?" (sem nome próprio e sem dizer "especialista").',
     };
   }
 
