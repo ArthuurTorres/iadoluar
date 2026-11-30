@@ -5076,7 +5076,7 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 }
 .folio-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 3px;
   padding: 3px;
   border-radius: 11px;
@@ -7766,11 +7766,12 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
 /* ── ABAS LATERAIS IN-PLACE (MODAL KANBAN + MÍDIA SIMPLES + MINI AGENDA) ── */
 .lm-aside-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--bg-2, #f1f5f9);
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--surface-2, #f1f5f9);
+  border: 1px solid var(--line);
   margin-bottom: 10px;
 }
 .lm-aside-tab {

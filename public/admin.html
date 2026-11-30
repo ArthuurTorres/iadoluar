@@ -684,17 +684,10 @@
                 <div class="folio-act-row">
                   <button type="button" class="btn btn-brand btn-sm" id="btn-send-quote" style="flex:1" title="Montar mensagem oficial de orçamento com dados da suíte e enviar no WhatsApp"><svg class="ico ico-sm"><use href="#i-send"/></svg> Orçamento</button>
                   <button class="btn btn-pix btn-sm" id="btn-send-pix" title="Calcular sinal 50% e enviar dados Pix no WhatsApp">Pix 50%</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="folio-act-cat" title="Enviar suíte do catálogo"><svg class="ico ico-sm"><use href="#i-grid"/></svg></button>
                   <button class="btn btn-ghost btn-sm" id="btn-copy-resume" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg></button>
                 </div>
               </div>
-            </div>
-
-            <!-- Atalhos rápidos compactos -->
-            <div class="folio-quick-grid is-compact">
-              <button type="button" class="folio-qbtn" id="folio-act-quote" title="Simular e cotar agora"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg><span>Cotar</span></button>
-              <button type="button" class="folio-qbtn" id="folio-act-cal" title="Abrir calendário HospedInn"><svg class="ico ico-sm"><use href="#i-calendar"/></svg><span>Agenda</span></button>
-              <button type="button" class="folio-qbtn" id="folio-act-res" title="Mensagens prontas e áudios"><svg class="ico ico-sm"><use href="#i-folder"/></svg><span>Mídia</span></button>
-              <button type="button" class="folio-qbtn" id="folio-act-cat" title="Enviar suíte do catálogo"><svg class="ico ico-sm"><use href="#i-grid"/></svg><span>Catálogo</span></button>
             </div>
 
             <!-- Jornada da IA colapsável (limpa, sem ocupar a tela inteira) -->
@@ -1663,6 +1656,7 @@
       <aside class="lm-aside">
         <div class="lm-aside-tabs" id="lm-aside-tabs" role="tablist">
           <button type="button" class="lm-aside-tab active" data-lmtab="resumo">Resumo</button>
+          <button type="button" class="lm-aside-tab" data-lmtab="cotar">Cotar</button>
           <button type="button" class="lm-aside-tab" data-lmtab="media">Mídia</button>
           <button type="button" class="lm-aside-tab" data-lmtab="agenda">Agenda</button>
         </div>
@@ -1736,17 +1730,10 @@
             <div class="folio-act-row">
               <button type="button" class="btn btn-brand btn-sm" id="lm-send-quote" style="flex:1" title="Montar mensagem oficial de orçamento com dados da suíte e enviar no WhatsApp"><svg class="ico ico-sm"><use href="#i-send"/></svg> Orçamento</button>
               <button type="button" class="btn btn-pix btn-sm" id="lm-send-pix" title="Calcular sinal 50% e enviar dados Pix no WhatsApp">Pix 50%</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="lm-act-cat" title="Enviar suíte do catálogo"><svg class="ico ico-sm"><use href="#i-grid"/></svg></button>
               <button type="button" class="btn btn-ghost btn-sm" id="lm-copy" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg></button>
             </div>
           </div>
-        </div>
-
-        <!-- Atalhos rápidos compactos (todos abrem in-place, sem sair da tela!) -->
-        <div class="folio-quick-grid is-compact">
-          <button type="button" class="folio-qbtn" id="lm-act-quote" title="Editar/cotar reserva"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg><span>Cotar</span></button>
-          <button type="button" class="folio-qbtn" id="lm-act-cal" title="Ver disponibilidade na agenda lateral"><svg class="ico ico-sm"><use href="#i-calendar"/></svg><span>Agenda</span></button>
-          <button type="button" class="folio-qbtn" id="lm-act-res" title="Enviar áudio ou mensagem pronta"><svg class="ico ico-sm"><use href="#i-folder"/></svg><span>Mídia</span></button>
-          <button type="button" class="folio-qbtn" id="lm-act-cat" title="Enviar suíte do catálogo"><svg class="ico ico-sm"><use href="#i-grid"/></svg><span>Catálogo</span></button>
         </div>
 
         <!-- Anotações da Equipe -->
@@ -1774,7 +1761,23 @@
         </div>
         </div>
 
-        <!-- ABA 2: MÍDIA & MENSAGENS PRONTAS INLINE -->
+        <!-- ABA 2: COTAR INLINE NO MODAL DO KANBAN -->
+        <div class="lm-aside-pane" id="lm-pane-cotar">
+          <div class="fq-card">
+            <div class="fq-grid">
+              <div class="fq-field"><label for="lmq-in">Check-in</label><input type="date" id="lmq-in" class="input" style="height:32px;font-size:12px"></div>
+              <div class="fq-field"><label for="lmq-out">Check-out</label><input type="date" id="lmq-out" class="input" style="height:32px;font-size:12px"></div>
+              <div class="fq-field"><label for="lmq-adults">Adultos</label><input type="number" id="lmq-adults" class="input" min="1" max="10" value="2" style="height:32px;font-size:12px"></div>
+              <div class="fq-field"><label for="lmq-children">Crianças (idades)</label><input type="text" id="lmq-children" class="input" placeholder="Ex.: 5, 8" style="height:32px;font-size:12px"></div>
+            </div>
+            <button type="button" class="btn btn-brand btn-sm" id="lmq-btn-run" style="width:100%"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg> Consultar Hospedin &amp; Cotar</button>
+          </div>
+          <div id="lmq-results" class="fq-results">
+            <div class="empty-note" style="padding:14px 8px">Escolha as datas e clique em Consultar &amp; Cotar.</div>
+          </div>
+        </div>
+
+        <!-- ABA 3: MÍDIA & MENSAGENS PRONTAS INLINE -->
         <div class="lm-aside-pane" id="lm-pane-media">
           <div class="fr-head" style="margin-bottom:8px">
             <input type="text" id="lm-media-search" class="input" placeholder="Buscar áudio ou mensagem..." style="height:32px;font-size:12px">
@@ -6151,9 +6154,84 @@ function switchLmAsideTab(tabName){
   document.querySelectorAll('#lead-modal-overlay .lm-aside-pane').forEach(function(p){
     p.classList.toggle('active', p.id === 'lm-pane-' + target);
   });
+  if(target === 'cotar') prefillAndRunModalQuote();
   if(target === 'media') renderModalMediaPane();
   if(target === 'agenda') renderInlineAgendaPane('lm-agenda-box', modalLeadState);
 }
+
+function prefillAndRunModalQuote(){
+  var st = modalLeadState || {};
+  var today = new Date();
+  var iso = function(d){ return d.toISOString().slice(0, 10); };
+  var d1 = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+  var d2 = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() + 3));
+  if($('lmq-in')) $('lmq-in').value = st.checkIn || $('lmq-in').value || iso(d1);
+  if($('lmq-out')) $('lmq-out').value = st.checkOut || $('lmq-out').value || iso(d2);
+  if($('lmq-adults') && st.adults) $('lmq-adults').value = String(st.adults);
+  if($('lmq-children')) $('lmq-children').value = Array.isArray(st.childrenAges) && st.childrenAges.length ? st.childrenAges.join(', ') : '';
+  if(st.checkIn && st.checkOut) runModalInlineQuote();
+}
+
+function runModalInlineQuote(){
+  var resBox = $('lmq-results');
+  if(!resBox) return;
+  var cin = $('lmq-in') ? $('lmq-in').value : '';
+  var cout = $('lmq-out') ? $('lmq-out').value : '';
+  var adults = parseInt(($('lmq-adults') && $('lmq-adults').value) || '2', 10) || 2;
+  var rawAges = ($('lmq-children') && $('lmq-children').value || '').trim();
+  var childrenAges = rawAges ? rawAges.split(/[\s,;]+/).map(Number).filter(function(n){ return !isNaN(n) && n >= 0 && n <= 17; }) : [];
+  if(!cin || !cout){ resBox.innerHTML = '<div class="empty-note" style="padding:12px">Informe check-in e check-out.</div>'; return; }
+  resBox.innerHTML = '<div class="empty-note" style="padding:14px">Consultando HospedInn...</div>';
+  api('/admin/calendar/recommend', {
+    method: 'POST',
+    body: { checkIn: cin, checkOut: cout, adults: adults, childrenAges: childrenAges }
+  }).then(function(d){
+    if(!d || !d.ok){
+      resBox.innerHTML = '<div class="empty-note" style="padding:12px;color:var(--err)">' + esc((d && d.error) || 'Não foi possível calcular.') + '</div>';
+      return;
+    }
+    var suites = [].concat(d.recommended || [], d.otherAvailable || []);
+    if(!suites.length && d.bestSuite) suites = [d.bestSuite];
+    if(!suites.length){
+      resBox.innerHTML = '<div class="empty-note" style="padding:12px">Nenhuma suíte disponível para este período/grupo.</div>';
+      return;
+    }
+    resBox.innerHTML = suites.map(function(s, idx){
+      var total = (s.quote && s.quote.ok && s.quote.total != null) ? Number(s.quote.total) : null;
+      var nights = (s.quote && s.quote.nights) || d.nights || 0;
+      return '<div class="mini-media-row">' +
+        '<div class="mini-media-top">' +
+          '<div class="mini-media-info">' +
+            '<div class="mini-media-title">🏡 Suíte ' + esc(s.name || s.room || '') + (s.capacity ? (' (até ' + s.capacity + 'p)') : '') + '</div>' +
+            '<div class="mini-media-prev">' + (total != null ? ('Total: <strong>' + fmtBRL(total) + '</strong>') : 'Sob consulta') + (nights ? (' · ' + nights + 'n') : '') + '</div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-brand btn-sm lmq-send-suite" data-idx="' + idx + '">Enviar</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+    resBox.querySelectorAll('.lmq-send-suite').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var s = suites[Number(btn.dataset.idx)];
+        if(!s || !modalLeadPhone) return;
+        var total = (s.quote && s.quote.ok && s.quote.total != null) ? Number(s.quote.total) : null;
+        var nights = (s.quote && s.quote.nights) || d.nights || 0;
+        var fakeState = {
+          checkIn: cin,
+          checkOut: cout,
+          adults: adults,
+          children: childrenAges.length,
+          childrenAges: childrenAges,
+          selectedRoom: s.name || s.room || '',
+          lastQuote: { result: { total: total, nights: nights, room: s.name || s.room || '' }, params: { checkIn: cin, checkOut: cout, adults: adults, childrenAges: childrenAges, room: s.name || s.room || '' } }
+        };
+        openSendQuoteModalForLead(modalLeadPhone, fakeState);
+      });
+    });
+  }).catch(function(){
+    resBox.innerHTML = '<div class="empty-note" style="padding:12px">Erro ao consultar cotação.</div>';
+  });
+}
+if($('lmq-btn-run')) $('lmq-btn-run').addEventListener('click', runModalInlineQuote);
 document.querySelectorAll('#lm-aside-tabs .lm-aside-tab').forEach(function(b){
   b.addEventListener('click', function(){ switchLmAsideTab(b.dataset.lmtab); });
 });
