@@ -1703,11 +1703,44 @@ app.get('/admin/incidents', (req, res) => {
   try {
     const status = req.query.status === 'open' || req.query.status === 'resolved' ? req.query.status : null;
     const type = req.query.type === 'anotacao_equipe' || req.query.type === 'auto' ? req.query.type : null;
-    const incidents = listAiIncidents(status, 200, type);
+    const rawIncidents = listAiIncidents(status, 200, type);
     const allOpen = listAiIncidents('open', 500);
     const allResolved = listAiIncidents('resolved', 500);
     const openNotesCount = allOpen.filter((i) => i.incidentType === 'anotacao_equipe').length;
     const openAutoCount = allOpen.length - openNotesCount;
+
+    // Enriquece cada relatório com o perfil/resumo que a IA identificou do hóspede (sem poluir com log de chat)
+    const handoffPhones = new Set(listHandoffs().map((h) => String(h.phone).replace(/\D/g, '')));
+    let leadMap = new Map();
+    try {
+      const kb = getKanbanAndKpis(handoffPhones);
+      if (kb && Array.isArray(kb.items)) {
+        leadMap = new Map(kb.items.map((it) => [it.phone_number, it]));
+      }
+    } catch (_) {}
+
+    const incidents = rawIncidents.map((inc) => {
+      const lead = leadMap.get(inc.phoneNumber) || null;
+      return {
+        ...inc,
+        pushName: inc.pushName || (lead && lead.push_name) || null,
+        guestProfile: lead ? {
+          kanbanStage: lead.kanbanStage || null,
+          summary: lead.summary || '',
+          checkIn: lead.checkIn || null,
+          checkOut: lead.checkOut || null,
+          nights: lead.nights || null,
+          adults: lead.adults != null ? lead.adults : null,
+          children: lead.children != null ? lead.children : null,
+          room: lead.room || null,
+          quoteTotal: lead.quoteTotal != null ? lead.quoteTotal : null,
+          available: lead.available,
+          humanTakeover: !!lead.humanTakeover,
+          tags: Array.isArray(lead.tags) ? lead.tags : [],
+        } : null,
+      };
+    });
+
     res.json({
       incidents,
       openCount: allOpen.length,

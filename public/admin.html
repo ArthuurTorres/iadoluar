@@ -1558,10 +1558,11 @@
 
     <!-- ==================== 2C. RELATÓRIOS IA (INCIDENTES + ANOTAÇÕES DA EQUIPE) ==================== -->
     <div id="view-incidents" class="screen">
+      <div class="stage">
       <div class="stage-head">
         <div>
           <h1>Relatórios de Aprimoramento da IA</h1>
-          <p class="stage-sub">Central de revisão contínua: anotações registradas pela equipe nos leads e alertas automáticos da IA com o trecho exato da conversa.</p>
+          <p class="stage-sub">Visão limpa de cada melhoria: o que a equipe anotou, o que a IA identificou sobre o hóspede e acesso rápido à conversa se precisar.</p>
         </div>
         <div class="stage-actions">
           <button class="btn btn-ghost btn-sm" id="btn-refresh-incidents"><svg class="ico ico-sm"><use href="#i-refresh"/></svg> Atualizar</button>
@@ -1611,6 +1612,7 @@
 
       <div id="inc-summary" class="inc-summary-bar"></div>
       <div id="incidents-list" class="inc-list"><div class="empty-note">Carregando relatórios...</div></div>
+      </div>
     </div>
 
     <!-- ==================== 3. MANUAL DA IA ==================== -->
@@ -5602,22 +5604,20 @@ function renderIncidentsList(){
   var q = incSearchQuery.trim().toLowerCase();
   var list = incCachedList.filter(function(inc){
     if(!q) return true;
-    var recentTxt = (inc.context && Array.isArray(inc.context.recent))
-      ? inc.context.recent.map(function(m){ return m.content || ''; }).join(' ')
-      : '';
-    var hay = [inc.id, inc.pushName, inc.phoneNumber, inc.reason, inc.userMessage, inc.aiReply, inc.suggestion, recentTxt].join(' ').toLowerCase();
+    var gp = inc.guestProfile || {};
+    var hay = [inc.id, inc.pushName, inc.phoneNumber, inc.reason, inc.suggestion, gp.summary, gp.room, gp.kanbanStage].join(' ').toLowerCase();
     return hay.indexOf(q) !== -1;
   });
 
   var sumEl = $('inc-summary');
   if(sumEl){
-    sumEl.textContent = list.length + ' relatório(s) exibido(s)' + (q ? ' para "' + incSearchQuery.trim() + '"' : '');
+    sumEl.textContent = list.length + ' relatório(s)' + (q ? ' encontrado(s) para "' + incSearchQuery.trim() + '"' : '');
   }
 
   if(!list.length){
     box.innerHTML = '<div class="inc-empty">' +
       '<svg class="ico" style="width:28px;height:28px;opacity:.45"><use href="#i-check"/></svg>' +
-      '<div><strong>Nenhum relatório neste filtro</strong><p>' + (q ? 'Tente limpar a busca ou trocar os filtros acima.' : (incFilter === 'open' ? 'Todos os pontos de melhoria estão em dia!' : 'Nenhum registro encontrado.')) + '</p></div>' +
+      '<div><strong>Nenhum relatório neste filtro</strong><p>' + (q ? 'Tente limpar a busca ou trocar os filtros acima.' : (incFilter === 'open' ? 'Todos os pontos de melhoria estão resolvidos!' : 'Nenhum registro encontrado.')) + '</p></div>' +
     '</div>';
     return;
   }
@@ -5629,123 +5629,126 @@ function renderIncidentsList(){
     var isHumanNote = inc.incidentType === 'anotacao_equipe';
     el.className = 'inc-card' + (isRes ? ' resolved' : '') + (isHumanNote ? ' is-note' : ' is-auto');
 
+    var gp = inc.guestProfile || {};
     var lbl = INC_LABELS[inc.incidentType] || inc.incidentType;
-    var pillCls = isRes ? 'pill-ok' : (isHumanNote ? 'pill-warn' : 'pill-danger');
     var typeIco = isHumanNote ? '#i-pen' : '#i-bot';
-    var stageId = inc.context && inc.context.kanbanStage ? inc.context.kanbanStage : '';
+    var stageId = gp.kanbanStage || (inc.context && inc.context.kanbanStage) || '';
     var stageMeta = stageId ? KANBAN_COLS.find(function(c){ return c.id === stageId; }) : null;
     var stageHtml = stageMeta
       ? '<span class="inc-stage-pill"><span class="fs-dot st-' + esc(stageId) + '"></span>' + esc(stageMeta.label) + '</span>'
       : '';
 
-    var guestName = inc.pushName ? esc(inc.pushName) : 'Sem nome';
+    var rawName = (inc.pushName || '').trim();
+    var guestName = rawName ? esc(rawName) : 'Hóspede sem nome';
     var guestPhone = prettyPhone(inc.phoneNumber);
+    var initials = rawName
+      ? rawName.replace(/[^\p{L}\p{N}\s]/gu, '').trim().split(/\s+/).slice(0, 2).map(function(w){ return w[0] || ''; }).join('').toUpperCase() || '?'
+      : '#';
 
-    // Mini-thread da conversa (usa context.recent se existir; senão fallback para userMessage/aiReply)
-    var recent = (inc.context && Array.isArray(inc.context.recent) && inc.context.recent.length)
-      ? inc.context.recent
-      : [];
-    var threadHtml = '';
-    if(recent.length){
-      var hasHidden = recent.length > 4;
-      var msgsHtml = recent.map(function(m, idx){
-        var isGuest = m.role === 'user';
-        var hideCls = (hasHidden && idx < recent.length - 4) ? ' is-extra' : '';
-        var raw = String(m.content || '').trim();
-        var clipped = raw.length > 360 ? (raw.slice(0, 360) + '…') : raw;
-        return '<div class="inc-bubble ' + (isGuest ? 'is-user' : 'is-ai') + hideCls + '">' +
-          '<div class="inc-bubble-head">' +
-            '<span class="inc-bubble-who">' + (isGuest ? 'Hóspede' : 'IA / Equipe') + '</span>' +
-            (m.ts ? '<span class="inc-bubble-ts">' + esc(fmtIncTime(m.ts)) + '</span>' : '') +
-          '</div>' +
-          '<div class="inc-bubble-txt">' + esc(clipped) + '</div>' +
-        '</div>';
-      }).join('');
-      threadHtml = '<div class="inc-thread-wrap">' +
-        '<div class="inc-thread-head">' +
-          '<span class="inc-sec-lbl">Contexto da conversa (' + recent.length + ' mensagens)</span>' +
-          (hasHidden ? '<button type="button" class="inc-expand-btn">Ver todas (' + recent.length + ')</button>' : '') +
-        '</div>' +
-        '<div class="inc-thread">' + msgsHtml + '</div>' +
-      '</div>';
-    } else {
-      threadHtml = '<div class="inc-grid">' +
-        '<div class="inc-box"><span class="inc-box-lbl">Última mensagem do hóspede</span>' + esc(inc.userMessage || '—') + '</div>' +
-        '<div class="inc-box"><span class="inc-box-lbl">Última resposta da IA / Bloqueio</span>' + esc(inc.aiReply || '—') + '</div>' +
-      '</div>';
+    // Monta "O que a IA identificou do hóspede" (limpo, sem transcrição de chat)
+    var facts = [];
+    if(gp.checkIn && gp.checkOut){
+      var dStr = fmtISODate(gp.checkIn).slice(0, 5) + ' → ' + fmtISODate(gp.checkOut).slice(0, 5);
+      if(gp.nights) dStr += ' (' + gp.nights + 'n)';
+      facts.push('<span class="inc-fact"><svg class="ico ico-xs"><use href="#i-calendar"/></svg>' + esc(dStr) + '</span>');
     }
-
-    var customSug = (inc.suggestion && inc.suggestion.trim() && inc.suggestion.trim() !== GENERIC_NOTE_SUG)
-      ? '<div class="inc-sug"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg><div><strong>Direcionamento:</strong> ' + esc(inc.suggestion) + '</div></div>'
-      : '';
-
-    el.innerHTML =
-      '<div class="inc-head">' +
-        '<div class="inc-head-left">' +
-          '<span class="pill ' + pillCls + '"><svg class="ico ico-sm"><use href="' + typeIco + '"/></svg> ' + esc(lbl) + '</span>' +
-          stageHtml +
-          '<div class="inc-guest">' +
-            '<strong class="inc-guest-name">' + guestName + '</strong>' +
-            '<span class="inc-phone">' + esc(guestPhone) + '</span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="inc-head-right">' +
-          '<span class="inc-status-tag ' + (isRes ? 'is-ok' : 'is-open') + '">' + (isRes ? 'Resolvido' : 'Pendente') + '</span>' +
-          '<span class="inc-date">#' + inc.id + ' · ' + fmtDate(inc.createdAt) + '</span>' +
-        '</div>' +
-      '</div>' +
-      '<div class="inc-body-split">' +
-        '<div class="inc-col-diag">' +
-          '<div class="inc-callout">' +
-            '<div class="inc-callout-lbl">' + (isHumanNote ? 'Anotação da equipe' : 'Ocorrência detectada') + '</div>' +
-            '<div class="inc-reason">' + esc(inc.reason) + '</div>' +
-          '</div>' +
-          customSug +
-          '<div class="inc-actions">' +
-            '<button type="button" class="btn ' + (isRes ? 'btn-ghost' : 'btn-brand') + ' btn-sm inc-toggle">' +
-              '<svg class="ico ico-sm"><use href="' + (isRes ? '#i-restore' : '#i-check') + '"/></svg> ' +
-              (isRes ? 'Reabrir' : 'Marcar resolvido') +
-            '</button>' +
-            '<button type="button" class="btn btn-ghost btn-sm inc-open"><svg class="ico ico-sm"><use href="#i-external"/></svg> Conversa</button>' +
-            '<button type="button" class="btn btn-ghost btn-sm inc-copy"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar</button>' +
-          '</div>' +
-        '</div>' +
-        '<div class="inc-col-ctx">' +
-          threadHtml +
-        '</div>' +
-      '</div>';
-
-    var expBtn = el.querySelector('.inc-expand-btn');
-    if(expBtn){
-      expBtn.addEventListener('click', function(){
-        var expanded = el.classList.toggle('is-thread-open');
-        expBtn.textContent = expanded ? 'Recolher trecho' : ('Ver todas (' + recent.length + ')');
+    if(gp.adults != null){
+      var gStr = gp.adults + (gp.adults === 1 ? ' adulto' : ' adultos');
+      if(gp.children > 0) gStr += ' · ' + gp.children + (gp.children === 1 ? ' criança' : ' crianças');
+      facts.push('<span class="inc-fact"><svg class="ico ico-xs"><use href="#i-users"/></svg>' + esc(gStr) + '</span>');
+    }
+    if(gp.room){
+      facts.push('<span class="inc-fact"><svg class="ico ico-xs"><use href="#i-bed"/></svg>Suíte ' + esc(gp.room) + '</span>');
+    }
+    if(gp.quoteTotal != null){
+      facts.push('<span class="inc-fact is-price">' + fmtBRL(gp.quoteTotal) + '</span>');
+    }
+    if(Array.isArray(gp.tags) && gp.tags.length){
+      gp.tags.slice(0, 3).forEach(function(t){
+        facts.push('<span class="inc-fact is-tag"><span class="inc-tag-dot" style="background:' + esc(t.color || '#64748b') + '"></span>' + esc(t.name) + '</span>');
       });
     }
 
+    var aiSummaryTxt = (gp.summary && gp.summary.trim())
+      ? gp.summary.trim()
+      : (facts.length
+        ? 'Dados extraídos automaticamente durante o atendimento.'
+        : 'A IA ainda não extraiu datas, grupo ou suíte deste atendimento.');
+
+    var customSug = (inc.suggestion && inc.suggestion.trim() && inc.suggestion.trim() !== GENERIC_NOTE_SUG)
+      ? '<div class="inc-sug"><svg class="ico ico-sm"><use href="#i-bulb"/></svg><div><strong>Direcionamento:</strong> ' + esc(inc.suggestion) + '</div></div>'
+      : '';
+
+    el.innerHTML =
+      '<div class="inc-card-top">' +
+        '<div class="inc-guest-block">' +
+          '<div class="inc-avatar">' + esc(initials) + '</div>' +
+          '<div class="inc-guest-info">' +
+            '<div class="inc-guest-line">' +
+              '<strong class="inc-guest-name">' + guestName + '</strong>' +
+              '<span class="inc-status-tag ' + (isRes ? 'is-ok' : 'is-open') + '">' + (isRes ? 'Resolvido' : 'Pendente') + '</span>' +
+            '</div>' +
+            '<div class="inc-guest-sub">' +
+              '<span class="inc-phone">' + esc(guestPhone) + '</span>' +
+              '<span class="inc-dot-sep">·</span>' +
+              '<span class="inc-date">#' + inc.id + ' · ' + fmtDate(inc.createdAt) + '</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="inc-top-pills">' +
+          stageHtml +
+        '</div>' +
+      '</div>' +
+
+      '<div class="inc-section inc-note-box">' +
+        '<div class="inc-sec-head">' +
+          '<svg class="ico ico-xs"><use href="' + typeIco + '"/></svg>' +
+          '<span>' + (isHumanNote ? 'Anotação da equipe' : esc(lbl)) + '</span>' +
+        '</div>' +
+        '<div class="inc-reason">' + esc(inc.reason) + '</div>' +
+      '</div>' +
+
+      '<div class="inc-section inc-ai-box">' +
+        '<div class="inc-sec-head">' +
+          '<svg class="ico ico-xs"><use href="#i-sparkles"/></svg>' +
+          '<span>O que a IA identificou do hóspede</span>' +
+        '</div>' +
+        '<p class="inc-ai-summary">' + esc(aiSummaryTxt) + '</p>' +
+        (facts.length ? '<div class="inc-facts-row">' + facts.join('') + '</div>' : '') +
+      '</div>' +
+
+      customSug +
+
+      '<div class="inc-actions">' +
+        '<button type="button" class="btn btn-ghost btn-sm inc-open"><svg class="ico ico-sm"><use href="#i-external"/></svg> Abrir conversa</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm inc-copy"><svg class="ico ico-sm"><use href="#i-copy"/></svg> Copiar</button>' +
+        '<button type="button" class="btn ' + (isRes ? 'btn-ghost' : 'btn-brand') + ' btn-sm inc-toggle" style="margin-left:auto">' +
+          '<svg class="ico ico-sm"><use href="' + (isRes ? '#i-restore' : '#i-check') + '"/></svg> ' +
+          (isRes ? 'Reabrir' : 'Marcar resolvido') +
+        '</button>' +
+      '</div>';
+
     el.querySelector('.inc-copy').addEventListener('click', function(){
       var lines = [
-        '### Report IA #' + inc.id + ' — ' + lbl,
-        '- **Hóspede:** ' + (inc.pushName ? inc.pushName + ' (' + guestPhone + ')' : guestPhone),
+        '### Relatório IA #' + inc.id + ' — ' + lbl,
+        '- **Hóspede:** ' + (rawName ? rawName + ' (' + guestPhone + ')' : guestPhone),
         '- **Etapa no Kanban:** ' + (stageMeta ? stageMeta.label : (stageId || '—')),
-        '- **Data:** ' + fmtDate(inc.createdAt),
         '- **' + (isHumanNote ? 'Anotação da equipe' : 'Motivo') + ':** ' + inc.reason,
+        '- **O que a IA identificou:** ' + aiSummaryTxt,
       ];
-      if(recent.length){
-        lines.push('- **Trecho da conversa:**');
-        recent.forEach(function(m){
-          lines.push('  - [' + (m.role === 'user' ? 'Hóspede' : 'IA') + '] ' + String(m.content || '').replace(/\n+/g, ' '));
-        });
-      } else {
-        lines.push('- **Mensagem do hóspede:** ' + (inc.userMessage || '—'));
-        lines.push('- **Resposta da IA:** ' + (inc.aiReply || '—'));
-      }
-      navigator.clipboard.writeText(lines.join('\n')).then(function(){ showToast('Diagnóstico copiado!', 'ok'); });
+      if(gp.checkIn && gp.checkOut) lines.push('- **Datas:** ' + fmtISODate(gp.checkIn) + ' a ' + fmtISODate(gp.checkOut));
+      if(gp.room) lines.push('- **Suíte:** ' + gp.room);
+      if(gp.quoteTotal != null) lines.push('- **Valor:** ' + fmtBRL(gp.quoteTotal));
+      navigator.clipboard.writeText(lines.join('\n')).then(function(){ showToast('Resumo copiado!', 'ok'); });
     });
 
     el.querySelector('.inc-open').addEventListener('click', function(){
-      showScreen('conversations');
-      setTimeout(function(){ showConversation(inc.phoneNumber, true); }, 60);
+      if(typeof openLeadModal === 'function'){
+        openLeadModal(inc.phoneNumber, !!gp.humanTakeover);
+      } else {
+        showScreen('conversations');
+        setTimeout(function(){ showConversation(inc.phoneNumber, true); }, 60);
+      }
     });
 
     el.querySelector('.inc-toggle').addEventListener('click', function(){
