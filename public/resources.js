@@ -265,7 +265,7 @@
         b.classList.toggle('active', b.dataset.ftab === tabName);
       });
     }
-    ['resumo', 'cotar', 'recursos'].forEach(function (t) {
+    ['resumo', 'cotar', 'recursos', 'agenda'].forEach(function (t) {
       var pane = $('ftab-' + t);
       if (pane) pane.classList.toggle('active', t === tabName);
     });
@@ -276,6 +276,10 @@
     }
     if (tabName === 'cotar') {
       prefillInlineQuoteFromConversation();
+    }
+    if (tabName === 'agenda' && typeof window.renderInlineAgendaPane === 'function') {
+      var stAg = bridge().getCurrentConversationState ? bridge().getCurrentConversationState() : null;
+      window.renderInlineAgendaPane('folio-agenda-box', stAg);
     }
   }
 
@@ -545,65 +549,76 @@
     }
 
     listBox.innerHTML = '';
-    items.forEach(function (it) {
-      var isAudio = it.kind === 'audio';
-      var row = document.createElement('div');
-      row.className = 'chat-res-item';
-      row.innerHTML =
-        '<div class="chat-res-item-top">' +
-          '<div class="chat-res-item-title">' +
-            '<span class="pill ' + (isAudio ? 'pill-info' : 'pill-neutral') + '" style="font-size:10px;height:19px">' + (isAudio ? '🎤 Áudio' : '💬 Texto') + '</span>' +
-            '<strong>' + escHtml(it.title) + '</strong>' +
-            '<span class="chat-res-folder-tag">' + escHtml(folderNameById(it.folderId)) + '</span>' +
-          '</div>' +
-          '<div class="chat-res-item-acts">' +
-            (!isAudio ? '<button type="button" class="btn btn-ghost btn-sm" data-act="insert">Inserir</button>' : '') +
-            '<button type="button" class="btn btn-brand btn-sm" data-act="send">Enviar agora</button>' +
-          '</div>' +
-        '</div>' +
-        (isAudio
-          ? (it.audioUrl ? '<audio controls class="res-audio-player sm" src="' + escHtml(it.audioUrl) + '"></audio>' : '')
-          : '<div class="chat-res-item-preview">' + escHtml(it.content) + '</div>');
+    var audios = items.filter(function (it) { return it.kind === 'audio'; });
+    var texts = items.filter(function (it) { return it.kind !== 'audio'; });
 
-      var insBtn = row.querySelector('[data-act="insert"]');
-      if (insBtn) {
-        insBtn.addEventListener('click', function () {
-          bridge().insertIntoReply(it.content || '');
-          toggleChatPanel(false);
-        });
-      }
+    var appendGroup = function (label, groupItems) {
+      if (!groupItems.length) return;
+      var hd = document.createElement('div');
+      hd.className = 'mini-media-group-lbl';
+      hd.textContent = label + ' (' + groupItems.length + ')';
+      listBox.appendChild(hd);
 
-      var sendBtn = row.querySelector('[data-act="send"]');
-      sendBtn.addEventListener('click', function () {
-        var phone = bridge().getCurrentConversation();
-        if (!phone) {
-          bridge().showToast('Selecione uma conversa primeiro', 'error');
-          return;
-        }
-        sendBtn.disabled = true;
-        sendBtn.textContent = 'Enviando...';
-        bridge().api('/admin/conversations/' + encodeURIComponent(phone) + '/resource', {
-          method: 'POST',
-          body: { resourceId: it.id },
-        }).then(function (d) {
-          sendBtn.disabled = false;
-          sendBtn.textContent = 'Enviar agora';
-          if (d && d.ok) {
-            bridge().showToast(isAudio ? 'Áudio enviado ao hóspede!' : 'Mensagem enviada ao hóspede!', 'ok');
+      groupItems.forEach(function (it) {
+        var isAudio = it.kind === 'audio';
+        var row = document.createElement('div');
+        row.className = 'mini-media-row';
+        row.innerHTML =
+          '<div class="mini-media-top">' +
+            '<div class="mini-media-info">' +
+              '<div class="mini-media-title">' + (isAudio ? '🎤 ' : '💬 ') + escHtml(it.title) + '</div>' +
+              (!isAudio ? '<div class="mini-media-prev">' + escHtml(String(it.content || '').slice(0, 72)) + '</div>' : '') +
+            '</div>' +
+            '<div class="mini-media-acts">' +
+              (!isAudio ? '<button type="button" class="btn btn-ghost btn-sm" data-act="insert" title="Inserir no campo de resposta">Inserir</button>' : '') +
+              '<button type="button" class="btn btn-brand btn-sm" data-act="send">Enviar</button>' +
+            '</div>' +
+          '</div>' +
+          (isAudio && it.audioUrl ? '<audio controls class="res-audio-player sm" src="' + escHtml(it.audioUrl) + '"></audio>' : '');
+
+        var insBtn = row.querySelector('[data-act="insert"]');
+        if (insBtn) {
+          insBtn.addEventListener('click', function () {
+            bridge().insertIntoReply(it.content || '');
             toggleChatPanel(false);
-            bridge().refreshActiveChat();
-          } else {
-            bridge().showToast((d && d.error) || 'Erro ao enviar recurso', 'error');
-          }
-        }).catch(function () {
-          sendBtn.disabled = false;
-          sendBtn.textContent = 'Enviar agora';
-          bridge().showToast('Erro de conexão ao enviar', 'error');
-        });
-      });
+          });
+        }
 
-      listBox.appendChild(row);
-    });
+        var sendBtn = row.querySelector('[data-act="send"]');
+        sendBtn.addEventListener('click', function () {
+          var phone = bridge().getCurrentConversation();
+          if (!phone) {
+            bridge().showToast('Selecione uma conversa primeiro', 'error');
+            return;
+          }
+          sendBtn.disabled = true;
+          sendBtn.textContent = '...';
+          bridge().api('/admin/conversations/' + encodeURIComponent(phone) + '/resource', {
+            method: 'POST',
+            body: { resourceId: it.id },
+          }).then(function (d) {
+            sendBtn.disabled = false;
+            sendBtn.textContent = 'Enviar';
+            if (d && d.ok) {
+              bridge().showToast(isAudio ? 'Áudio enviado ao hóspede!' : 'Mensagem enviada ao hóspede!', 'ok');
+              toggleChatPanel(false);
+              bridge().refreshActiveChat();
+            } else {
+              bridge().showToast((d && d.error) || 'Erro ao enviar recurso', 'error');
+            }
+          }).catch(function () {
+            sendBtn.disabled = false;
+            sendBtn.textContent = 'Enviar';
+            bridge().showToast('Erro de conexão ao enviar', 'error');
+          });
+        });
+
+        listBox.appendChild(row);
+      });
+    };
+
+    appendGroup('Áudios prontos', audios);
+    appendGroup('Mensagens prontas', texts);
   }
 
   // =========================================================================
@@ -774,7 +789,7 @@
       if (catBtn) catBtn.click();
     });
     if ($('folio-act-cal')) $('folio-act-cal').addEventListener('click', function () {
-      bridge().showScreen('calendar');
+      switchFolioTab('agenda');
     });
     if ($('fq-btn-run')) $('fq-btn-run').addEventListener('click', runInlineFolioQuote);
 

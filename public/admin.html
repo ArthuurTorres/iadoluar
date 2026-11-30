@@ -600,8 +600,9 @@
         <aside class="inbox-folio-pane folio-pane-clean">
           <div class="folio-tabs" id="folio-tabs" role="tablist">
             <button type="button" class="folio-tab active" data-ftab="resumo">Resumo</button>
-            <button type="button" class="folio-tab" data-ftab="cotar"><svg class="ico ico-sm" style="width:13px;height:13px"><use href="#i-sparkles"/></svg> Cotar</button>
-            <button type="button" class="folio-tab" data-ftab="recursos"><svg class="ico ico-sm" style="width:13px;height:13px"><use href="#i-folder"/></svg> Recursos</button>
+            <button type="button" class="folio-tab" data-ftab="cotar">Cotar</button>
+            <button type="button" class="folio-tab" data-ftab="recursos">Mídia</button>
+            <button type="button" class="folio-tab" data-ftab="agenda">Agenda</button>
           </div>
 
           <!-- TAB 1: RESUMO CLEAN -->
@@ -744,14 +745,19 @@
             </div>
           </div>
 
-          <!-- TAB 3: RECURSOS & ÁUDIOS INLINE (POR PASTA) -->
+          <!-- TAB 3: MÍDIA & MENSAGENS INLINE -->
           <div class="folio-tab-pane" id="ftab-recursos">
             <div class="fr-head">
-              <input type="text" id="chat-res-search" class="input" placeholder="Buscar mensagem ou áudio..." style="height:32px;font-size:12px">
-              <button type="button" class="btn btn-ghost btn-sm" id="chat-res-manage" style="height:32px;padding:0 10px" title="Abrir gerenciador de pastas">+</button>
+              <input type="text" id="chat-res-search" class="input" placeholder="Buscar áudio ou mensagem..." style="height:32px;font-size:12px">
+              <button type="button" class="btn btn-ghost btn-sm" id="chat-res-manage" style="height:32px;padding:0 10px" title="Gerenciar mídias e mensagens">+</button>
             </div>
             <div class="chat-res-tabs" id="chat-res-folders"></div>
-            <div id="chat-res-list" class="fr-list">Carregando recursos...</div>
+            <div id="chat-res-list" class="fr-list">Carregando mídias...</div>
+          </div>
+
+          <!-- TAB 4: AGENDA INLINE (SEM SAIR DA CONVERSA) -->
+          <div class="folio-tab-pane" id="ftab-agenda">
+            <div id="folio-agenda-box" class="mini-agenda-wrap">Carregando agenda...</div>
           </div>
         </aside>
       </div>
@@ -1655,7 +1661,15 @@
         </div>
       </div>
       <aside class="lm-aside">
-        <div class="folio-card folio-card-light">
+        <div class="lm-aside-tabs" id="lm-aside-tabs" role="tablist">
+          <button type="button" class="lm-aside-tab active" data-lmtab="resumo">Resumo</button>
+          <button type="button" class="lm-aside-tab" data-lmtab="media">Mídia</button>
+          <button type="button" class="lm-aside-tab" data-lmtab="agenda">Agenda</button>
+        </div>
+
+        <!-- ABA 1: RESUMO (ORDENADO POR PRIORIDADE) -->
+        <div class="lm-aside-pane active" id="lm-pane-resumo">
+          <div class="folio-card folio-card-light">
           <div class="folio-light-head">
             <div class="folio-top-row" style="margin-bottom:10px">
               <span class="folio-light-kicker">Resumo da Reserva</span>
@@ -1727,21 +1741,12 @@
           </div>
         </div>
 
-        <!-- Atalhos rápidos compactos -->
+        <!-- Atalhos rápidos compactos (todos abrem in-place, sem sair da tela!) -->
         <div class="folio-quick-grid is-compact">
-          <button type="button" class="folio-qbtn" id="lm-act-quote" title="Simular e cotar agora"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg><span>Cotar</span></button>
-          <button type="button" class="folio-qbtn" id="lm-act-cal" title="Abrir calendário HospedInn"><svg class="ico ico-sm"><use href="#i-calendar"/></svg><span>Agenda</span></button>
-          <button type="button" class="folio-qbtn" id="lm-act-res" title="Mensagens prontas e áudios"><svg class="ico ico-sm"><use href="#i-folder"/></svg><span>Mídia</span></button>
+          <button type="button" class="folio-qbtn" id="lm-act-quote" title="Editar/cotar reserva"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg><span>Cotar</span></button>
+          <button type="button" class="folio-qbtn" id="lm-act-cal" title="Ver disponibilidade na agenda lateral"><svg class="ico ico-sm"><use href="#i-calendar"/></svg><span>Agenda</span></button>
+          <button type="button" class="folio-qbtn" id="lm-act-res" title="Enviar áudio ou mensagem pronta"><svg class="ico ico-sm"><use href="#i-folder"/></svg><span>Mídia</span></button>
           <button type="button" class="folio-qbtn" id="lm-act-cat" title="Enviar suíte do catálogo"><svg class="ico ico-sm"><use href="#i-grid"/></svg><span>Catálogo</span></button>
-        </div>
-
-        <!-- Tags do Lead -->
-        <div class="folio-tags-card" style="margin-bottom:0">
-          <div class="folio-notes-head">
-            <span>Tags do Lead</span>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="window.AdminTags && window.AdminTags.openManagerModal()" style="height:24px;padding:0 8px;font-size:11px">⚙ Gerenciar</button>
-          </div>
-          <div id="lm-tags-box" class="lead-tags-wrap"></div>
         </div>
 
         <!-- Anotações da Equipe -->
@@ -1752,9 +1757,34 @@
           </div>
           <textarea id="lm-notes" class="folio-notes" rows="3" placeholder="Ex.: Sinal 50% pago via Pix, pediu berço extra..."></textarea>
         </div>
+
+        <!-- Tags do Lead (menos prioritário -> mais abaixo) -->
+        <div class="folio-tags-card" style="margin-bottom:0">
+          <div class="folio-notes-head">
+            <span>Tags do Lead</span>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="window.AdminTags && window.AdminTags.openManagerModal()" style="height:24px;padding:0 8px;font-size:11px">⚙ Gerenciar</button>
+          </div>
+          <div id="lm-tags-box" class="lead-tags-wrap"></div>
+        </div>
+
+        <!-- Histórico de Follow-up (no final, só aparece quando houve envio real) -->
         <div class="folio-card" id="lm-rx-history-card" style="display:none">
           <div class="folio-label">Histórico de Follow-up</div>
           <div id="lm-rx-history" class="rx-hist-list"></div>
+        </div>
+        </div>
+
+        <!-- ABA 2: MÍDIA & MENSAGENS PRONTAS INLINE -->
+        <div class="lm-aside-pane" id="lm-pane-media">
+          <div class="fr-head" style="margin-bottom:8px">
+            <input type="text" id="lm-media-search" class="input" placeholder="Buscar áudio ou mensagem..." style="height:32px;font-size:12px">
+          </div>
+          <div id="lm-media-list" class="fr-list">Carregando mídias...</div>
+        </div>
+
+        <!-- ABA 3: AGENDA INLINE (DISPONIBILIDADE DAS SUÍTES) -->
+        <div class="lm-aside-pane" id="lm-pane-agenda">
+          <div id="lm-agenda-box" class="mini-agenda-wrap">Carregando agenda...</div>
         </div>
       </aside>
     </div>
@@ -5039,6 +5069,7 @@ function openLeadModal(phone, humanTakeover){
   $('lm-msgs').innerHTML = '<div class="empty-note">Carregando conversa...</div>';
   if($('lm-rx-history-card')) $('lm-rx-history-card').style.display = 'none';
   if($('lm-rx-history')) $('lm-rx-history').innerHTML = '';
+  if(typeof switchLmAsideTab === 'function') switchLmAsideTab('resumo');
   $('lead-modal-overlay').classList.add('active');
   startLeadModalAutoRefresh();
 
@@ -6102,29 +6133,182 @@ if($('lm-act-cat')) $('lm-act-cat').addEventListener('click', function(){
   openCatalogModal();
 });
 if($('lm-act-cal')) $('lm-act-cal').addEventListener('click', function(){
-  closeLeadModal();
-  showScreen('calendar');
+  switchLmAsideTab('agenda');
 });
 if($('lm-act-quote')) $('lm-act-quote').addEventListener('click', function(){
   if(!modalLeadPhone) return;
-  var p = modalLeadPhone, h = modalLeadHuman;
-  closeLeadModal();
-  showScreen('conversations');
-  setTimeout(function(){
-    showConversation(p, h);
-    setTimeout(function(){ if($('folio-act-quote')) $('folio-act-quote').click(); }, 180);
-  }, 60);
+  openEditReservationModal(modalLeadPhone, modalLeadState || {});
 });
 if($('lm-act-res')) $('lm-act-res').addEventListener('click', function(){
-  if(!modalLeadPhone) return;
-  var p = modalLeadPhone, h = modalLeadHuman;
-  closeLeadModal();
-  showScreen('conversations');
-  setTimeout(function(){
-    showConversation(p, h);
-    setTimeout(function(){ if($('folio-act-res')) $('folio-act-res').click(); }, 180);
-  }, 60);
+  switchLmAsideTab('media');
 });
+
+function switchLmAsideTab(tabName){
+  var target = tabName || 'resumo';
+  document.querySelectorAll('#lm-aside-tabs .lm-aside-tab').forEach(function(b){
+    b.classList.toggle('active', b.dataset.lmtab === target);
+  });
+  document.querySelectorAll('#lead-modal-overlay .lm-aside-pane').forEach(function(p){
+    p.classList.toggle('active', p.id === 'lm-pane-' + target);
+  });
+  if(target === 'media') renderModalMediaPane();
+  if(target === 'agenda') renderInlineAgendaPane('lm-agenda-box', modalLeadState);
+}
+document.querySelectorAll('#lm-aside-tabs .lm-aside-tab').forEach(function(b){
+  b.addEventListener('click', function(){ switchLmAsideTab(b.dataset.lmtab); });
+});
+if($('lm-media-search')) $('lm-media-search').addEventListener('input', function(){ renderModalMediaPane(); });
+
+function renderModalMediaPane(){
+  var box = $('lm-media-list');
+  if(!box) return;
+  var q = ($('lm-media-search') && $('lm-media-search').value || '').trim().toLowerCase();
+  var load = Array.isArray(window.__cachedResources)
+    ? Promise.resolve(window.__cachedResources)
+    : api('/admin/resources').then(function(d){
+        var list = (d && Array.isArray(d.items)) ? d.items : [];
+        window.__cachedResources = list;
+        return list;
+      }).catch(function(){ return []; });
+
+  load.then(function(allItems){
+    var items = allItems.filter(function(it){
+      if(!q) return true;
+      return String(it.title || '').toLowerCase().indexOf(q) !== -1 || String(it.content || '').toLowerCase().indexOf(q) !== -1;
+    });
+    if(!items.length){
+      box.innerHTML = '<div class="empty-note" style="padding:16px">Nenhuma mídia ou mensagem encontrada.</div>';
+      return;
+    }
+    var audios = items.filter(function(it){ return it.kind === 'audio'; });
+    var texts = items.filter(function(it){ return it.kind !== 'audio'; });
+    box.innerHTML = '';
+
+    var appendGroup = function(label, list){
+      if(!list.length) return;
+      var hd = document.createElement('div');
+      hd.className = 'mini-media-group-lbl';
+      hd.textContent = label + ' (' + list.length + ')';
+      box.appendChild(hd);
+      list.forEach(function(it){
+        var isAudio = it.kind === 'audio';
+        var row = document.createElement('div');
+        row.className = 'mini-media-row';
+        row.innerHTML =
+          '<div class="mini-media-top">' +
+            '<div class="mini-media-info">' +
+              '<div class="mini-media-title">' + (isAudio ? '🎤 ' : '💬 ') + esc(it.title) + '</div>' +
+              (!isAudio ? '<div class="mini-media-prev">' + esc(String(it.content || '').slice(0, 72)) + '</div>' : '') +
+            '</div>' +
+            '<div class="mini-media-acts">' +
+              (!isAudio ? '<button type="button" class="btn btn-ghost btn-sm" data-act="insert" title="Inserir no campo de resposta">Inserir</button>' : '') +
+              '<button type="button" class="btn btn-brand btn-sm" data-act="send">Enviar</button>' +
+            '</div>' +
+          '</div>' +
+          (isAudio && it.audioUrl ? '<audio controls class="res-audio-player sm" src="' + esc(it.audioUrl) + '"></audio>' : '');
+
+        var insBtn = row.querySelector('[data-act="insert"]');
+        if(insBtn) insBtn.addEventListener('click', function(){
+          var inp = $('lm-reply');
+          if(inp){ inp.value = inp.value ? (inp.value + ' ' + (it.content || '')) : (it.content || ''); inp.focus(); }
+          switchLmAsideTab('resumo');
+        });
+        var sBtn = row.querySelector('[data-act="send"]');
+        sBtn.addEventListener('click', function(){
+          if(!modalLeadPhone) return;
+          sBtn.disabled = true; sBtn.textContent = '...';
+          api('/admin/conversations/' + encodeURIComponent(modalLeadPhone) + '/resource', { method: 'POST', body: { resourceId: it.id } }).then(function(r){
+            sBtn.disabled = false; sBtn.textContent = 'Enviar';
+            if(r && r.ok){
+              showToast(isAudio ? 'Áudio enviado!' : 'Mensagem enviada!', 'ok');
+              silentRefreshLeadModal(true);
+            } else {
+              showToast((r && r.error) || 'Erro ao enviar', 'error');
+            }
+          }).catch(function(){ sBtn.disabled = false; sBtn.textContent = 'Enviar'; });
+        });
+        box.appendChild(row);
+      });
+    };
+    appendGroup('Áudios prontos', audios);
+    appendGroup('Mensagens prontas', texts);
+  });
+}
+
+window.renderInlineAgendaPane = function(boxId, stateObj, forcedMonth){
+  var box = $(boxId);
+  if(!box) return;
+  var st = stateObj || {};
+  var cin = st.checkIn || '';
+  var cout = st.checkOut || '';
+  var monthStr = forcedMonth || (cin ? cin.slice(0, 7) : getTodayBRT().slice(0, 7));
+  var parts = monthStr.split('-');
+  var y = Number(parts[0]) || new Date().getFullYear();
+  var m = Number(parts[1]) || (new Date().getMonth() + 1);
+  var startDate = y + '-' + String(m).padStart(2, '0') + '-01';
+  var lastDay = new Date(y, m, 0).getDate();
+  var endDate = y + '-' + String(m).padStart(2, '0') + '-' + String(lastDay).padStart(2, '0');
+  var prevM = m === 1 ? ((y - 1) + '-12') : (y + '-' + String(m - 1).padStart(2, '0'));
+  var nextM = m === 12 ? ((y + 1) + '-01') : (y + '-' + String(m + 1).padStart(2, '0'));
+  var monthNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+
+  box.innerHTML = '<div class="empty-note" style="padding:14px">Consultando agenda HospedInn...</div>';
+  api('/admin/calendar?startDate=' + encodeURIComponent(startDate) + '&endDate=' + encodeURIComponent(endDate)).then(function(d){
+    var rooms = (d && Array.isArray(d.rooms)) ? d.rooms : [];
+    var bookings = (d && Array.isArray(d.bookings)) ? d.bookings : [];
+    var periodBanner = (cin && cout)
+      ? '<div class="mini-agenda-period">Período do lead: <strong>' + esc(fmtISODate(cin).slice(0,5) + ' → ' + fmtISODate(cout).slice(0,5)) + '</strong></div>'
+      : '<div class="mini-agenda-period">Sem datas no lead — mostrando ocupação de <strong>' + monthNames[m - 1] + '/' + y + '</strong></div>';
+
+    var rowsHtml = '';
+    if(!rooms.length){
+      rowsHtml = '<div class="empty-note" style="padding:12px">Sem dados do calendário para este mês.</div>';
+    } else {
+      rowsHtml = rooms.map(function(rm){
+        var rmName = String(rm.name || rm.title || rm.id || '');
+        var rmBookings = bookings.filter(function(b){
+          return String(b.roomId || b.room_id || '') === String(rm.id || '') ||
+            String(b.roomName || '').toLowerCase() === rmName.toLowerCase();
+        });
+        var badgeHtml = '';
+        if(cin && cout){
+          var conflict = rmBookings.some(function(b){
+            var bi = String(b.checkIn || b.start || '').slice(0, 10);
+            var bo = String(b.checkOut || b.end || '').slice(0, 10);
+            return bi && bo && bi < cout && bo > cin;
+          });
+          badgeHtml = conflict
+            ? '<span class="mini-ag-badge is-busy">Ocupada</span>'
+            : '<span class="mini-ag-badge is-free">Livre</span>';
+        } else {
+          badgeHtml = '<span class="mini-ag-badge is-neutral">' + rmBookings.length + ' res.</span>';
+        }
+        return '<div class="mini-agenda-row"><span class="mini-ag-room">' + esc(rmName) + '</span>' + badgeHtml + '</div>';
+      }).join('');
+    }
+
+    box.innerHTML =
+      '<div class="mini-agenda-head">' +
+        '<button type="button" class="btn btn-ghost btn-sm mini-ag-nav" data-m="' + prevM + '">‹</button>' +
+        '<strong>' + monthNames[m - 1] + ' ' + y + '</strong>' +
+        '<button type="button" class="btn btn-ghost btn-sm mini-ag-nav" data-m="' + nextM + '">›</button>' +
+      '</div>' +
+      periodBanner +
+      '<div class="mini-agenda-list">' + rowsHtml + '</div>' +
+      '<button type="button" class="btn btn-ghost btn-sm mini-ag-full" style="width:100%;margin-top:8px">Abrir calendário completo ↗</button>';
+
+    box.querySelectorAll('.mini-ag-nav').forEach(function(btn){
+      btn.addEventListener('click', function(){ window.renderInlineAgendaPane(boxId, st, btn.dataset.m); });
+    });
+    var fullBtn = box.querySelector('.mini-ag-full');
+    if(fullBtn) fullBtn.addEventListener('click', function(){
+      if($('lead-modal-overlay') && $('lead-modal-overlay').classList.contains('active')) closeLeadModal();
+      showScreen('calendar');
+    });
+  }).catch(function(){
+    box.innerHTML = '<div class="empty-note" style="padding:14px">Não foi possível carregar a agenda agora.</div>';
+  });
+};
 
 // ── RELATÓRIO MENSAL & FOLLOW-UPS PENDENTES ──
 function loadMonthlyReport(){
