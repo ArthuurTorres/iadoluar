@@ -681,20 +681,19 @@
                   </div>
                 </div>
                 <div class="folio-act-row">
-                  <button class="btn btn-sale btn-sm" id="btn-close-sale" style="flex:1"><svg class="ico ico-sm"><use href="#i-check"/></svg> Confirmar</button>
+                  <button type="button" class="btn btn-brand btn-sm" id="btn-send-quote" style="flex:1" title="Montar mensagem oficial de orçamento com dados da suíte e enviar no WhatsApp"><svg class="ico ico-sm"><use href="#i-send"/></svg> Orçamento</button>
                   <button class="btn btn-pix btn-sm" id="btn-send-pix" title="Calcular sinal 50% e enviar dados Pix no WhatsApp">Pix 50%</button>
                   <button class="btn btn-ghost btn-sm" id="btn-copy-resume" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg></button>
                 </div>
-                <button type="button" class="btn btn-brand btn-sm" id="btn-send-quote" style="width:100%;margin-top:6px" title="Montar mensagem oficial de orçamento com dados da suíte e enviar no WhatsApp"><svg class="ico ico-sm"><use href="#i-send"/></svg> Enviar Orçamento</button>
               </div>
             </div>
 
-            <!-- Atalhos rápidos de atendimento (nossas novas ferramentas!) -->
-            <div class="folio-quick-grid">
-              <button type="button" class="folio-qbtn" id="folio-act-quote"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg><span>Cotar agora</span></button>
-              <button type="button" class="folio-qbtn" id="folio-act-cal"><svg class="ico ico-sm"><use href="#i-calendar"/></svg><span>Ver calendário</span></button>
-              <button type="button" class="folio-qbtn" id="folio-act-res"><svg class="ico ico-sm"><use href="#i-folder"/></svg><span>Recursos/Áudio</span></button>
-              <button type="button" class="folio-qbtn" id="folio-act-cat"><svg class="ico ico-sm"><use href="#i-grid"/></svg><span>Catálogo</span></button>
+            <!-- Atalhos rápidos compactos -->
+            <div class="folio-quick-grid is-compact">
+              <button type="button" class="folio-qbtn" id="folio-act-quote" title="Simular e cotar agora"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg><span>Cotar</span></button>
+              <button type="button" class="folio-qbtn" id="folio-act-cal" title="Abrir calendário HospedInn"><svg class="ico ico-sm"><use href="#i-calendar"/></svg><span>Agenda</span></button>
+              <button type="button" class="folio-qbtn" id="folio-act-res" title="Mensagens prontas e áudios"><svg class="ico ico-sm"><use href="#i-folder"/></svg><span>Mídia</span></button>
+              <button type="button" class="folio-qbtn" id="folio-act-cat" title="Enviar suíte do catálogo"><svg class="ico ico-sm"><use href="#i-grid"/></svg><span>Catálogo</span></button>
             </div>
 
             <!-- Jornada da IA colapsável (limpa, sem ocupar a tela inteira) -->
@@ -1679,13 +1678,13 @@
               <span class="folio-meta-chip"><svg class="ico ico-sm" style="width:12px;height:12px"><use href="#i-calendar"/></svg> <span id="lm-dates">—</span></span>
               <span class="folio-meta-chip"><svg class="ico ico-sm" style="width:12px;height:12px"><use href="#i-user"/></svg> <span id="lm-guests">—</span></span>
             </div>
-            <div class="lm-score-box" id="lm-score-box" style="display:none">
+            <div class="lm-score-box is-inline" id="lm-score-box" style="display:none">
               <div class="lm-score-head">
-                <span>Probabilidade de fechamento</span>
+                <span>Fechamento</span>
+                <div class="lm-score-track"><div class="lm-score-fill" id="lm-score-fill" style="width:0%"></div></div>
                 <strong id="lm-score-val">—</strong>
               </div>
-              <div class="lm-score-track"><div class="lm-score-fill" id="lm-score-fill" style="width:0%"></div></div>
-              <div class="lm-score-factors" id="lm-score-factors"></div>
+              <div class="lm-score-factors" id="lm-score-factors" style="display:none"></div>
             </div>
           </div>
 
@@ -1693,8 +1692,8 @@
           <span id="lm-stage-txt" style="display:none">—</span>
 
           <div class="folio-actions folio-actions-light">
-            <div class="field" style="margin-bottom:10px">
-              <label for="lm-stage-select" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3);margin-bottom:5px;display:block">Etapa no Funil</label>
+            <div class="field" style="margin-bottom:8px">
+              <label for="lm-stage-select" style="font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3);margin-bottom:4px;display:block">Etapa no Funil</label>
               <select id="lm-stage-select" class="select lm-stage-select">
                 <option value="">↺ Automático · IA ativa</option>
                 <option value="novo">● Novo Lead · IA ativa</option>
@@ -1711,8 +1710,8 @@
                 <option value="colaboradores">● Colaboradores / Fornecedores · Pausa IA</option>
               </select>
             </div>
-            <div class="folio-stage-box" id="lm-stay-box" style="display:none;margin-top:8px">
-              <div class="folio-stage-lbl">Status da estadia</div>
+            <div class="folio-stage-box" id="lm-stay-box" style="display:none;margin:0 0 8px">
+              <div class="folio-stage-lbl" style="font-size:10.5px;margin-bottom:4px">Status da estadia</div>
               <div class="stay-pill-group" id="lm-stay-group">
                 <button type="button" class="stay-opt" data-stay="">Auto</button>
                 <button type="button" class="stay-opt is-in" data-stay="hospedado">Hospedado</button>
@@ -1721,20 +1720,19 @@
               </div>
             </div>
             <div class="folio-act-row">
-              <button type="button" class="btn btn-sale btn-sm" id="lm-close-sale" style="flex:1"><svg class="ico ico-sm"><use href="#i-check"/></svg> Confirmar</button>
+              <button type="button" class="btn btn-brand btn-sm" id="lm-send-quote" style="flex:1" title="Montar mensagem oficial de orçamento com dados da suíte e enviar no WhatsApp"><svg class="ico ico-sm"><use href="#i-send"/></svg> Orçamento</button>
               <button type="button" class="btn btn-pix btn-sm" id="lm-send-pix" title="Calcular sinal 50% e enviar dados Pix no WhatsApp">Pix 50%</button>
               <button type="button" class="btn btn-ghost btn-sm" id="lm-copy" title="Copiar resumo da reserva"><svg class="ico ico-sm"><use href="#i-copy"/></svg></button>
             </div>
-            <button type="button" class="btn btn-brand btn-sm" id="lm-send-quote" style="width:100%;margin-top:6px" title="Montar mensagem oficial de orçamento com dados da suíte e enviar no WhatsApp"><svg class="ico ico-sm"><use href="#i-send"/></svg> Enviar Orçamento</button>
           </div>
         </div>
 
-        <!-- Atalhos rápidos (mesma lógica da aba Conversas) -->
-        <div class="folio-quick-grid">
-          <button type="button" class="folio-qbtn" id="lm-act-quote"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg><span>Cotar agora</span></button>
-          <button type="button" class="folio-qbtn" id="lm-act-cal"><svg class="ico ico-sm"><use href="#i-calendar"/></svg><span>Ver calendário</span></button>
-          <button type="button" class="folio-qbtn" id="lm-act-res"><svg class="ico ico-sm"><use href="#i-folder"/></svg><span>Recursos/Áudio</span></button>
-          <button type="button" class="folio-qbtn" id="lm-act-cat"><svg class="ico ico-sm"><use href="#i-grid"/></svg><span>Catálogo</span></button>
+        <!-- Atalhos rápidos compactos -->
+        <div class="folio-quick-grid is-compact">
+          <button type="button" class="folio-qbtn" id="lm-act-quote" title="Simular e cotar agora"><svg class="ico ico-sm"><use href="#i-sparkles"/></svg><span>Cotar</span></button>
+          <button type="button" class="folio-qbtn" id="lm-act-cal" title="Abrir calendário HospedInn"><svg class="ico ico-sm"><use href="#i-calendar"/></svg><span>Agenda</span></button>
+          <button type="button" class="folio-qbtn" id="lm-act-res" title="Mensagens prontas e áudios"><svg class="ico ico-sm"><use href="#i-folder"/></svg><span>Mídia</span></button>
+          <button type="button" class="folio-qbtn" id="lm-act-cat" title="Enviar suíte do catálogo"><svg class="ico ico-sm"><use href="#i-grid"/></svg><span>Catálogo</span></button>
         </div>
 
         <!-- Tags do Lead -->
@@ -5026,7 +5024,8 @@ function openLeadModal(phone, humanTakeover){
     if(cl && cl.score != null){
       var lvl = cl.level || (cl.score >= 70 ? 'hot' : (cl.score >= 40 ? 'warm' : 'cold'));
       scBox.style.display = 'block';
-      scBox.className = 'lm-score-box is-' + lvl;
+      scBox.className = 'lm-score-box is-inline is-' + lvl;
+      scBox.title = Array.isArray(cl.factors) && cl.factors.length ? ('Fatores: ' + cl.factors.join(' · ')) : '';
       if($('lm-score-val')) $('lm-score-val').textContent = cl.score + '%';
       if($('lm-score-fill')) $('lm-score-fill').style.width = cl.score + '%';
       if($('lm-score-factors')) $('lm-score-factors').textContent = Array.isArray(cl.factors) && cl.factors.length ? cl.factors.join(' · ') : '';

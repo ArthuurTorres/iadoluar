@@ -7716,3 +7716,49 @@ input[type="range"].slider-ctrl::-moz-range-thumb { width: 16px; height: 16px; b
   color: var(--ink-3);
   line-height: 1.35;
 }
+
+/* ── MENU LATERAL CLEAN & COMPACTO (CONVERSAS + MODAL KANBAN) ── */
+.lm-score-box.is-inline {
+  margin-top: 8px;
+  padding: 5px 0 0;
+  border: none;
+  background: transparent;
+  cursor: help;
+}
+.lm-score-box.is-inline .lm-score-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.lm-score-box.is-inline .lm-score-track {
+  flex: 1;
+  height: 5px;
+}
+.lm-score-box.is-inline .lm-score-head strong {
+  font-size: 11.5px;
+  min-width: 32px;
+  text-align: right;
+}
+
+.folio-quick-grid.is-compact {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.folio-quick-grid.is-compact .folio-qbtn {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 9px;
+}
+.folio-quick-grid.is-compact .folio-qbtn .ico {
+  width: 14px;
+  height: 14px;
+}
