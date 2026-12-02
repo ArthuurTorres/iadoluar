@@ -2659,7 +2659,12 @@ function listContactAttemptLeads() {
       last_message: conv.last_message || '',
     });
   }
-  return out.sort((a, b) => String(b.last_message_at || '').localeCompare(String(a.last_message_at || '')));
+  return out.sort((a, b) => {
+    const aa = Number(a.attempts || 0);
+    const ab = Number(b.attempts || 0);
+    if (aa !== ab) return aa - ab;
+    return String(b.last_message_at || '').localeCompare(String(a.last_message_at || ''));
+  });
 }
 
 module.exports = {

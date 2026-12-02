@@ -4144,6 +4144,14 @@ function renderKanbanBoard(){
     var colItems=items.filter(function(i){ return i.kanbanStage===col.id; });
     var colSum=colItems.reduce(function(acc,i){ return acc+(i.quoteTotal||0); }, 0);
     var hospFilterHtml = '';
+    if(col.id === 'tentativa_contato' || col.id === 'cotacao'){
+      colItems = colItems.slice().sort(function(a, b){
+        var aa = Number(a.followupAttempts || 0);
+        var ab = Number(b.followupAttempts || 0);
+        if(aa !== ab) return aa - ab;
+        return String(b.last_message_at || '').localeCompare(String(a.last_message_at || ''));
+      });
+    }
     if(col.id === 'hospedes'){
       var cIn = 0, cOut = 0, cPast = 0;
       colItems.forEach(function(it){
