@@ -2476,7 +2476,7 @@ function detectNoInterestMessage(messageText) {
   );
 }
 
-function getReactivationCandidates({ inactivityHours = 1, retryIntervalHours = 24, maxAttempts = 3, sourceStages = ['novo', 'qualificacao', 'cotacao'], excludedTagNames = [], now = new Date() } = {}) {
+function getReactivationCandidates({ inactivityHours = 1, retryIntervalHours = 24, exhaustedDelayHours = 4, maxAttempts = 3, sourceStages = ['novo', 'qualificacao', 'cotacao'], excludedTagNames = [], now = new Date() } = {}) {
   const rows = listConversations();
   const excludedSet = new Set((Array.isArray(excludedTagNames) ? excludedTagNames : []).map(n => String(n || '').trim().toLowerCase()).filter(Boolean));
   const db = getDb();
@@ -2490,12 +2490,13 @@ function getReactivationCandidates({ inactivityHours = 1, retryIntervalHours = 2
   `).all();
   const stateMap = new Map(stateRows.map(r => [r.phone_number, r]));
   const nowMs = now.getTime();
+  const exhaustedDelay = Math.max(0.5, Number(exhaustedDelayHours != null ? exhaustedDelayHours : 4));
   const eligibleStagesToEnter = new Set(Array.isArray(sourceStages) && sourceStages.length ? sourceStages : ['novo', 'qualificacao', 'cotacao']);
   const results = [];
 
   for (const r of rows) {
-    // Precisa ter mínimo de interação (pelo menos 1 msg do hóspede + última msg da pousada/IA)
-    if (!r.last_user_message_at || r.last_role !== 'assistant' || (r.message_count || 0) < 2) continue;
+    // Se a última mensagem foi do hóspede, ele respondeu — não acionar reativação/esgotamento
+    if (r.last_role !== 'assistant') continue;
     if (excludedSet.size && Array.isArray(r.tags) && r.tags.some(t => excludedSet.has(String(t.name || '').trim().toLowerCase()))) {
       continue;
     }
@@ -2512,9 +2513,15 @@ function getReactivationCandidates({ inactivityHours = 1, retryIntervalHours = 2
     const hoursSinceAttempt = lastAttemptMs ? (nowMs - lastAttemptMs) / 3600000 : hoursSinceLastMsg;
     const room = (stRaw && stRaw.selected_room) || null;
 
+    // Para iniciar ou enviar novas tentativas, exige interação mínima do hóspede;
+    // mas se o lead já esgotou as tentativas (attempts >= maxAttempts) em tentativa_contato/cotacao,
+    // permite concluir a movimentação para a coluna final mesmo sem mensagem prévia do hóspede.
+    const isAlreadyExhausted = attempts >= maxAttempts && (currentStage === 'tentativa_contato' || currentStage === 'cotacao');
+    if (!isAlreadyExhausted && (!r.last_user_message_at || (r.message_count || 0) < 2)) continue;
+
     if (currentStage === 'tentativa_contato') {
       if (attempts >= maxAttempts) {
-        if (hoursSinceAttempt >= retryIntervalHours) {
+        if (hoursSinceAttempt >= exhaustedDelay) {
           results.push({
             phone_number: r.phone_number,
             push_name: r.push_name || (stRaw && stRaw.push_name) || null,
@@ -2544,9 +2551,9 @@ function getReactivationCandidates({ inactivityHours = 1, retryIntervalHours = 2
 
     // Trilha de Follow-up de Cotação: leads em 'cotacao' PERMANECEM na coluna 'cotacao'
     // durante todas as tentativas (1..maxAttempts) e só movem para 'sem_retorno_cotacao' ao esgotar.
-    if (currentStage === 'cotacao' && eligibleStagesToEnter.has('cotacao') && !(stRaw && stRaw.handoff_confirmed)) {
+    if (currentStage === 'cotacao' && !(stRaw && stRaw.handoff_confirmed)) {
       if (attempts >= maxAttempts) {
-        if (hoursSinceAttempt >= retryIntervalHours) {
+        if (hoursSinceAttempt >= exhaustedDelay) {
           results.push({
             phone_number: r.phone_number,
             push_name: r.push_name || (stRaw && stRaw.push_name) || null,
@@ -2558,7 +2565,10 @@ function getReactivationCandidates({ inactivityHours = 1, retryIntervalHours = 2
             action: 'exhausted_quote',
           });
         }
-      } else if (attempts > 0) {
+        continue;
+      }
+      if (!eligibleStagesToEnter.has('cotacao')) continue;
+      if (attempts > 0) {
         if (hoursSinceAttempt >= retryIntervalHours) {
           results.push({
             phone_number: r.phone_number,

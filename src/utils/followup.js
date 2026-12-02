@@ -60,8 +60,50 @@ function isWithinReactivationHours(settings, date = new Date()) {
 function computeNextScheduledInfo(lead, settings, now = new Date()) {
   const maxAttempts = Number(settings.reactivationMaxAttempts || 3);
   const attempts = Number((lead && lead.attempts) || 0);
+  const BRT_OFFSET_MS = -3 * 3600000;
+  const pad = (n) => (n < 10 ? '0' + n : String(n));
+  const wdNames = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  const formatBrtLabel = (targetUtc) => {
+    const brt = new Date(targetUtc.getTime() + BRT_OFFSET_MS);
+    const nowBrt = new Date(now.getTime() + BRT_OFFSET_MS);
+    const hhmm = `${pad(brt.getUTCHours())}:${pad(brt.getUTCMinutes())}`;
+    const sameDay = brt.getUTCFullYear() === nowBrt.getUTCFullYear() &&
+      brt.getUTCMonth() === nowBrt.getUTCMonth() &&
+      brt.getUTCDate() === nowBrt.getUTCDate();
+    const tomBrt = new Date(nowBrt.getTime() + 86400000);
+    const isTomorrow = brt.getUTCFullYear() === tomBrt.getUTCFullYear() &&
+      brt.getUTCMonth() === tomBrt.getUTCMonth() &&
+      brt.getUTCDate() === tomBrt.getUTCDate();
+    const dayLabel = sameDay
+      ? 'Hoje'
+      : (isTomorrow ? 'Amanhã' : `${wdNames[brt.getUTCDay()]} ${pad(brt.getUTCDate())}/${pad(brt.getUTCMonth() + 1)}`);
+    return `${dayLabel} às ${hhmm}`;
+  };
+
   if (attempts >= maxAttempts) {
-    return { scheduledIso: null, label: 'Tentativas esgotadas' };
+    const isQuote = Boolean(lead && (lead.track === 'quote' || lead.kanbanStage === 'cotacao' || lead.staysInStage));
+    const targetStage = isQuote
+      ? (settings.reactivationQuoteExhaustedStage !== undefined ? settings.reactivationQuoteExhaustedStage : 'sem_retorno_cotacao')
+      : (settings.reactivationExhaustedStage !== undefined ? settings.reactivationExhaustedStage : (settings.reactivationMoveAfterMax ? 'sem_contato' : ''));
+    if (!targetStage) {
+      return { scheduledIso: null, label: 'Tentativas esgotadas (mantido na coluna)' };
+    }
+    const exhaustedDelayHours = Number(settings.reactivationExhaustedDelayHours ?? 4);
+    const refIso = (lead && (lead.lastAttemptAt || lead.last_message_at)) || null;
+    const refMs = refIso ? new Date(refIso).getTime() : NaN;
+    const moveMs = !isNaN(refMs) ? Math.max(now.getTime(), refMs + exhaustedDelayHours * 3600000) : now.getTime();
+    const moveUtc = new Date(moveMs);
+    const diffMin = Math.round((moveMs - now.getTime()) / 60000);
+    if (diffMin <= 15) {
+      return {
+        scheduledIso: moveUtc.toISOString(),
+        label: 'Move p/ etapa final · Próximo ciclo (~15 min)',
+      };
+    }
+    return {
+      scheduledIso: moveUtc.toISOString(),
+      label: `Move p/ etapa final · ${formatBrtLabel(moveUtc)}`,
+    };
   }
   const retryHours = Number(settings.reactivationRetryHours || 24);
   const startH = Number(settings.reactivationStartHour ?? 9);
@@ -85,7 +127,6 @@ function computeNextScheduledInfo(lead, settings, now = new Date()) {
   }
 
   // Avança em passos até cair dentro do horário comercial BRT (America/Sao_Paulo = UTC-3)
-  const BRT_OFFSET_MS = -3 * 3600000;
   let brt = new Date(targetMs + BRT_OFFSET_MS);
   for (let guard = 0; guard < 14; guard++) {
     const dow = brt.getUTCDay();
@@ -111,23 +152,9 @@ function computeNextScheduledInfo(lead, settings, now = new Date()) {
     };
   }
 
-  const nowBrt = new Date(now.getTime() + BRT_OFFSET_MS);
-  const pad = (n) => (n < 10 ? '0' + n : String(n));
-  const hhmm = `${pad(brt.getUTCHours())}:${pad(brt.getUTCMinutes())}`;
-  const sameDay = brt.getUTCFullYear() === nowBrt.getUTCFullYear() &&
-    brt.getUTCMonth() === nowBrt.getUTCMonth() &&
-    brt.getUTCDate() === nowBrt.getUTCDate();
-  const tomBrt = new Date(nowBrt.getTime() + 86400000);
-  const isTomorrow = brt.getUTCFullYear() === tomBrt.getUTCFullYear() &&
-    brt.getUTCMonth() === tomBrt.getUTCMonth() &&
-    brt.getUTCDate() === tomBrt.getUTCDate();
-  const wdNames = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-  const dayLabel = sameDay
-    ? 'Hoje'
-    : (isTomorrow ? 'Amanhã' : `${wdNames[brt.getUTCDay()]} ${pad(brt.getUTCDate())}/${pad(brt.getUTCMonth() + 1)}`);
   return {
     scheduledIso: finalUtc.toISOString(),
-    label: `${dayLabel} às ${hhmm}`,
+    label: formatBrtLabel(finalUtc),
   };
 }
 
@@ -268,6 +295,7 @@ async function runReactivationCycle({ dryRun = false, now = new Date() } = {}) {
   const candidates = getReactivationCandidates({
     inactivityHours: settings.reactivationInactivityHours,
     retryIntervalHours: settings.reactivationRetryHours,
+    exhaustedDelayHours: settings.reactivationExhaustedDelayHours ?? 4,
     maxAttempts: settings.reactivationMaxAttempts,
     sourceStages: settings.reactivationSourceStages || ['novo', 'qualificacao', 'cotacao'],
     excludedTagNames: settings.reactivationExcludedTags || [],

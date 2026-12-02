@@ -77,6 +77,7 @@ fs.writeFileSync(tmpContextFile, patchedSrc, 'utf8');
 let ctx;
 const sentMessages = [];
 const handoffsTriggered = [];
+const silencedPhones = new Set();
 
 function setAllMessageTimes(db, phone, isoDate) {
   db.prepare('UPDATE conversations SET timestamp = ?, created_at = ? WHERE phone_number = ?').run(isoDate, isoDate, phone);
@@ -98,6 +99,7 @@ async function run() {
       reactivationUseAi: false,
       reactivationInactivityHours: 1,
       reactivationRetryHours: 24,
+      reactivationExhaustedDelayHours: 4,
       reactivationMaxAttempts: 3,
       reactivationStartHour: 0,
       reactivationEndHour: 24,
@@ -121,7 +123,7 @@ async function run() {
         if (request === './settings') return { getSettings: () => ({ ...mockSettings }) };
         if (request === './handoff') {
           return {
-            shouldSilence: () => false,
+            shouldSilence: (phone) => silencedPhones.has(phone),
             triggerHandoff: (phone, reason) => { handoffsTriggered.push({ phone, reason }); },
           };
         }
@@ -144,7 +146,7 @@ async function run() {
 
     const followupPath = path.join(__dirname, '..', 'src', 'utils', 'followup.js');
     delete require.cache[require.resolve(followupPath)];
-    const { runReactivationCycle } = require(followupPath);
+    const { runReactivationCycle, computeNextScheduledInfo } = require(followupPath);
     Module._load = origLoad;
 
     const db = ctx.getDb();
@@ -226,9 +228,25 @@ async function run() {
       assert.strictEqual(cardBefore.kanbanStage, 'cotacao');
       assert.strictEqual(cardBefore.followupAttempts, 3);
 
-      // Avança 25h após a 3ª tentativa -> Ciclo 4 -> esgotado -> move para sem_retorno_cotacao
-      setFollowupTime(db, phone, past25h);
-      setAllMessageTimes(db, phone, past25h);
+      // Avança 2h após a 3ª tentativa (< exhaustedDelayHours=4h) -> ainda NÃO move
+      const past2h = new Date(Date.now() - 2 * 3600000).toISOString();
+      setFollowupTime(db, phone, past2h);
+      setAllMessageTimes(db, phone, past2h);
+      const rWait = await runReactivationCycle({ dryRun: false });
+      assert.strictEqual(rWait.movedToQuoteExhausted, 0, 'Não deve mover antes de exhaustedDelayHours (4h)');
+      assert.strictEqual(ctx.deriveKanbanStage(ctx.getState(phone), false).stage, 'cotacao');
+
+      // Verifica label na UI indicando previsão de movimentação (e não apenas "Tentativas esgotadas")
+      const schedInfo = computeNextScheduledInfo(
+        { attempts: 3, lastAttemptAt: past2h, track: 'quote', kanbanStage: 'cotacao', staysInStage: true },
+        mockSettings
+      );
+      assert.ok(schedInfo.label.includes('Move p/ etapa final'), `Esperava label com previsão de movimentação, veio: ${schedInfo.label}`);
+
+      // Avança 5h após a 3ª tentativa (>= 4h, mesmo sendo < 24h) -> Ciclo 4 -> esgotado -> move para sem_retorno_cotacao
+      const past5h = new Date(Date.now() - 5 * 3600000).toISOString();
+      setFollowupTime(db, phone, past5h);
+      setAllMessageTimes(db, phone, past5h);
       const r4 = await runReactivationCycle({ dryRun: false });
       assert.strictEqual(r4.movedToQuoteExhausted, 1);
       assert.strictEqual(r4.movedToNoContact, 0);
@@ -278,12 +296,69 @@ async function run() {
       await runReactivationCycle({ dryRun: false });
       assert.strictEqual(ctx.getState(phone).followupAttempts, 3);
 
-      // Ciclo 4 -> esgotado -> move para sem_contato
-      setFollowupTime(db, phone, past25h);
-      setAllMessageTimes(db, phone, past25h);
+      // Ciclo 4 (após 5h da 3ª tentativa) -> esgotado -> move para sem_contato
+      const past5h = new Date(Date.now() - 5 * 3600000).toISOString();
+      setFollowupTime(db, phone, past5h);
+      setAllMessageTimes(db, phone, past5h);
       const r4 = await runReactivationCycle({ dryRun: false });
       assert.strictEqual(r4.movedToNoContact, 1);
       assert.strictEqual(r4.movedToQuoteExhausted, 0);
+      assert.strictEqual(ctx.getState(phone).kanbanStage, 'sem_contato');
+    });
+
+    await test('Lead atribuído a humano (shouldSilence=true) NÃO é movido mesmo após 3ª tentativa + espera', async () => {
+      const phone = '5522999110003';
+      ctx.setPushName(phone, 'Ana Humano');
+      ctx.appendMessage(phone, 'user', 'Oi');
+      ctx.appendMessage(phone, 'assistant', 'Última tentativa');
+      ctx.moveToContactAttempt(phone, 'novo');
+      ctx.markFollowupSent(phone, 3);
+      const past6h = new Date(Date.now() - 6 * 3600000).toISOString();
+      setFollowupTime(db, phone, past6h);
+      setAllMessageTimes(db, phone, past6h);
+
+      silencedPhones.add(phone);
+      const r = await runReactivationCycle({ dryRun: false });
+      silencedPhones.delete(phone);
+
+      assert.strictEqual(r.movedToNoContact, 0, 'Lead atribuído a humano não deve ser movido');
+      assert.strictEqual(ctx.getState(phone).kanbanStage, 'tentativa_contato');
+    });
+
+    await test('Lead em cotacao com 3/3 ainda move para sem_retorno_cotacao mesmo se cotacao sair de sourceStages', async () => {
+      const phone = '5522999110004';
+      ctx.setPushName(phone, 'Bruno Cotação Desmarcada');
+      ctx.appendMessage(phone, 'user', 'Quero cotação');
+      ctx.appendMessage(phone, 'assistant', 'Última msg sobre a cotação');
+      ctx.updateState(phone, { quotePresented: true, lastQuote: { result: { ok: true, total: 900, nights: 2 } } });
+      ctx.markFollowupSent(phone, 3);
+      const past6h = new Date(Date.now() - 6 * 3600000).toISOString();
+      setFollowupTime(db, phone, past6h);
+      setAllMessageTimes(db, phone, past6h);
+
+      const prevSources = mockSettings.reactivationSourceStages;
+      mockSettings.reactivationSourceStages = ['novo', 'qualificacao'];
+      try {
+        const r = await runReactivationCycle({ dryRun: false });
+        assert.strictEqual(r.movedToQuoteExhausted, 1, 'Deve concluir movimentação de lead já em 3/3');
+        assert.strictEqual(ctx.getState(phone).kanbanStage, 'sem_retorno_cotacao');
+      } finally {
+        mockSettings.reactivationSourceStages = prevSources;
+      }
+    });
+
+    await test('Lead em tentativa_contato com 3/3 sem mensagem prévia do hóspede ainda conclui movimentação para sem_contato', async () => {
+      const phone = '5522999110005';
+      ctx.setPushName(phone, 'Carlos Outbound');
+      ctx.appendMessage(phone, 'assistant', 'Última tentativa de contato');
+      ctx.moveToContactAttempt(phone, 'novo');
+      ctx.markFollowupSent(phone, 3);
+      const past6h = new Date(Date.now() - 6 * 3600000).toISOString();
+      setFollowupTime(db, phone, past6h);
+      setAllMessageTimes(db, phone, past6h);
+
+      const r = await runReactivationCycle({ dryRun: false });
+      assert.strictEqual(r.movedToNoContact, 1, 'Lead já em 3/3 sem last_user_message_at deve mover para sem_contato');
       assert.strictEqual(ctx.getState(phone).kanbanStage, 'sem_contato');
     });
 

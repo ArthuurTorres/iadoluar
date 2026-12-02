@@ -1116,18 +1116,21 @@ app.get('/admin/reactivation', (_req, res) => {
   try {
     const settings = getSettings();
     const now = new Date();
-    const inAttemptLeads = listContactAttemptLeads().map((l) => {
-      const sched = computeNextScheduledInfo(l, settings, now);
-      return {
-        ...l,
-        nextScheduledLabel: sched.label,
-        nextScheduledIso: sched.scheduledIso,
-        history: getReactivationHistory(l.phone_number, 6),
-      };
-    });
+    const inAttemptLeads = listContactAttemptLeads()
+      .filter((l) => !shouldSilence(l.phone_number))
+      .map((l) => {
+        const sched = computeNextScheduledInfo(l, settings, now);
+        return {
+          ...l,
+          nextScheduledLabel: sched.label,
+          nextScheduledIso: sched.scheduledIso,
+          history: getReactivationHistory(l.phone_number, 6),
+        };
+      });
     const rawCandidates = getReactivationCandidates({
       inactivityHours: settings.reactivationInactivityHours,
       retryIntervalHours: settings.reactivationRetryHours,
+      exhaustedDelayHours: settings.reactivationExhaustedDelayHours ?? 4,
       maxAttempts: settings.reactivationMaxAttempts,
       sourceStages: settings.reactivationSourceStages || ['novo', 'qualificacao', 'cotacao'],
       excludedTagNames: settings.reactivationExcludedTags || [],
@@ -1151,6 +1154,7 @@ app.get('/admin/reactivation', (_req, res) => {
         reactivationUseAi: settings.reactivationUseAi !== false,
         reactivationInactivityHours: settings.reactivationInactivityHours,
         reactivationRetryHours: settings.reactivationRetryHours,
+        reactivationExhaustedDelayHours: settings.reactivationExhaustedDelayHours ?? 4,
         reactivationMaxAttempts: settings.reactivationMaxAttempts,
         reactivationStartHour: settings.reactivationStartHour,
         reactivationEndHour: settings.reactivationEndHour,
@@ -1191,6 +1195,7 @@ app.post('/admin/reactivation/config', (req, res) => {
       'reactivationUseAi',
       'reactivationInactivityHours',
       'reactivationRetryHours',
+      'reactivationExhaustedDelayHours',
       'reactivationMaxAttempts',
       'reactivationStartHour',
       'reactivationEndHour',
@@ -1242,6 +1247,7 @@ app.post('/admin/reactivation/move-eligible', (req, res) => {
     const rawCandidates = getReactivationCandidates({
       inactivityHours: settings.reactivationInactivityHours,
       retryIntervalHours: settings.reactivationRetryHours,
+      exhaustedDelayHours: settings.reactivationExhaustedDelayHours ?? 4,
       maxAttempts: settings.reactivationMaxAttempts,
       sourceStages: settings.reactivationSourceStages || ['novo', 'qualificacao', 'cotacao'],
       excludedTagNames: settings.reactivationExcludedTags || [],

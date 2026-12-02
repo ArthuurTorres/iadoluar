@@ -1052,6 +1052,25 @@
                     </div>
                   </div>
 
+                  <div class="rx-timing-item">
+                    <div class="rx-timing-head">
+                      <div>
+                        <label for="rx-exhausted-delay" class="rx-timing-lbl">Espera após a última tentativa</label>
+                        <div class="rx-help">Horas sem resposta após a última tentativa antes de mover para a coluna final.</div>
+                      </div>
+                      <div class="rx-num-input-wrap">
+                        <input type="number" id="rx-exhausted-delay" class="input rx-num-compact" min="1" max="72" value="4">
+                        <span class="rx-unit">h</span>
+                      </div>
+                    </div>
+                    <div class="rx-presets" data-preset-for="rx-exhausted-delay">
+                      <button type="button" class="rx-preset-btn" data-val="2">2h</button>
+                      <button type="button" class="rx-preset-btn" data-val="4">4h</button>
+                      <button type="button" class="rx-preset-btn" data-val="6">6h</button>
+                      <button type="button" class="rx-preset-btn" data-val="12">12h</button>
+                    </div>
+                  </div>
+
                   <!-- Prévia viva da linha do tempo -->
                   <div class="rx-timeline-preview" id="rx-timeline-preview"></div>
                 </div>
@@ -4518,6 +4537,7 @@ function loadReactivationScreen(){
     if($('rx-use-ai')) $('rx-use-ai').checked = c.reactivationUseAi !== false;
     if($('rx-inactivity')) $('rx-inactivity').value = c.reactivationInactivityHours ?? 1;
     if($('rx-retry')) $('rx-retry').value = c.reactivationRetryHours ?? 24;
+    if($('rx-exhausted-delay')) $('rx-exhausted-delay').value = c.reactivationExhaustedDelayHours ?? 4;
     if($('rx-max')) $('rx-max').value = c.reactivationMaxAttempts ?? 3;
     if($('rx-start-h')) $('rx-start-h').value = c.reactivationStartHour ?? 9;
     if($('rx-end-h')) $('rx-end-h').value = c.reactivationEndHour ?? 19;
@@ -4596,6 +4616,7 @@ function setRxDirty(isDirty){
 function updateRxCadencePreview(){
   var inact = Math.max(1, Number(($('rx-inactivity') && $('rx-inactivity').value) || 4));
   var retry = Math.max(1, Number(($('rx-retry') && $('rx-retry').value) || 24));
+  var exhDelay = Math.max(1, Number(($('rx-exhausted-delay') && $('rx-exhausted-delay').value) || 4));
   var maxA = Math.max(1, Math.min(5, Number(($('rx-max') && $('rx-max').value) || 3)));
   var startH = Number(($('rx-start-h') && $('rx-start-h').value) ?? 9);
   var endH = Number(($('rx-end-h') && $('rx-end-h').value) ?? 19);
@@ -4629,7 +4650,7 @@ function updateRxCadencePreview(){
   var banner = $('rx-cadence-summary');
   if(banner){
     var statusLbl = !enabled ? 'Automação pausada' : (sendMsgs ? 'Envio ativo' : 'Modo só organização');
-    banner.innerHTML = '<strong>' + esc(statusLbl) + ':</strong> 1ª tentativa após <strong>' + inact + 'h</strong> · próximas a cada <strong>' + retry + 'h</strong> · máx. <strong>' + maxA + 'x</strong> · janela <strong>' + pad2(startH) + '–' + pad2(endH) + '</strong> (' + esc(daysTxt) + ')';
+    banner.innerHTML = '<strong>' + esc(statusLbl) + ':</strong> 1ª tentativa após <strong>' + inact + 'h</strong> · próximas a cada <strong>' + retry + 'h</strong> · máx. <strong>' + maxA + 'x</strong> · move após <strong>' + exhDelay + 'h</strong> · janela <strong>' + pad2(startH) + '–' + pad2(endH) + '</strong> (' + esc(daysTxt) + ')';
   }
 
   var tl = $('rx-timeline-preview');
@@ -4640,7 +4661,7 @@ function updateRxCadencePreview(){
       nodes.push('<span class="rx-tl-arrow">' + waitTxt + ' →</span>');
       nodes.push('<span class="rx-tl-node is-step">' + i + 'ª msg</span>');
     }
-    nodes.push('<span class="rx-tl-arrow">+' + retry + 'h →</span>');
+    nodes.push('<span class="rx-tl-arrow">+' + exhDelay + 'h →</span>');
     nodes.push('<span class="rx-tl-node is-end">Coluna final</span>');
     tl.innerHTML = '<div class="rx-tl-lbl">Linha do tempo da cadência (dentro de ' + pad2(startH) + '–' + pad2(endH) + '):</div><div class="rx-tl-track">' + nodes.join('') + '</div>';
   }
@@ -4833,7 +4854,7 @@ document.querySelectorAll('.rx-presets .rx-preset-btn').forEach(function(btn){
     }
   });
 });
-['rx-inactivity','rx-retry','rx-max','rx-start-h','rx-end-h','rx-enabled','rx-send-msgs','rx-use-ai','rx-lost-enabled','rx-lost-stage','rx-lost-tag','rx-exhausted-stage','rx-quote-exhausted-stage','rx-exhausted-tag'].forEach(function(id){
+['rx-inactivity','rx-retry','rx-exhausted-delay','rx-max','rx-start-h','rx-end-h','rx-enabled','rx-send-msgs','rx-use-ai','rx-lost-enabled','rx-lost-stage','rx-lost-tag','rx-exhausted-stage','rx-quote-exhausted-stage','rx-exhausted-tag'].forEach(function(id){
   var el = $(id);
   if(el){
     el.addEventListener('input', function(){ setRxDirty(true); updateRxCadencePreview(); });
@@ -4896,6 +4917,7 @@ if($('rx-btn-save')) $('rx-btn-save').addEventListener('click', function(){
     reactivationUseAi: !!($('rx-use-ai') && $('rx-use-ai').checked),
     reactivationInactivityHours: Number($('rx-inactivity').value || 1),
     reactivationRetryHours: Number($('rx-retry').value || 24),
+    reactivationExhaustedDelayHours: Number(($('rx-exhausted-delay') && $('rx-exhausted-delay').value) || 4),
     reactivationMaxAttempts: Number($('rx-max').value || 3),
     reactivationStartHour: Number($('rx-start-h').value || 9),
     reactivationEndHour: Number($('rx-end-h').value || 19),
