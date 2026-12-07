@@ -5904,7 +5904,7 @@ document.querySelectorAll('.qr-btn').forEach(function(btn){
         text='Para confirmar a reserva, trabalhamos com sinal de 50% via Pix e o restante no check-in. Assim que confirmar as datas, já te envio o valor exato!';
       }
     }else if(type==='checkin'){
-      text='Nosso check-in é a partir das 14h e o check-out até as 12h. O café da manhã artesanal já está incluso na diária!';
+      text='Nosso check-in é a partir das 14h e o check-out até as 12h. Não incluímos café da manhã, mas temos uma padaria a apenas 300 metros da pousada, bem pertinho para ir a pé!';
     }else if(type==='local'){
       text='Estamos no Casarão do Luar, pertinho da Praia do Peró em Cabo Frio (RJ). Posso te enviar o pin certinho para facilitar a chegada!';
     }else if(type==='pet'){
@@ -6586,7 +6586,7 @@ function buildElaboratedQuoteMessage(phone, stateObj, catalogItems){
     lines.push('🔐 Sinal para garantir a reserva (50%): ' + fmtBRL(Math.round(total * 50) / 100));
   }
   lines.push('');
-  lines.push('⚠️ Não inclui café da manhã.');
+  lines.push('⚠️ Não inclui café da manhã — mas temos uma padaria a apenas 300 metros da pousada, bem pertinho para ir a pé!');
   lines.push('');
   lines.push('🛏️ *Todos os quartos incluem:*');
   lines.push('❄️ Ar-condicionado');

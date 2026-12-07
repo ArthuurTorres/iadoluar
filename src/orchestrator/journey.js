@@ -160,7 +160,7 @@ function detectObjectionOrOfftrack(text) {
   if (/(?:sem\s+cafe|nao\s+tem\s+cafe|nao\s+inclui\s+cafe|cafe\s+da\s+manha|desjejum)/.test(norm)) {
     return {
       type: 'cafe_da_manha',
-      guidance: 'OBJEÇÃO [CAFÉ DA MANHÃ]: Confirme com transparência que a hospedagem não inclui café da manhã, mas transforme em vantagem real: estamos ao lado do maior polo gastronômico do Bairro da Passagem, com padarias, cafés e restaurantes a poucos passos. Em seguida, retome suavemente a etapa atual com 1 pergunta.',
+      guidance: 'OBJEÇÃO [CAFÉ DA MANHÃ]: Confirme com transparência que a hospedagem não inclui café da manhã, mas destaque que temos uma padaria a apenas 300 metros de distância da pousada, bem pertinho para ir a pé — além de outros cafés e restaurantes no polo gastronômico do Bairro da Passagem. Em seguida, retome suavemente a etapa atual com 1 pergunta.',
     };
   }
 

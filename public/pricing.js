@@ -208,7 +208,7 @@
       if (this.checked && note.value.toLowerCase().includes('não inclui')) {
         note.value = 'Inclui café da manhã.';
       } else if (!this.checked && note.value.toLowerCase().includes('inclui café')) {
-        note.value = 'Não inclui café da manhã.';
+        note.value = 'Não inclui café da manhã — mas temos uma padaria a apenas 300 metros da pousada, bem pertinho para ir a pé!';
       }
     });
   }
