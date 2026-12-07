@@ -781,7 +781,7 @@ const evolutionWebhookHandler = async (req, res) => {
         logWarn('[sticker] Falha opcional ao salvar figurinha recebida', { error: stkErr.message });
       }
       const stkContent = savedStkFile ? `[STICKER:/chat-media/${savedStkFile}]` : '[Figurinha]';
-      appendMessage(phoneNumber, 'user', stkContent, { waMessageId: key.id || null });
+      appendMessage(phoneNumber, 'user', stkContent, key && key.id ? key.id : null);
       broadcastAdminEvent('new_message', { phone: phoneNumber, pushName: data.pushName || '', preview: 'Figurinha' });
       logInfo('[webhook] Sticker received — saved for panel display, skipping AI reply', { phoneNumber, savedStkFile });
       return;

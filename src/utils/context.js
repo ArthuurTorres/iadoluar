@@ -635,15 +635,23 @@ function extractGuestsFromText(text) {
     }
   }
 
-  // Fallback: "somos 4 pessoas" / "1 pessoa" / "uma pessoa" / "sozinho(a)" / "2 personas" / "1 persona" (evita "até 4 pessoas" = capacidade de suíte)
+  // Fallback: "somos 4 pessoas" / "cinco pessoas" / "1 pessoa" / "sozinho(a)" (evita "até 4 pessoas" e "conversando com uma pessoa")
   if (result.adults === undefined) {
     const peopleMatch = [...text.matchAll(/(?<!at[ée]\s)(?<!hasta\s)(\d+)\s*(?:pessoas?|personas?)/gi)].pop();
+    const WRITTEN_PEOPLE_MAP = {
+      dois: 2, duas: 2, dos: 2, tres: 3, 'três': 3, quatro: 4, cuatro: 4,
+      cinco: 5, seis: 6, sete: 7, siete: 7, oito: 8, ocho: 8, nove: 9, nueve: 9, dez: 10, diez: 10,
+    };
+    const writtenPeopleMatch = [...text.matchAll(/(?<!at[ée]\s)(?<!hasta\s)\b(dois|duas|dos|tr[eê]s|tres|quatro|cuatro|cinco|seis|sete|siete|oito|ocho|nove|nueve|dez|diez)\s+(?:pessoas?|personas?)\b/gi)].pop();
     if (peopleMatch && peopleMatch[1]) {
       result.adults = parseInt(peopleMatch[1], 10);
       if (result.adults === 1 && !childrenExplicit && !hasChildrenMention) {
         result.children = 0;
       }
-    } else if (!childrenExplicit && !hasChildrenMention && /(?:^|[\s,.;!?])(?:uma\s+pessoa|una\s+persona|s[oó]\s+eu|solo\s+yo|apenas\s+eu|somente\s+eu|sozinh[oa]|viajo\s+sol[oa]|individual)(?:$|[\s,.;!?])/i.test(text)) {
+    } else if (writtenPeopleMatch && writtenPeopleMatch[1]) {
+      const nW = WRITTEN_PEOPLE_MAP[writtenPeopleMatch[1].toLowerCase()];
+      if (nW) result.adults = nW;
+    } else if (!childrenExplicit && !hasChildrenMention && !/\b(?:conversando|falando|falar|tratar|tratando|fechei|negociando)\s+com\s+uma\s+pessoa\b/i.test(text) && /(?:^|[\s,.;!?])(?:(?<!\bcom\s+)uma\s+pessoa|(?<!\bcon\s+)una\s+persona|s[oó]\s+eu|solo\s+yo|apenas\s+eu|somente\s+eu|sozinh[oa]|viajo\s+sol[oa]|individual)(?:$|[\s,.;!?])/i.test(text)) {
       result.adults = 1;
       result.children = 0;
     }
@@ -671,7 +679,13 @@ function extractGuestsFromText(text) {
       ages.push(num);
     }
   }
-  if (ages.length > 0) {
+  // Se o cliente informou "Minha filha de 17 anos e eu. 2 adultos" (adultos explícitos sem contagem de crianças
+  // e idade adolescente >= 13 já incluída nos adultos), NÃO grava childrenAges nem soma 3ª pessoa (caso Grazie #13).
+  const teenAlreadyCountedAsAdult = !!(result.adults > 0 && !childrenExplicit && result.children === undefined && ages.length > 0 && ages.every(a => a >= 13));
+  if (teenAlreadyCountedAsAdult) {
+    result.children = 0;
+    result.childrenAges = [];
+  } else if (ages.length > 0) {
     result.childrenAges = ages;
   }
 

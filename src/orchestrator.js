@@ -1930,7 +1930,9 @@ function buildQuoteReply({ history, checkIn, checkOut, room, state, hasPet }) {
     logWarn('[orchestrator] Quote blocked: missing child ages', { children, knownAges: ages.length });
     return null;
   }
-  const childrenAges = ages.slice(0, children > 0 ? children : ages.length);
+  // Nunca somar childrenAges como hóspede adicional quando children === 0 e adults > 0
+  // (corrige caso Grazie #13: "Minha filha de 17 anos e eu. 2 adultos" -> adults=2, children=0, ages=[17]).
+  const childrenAges = children > 0 ? ages.slice(0, children) : (adults === 0 ? ages : []);
   const resolvedHasPet = typeof hasPet === 'boolean' ? hasPet : detectPetInHistory(history);
   const quote = calculateQuote(checkIn, checkOut, adults, childrenAges, { capacity: room ? room.capacity : null, hasPet: resolvedHasPet });
   if (!quote.ok) {
@@ -2379,6 +2381,18 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
     return { type: 'silence' };
   }
 
+  // Áudio cuja transcrição falhou ("[audio não transcrito]"): pede gentilmente para reenviar
+  // em texto ou novo áudio, sem enviar placeholder para a LLM nem abrir incidente erro_llm (caso Rita #10).
+  if (/^(?:🎤\s*)?\[[aá]udio\s+n[aã]o\s+transcrito\]$/i.test(cleanText.trim())) {
+    const stAud = getState(phoneNumber) || {};
+    const audioRetryReply = stAud.language === 'es'
+      ? '¡Ups! No pude escuchar bien tu audio 😅 ¿Podrías enviármelo por texto o grabarlo de nuevo, por favor?'
+      : 'Ops, não consegui ouvir seu áudio direitinho 😅 Pode me mandar em texto ou gravar novamente, por favor?';
+    appendMessage(phoneNumber, 'assistant', audioRetryReply);
+    await humanDelay();
+    return { type: 'reply', content: audioRetryReply };
+  }
+
   // RECUSA DE DATAS ALTERNATIVAS APÓS LOTAÇÃO MÁXIMA:
   // Se a última oferta da IA foi de lotação máxima / datas alternativas e o hóspede recusou ("não", "não obg",
   // "não, infelizmente", "só posso nessa data") sem propor nova data, move automaticamente para Perdida / Sem Vaga + tag "Sem Vaga".
@@ -2804,11 +2818,12 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
 
   // Aceite de data alternativa sugerida após lotação máxima:
   // extrai APENAS as datas marcadas com 🗓️ (nunca a data lotada citada entre parênteses no início da mensagem!)
+  // Também cobre o caso Luiz Couto (#14): quando há 1 única data alternativa sugerida e o hóspede pergunta
+  // "E qual valor?" / "Valor e condições de pagamento?", assume automaticamente aquela data alternativa.
   const lastAssistantMsgForAlt = [...historyForRegion].reverse().find(m => m.role === 'assistant' && m.content !== '[LOCATION_SENT]');
-  const altDateAccepted = !hasDates && lastAssistantMsgForAlt &&
-    /datas pr[oó]ximas|fechas cercanas|alguma dessas op[cç][oõ]es funciona|alguna de estas opciones/i.test(lastAssistantMsgForAlt.content) &&
-    (isConfirmation || /^(?:pode\s+ser|funciona|serve|sirve|sim|s[ií]|quero|quiero|essa|esa|fechado|bora|vamos|a\s+primeira|a\s+segunda|la\s+primera|la\s+segunda|op[cç][aã]o\s*[12]|opci[oó]n\s*[12]|primeira|segunda|primera|[12])\b/i.test(cleanText.trim()));
-  if (altDateAccepted) {
+  const lastOfferedAlts = !hasDates && lastAssistantMsgForAlt &&
+    /datas pr[oó]ximas|fechas cercanas|alguma dessas op[cç][oõ]es funciona|alguna de estas opciones/i.test(lastAssistantMsgForAlt.content);
+  if (lastOfferedAlts) {
     const altRegex = /🗓️\s*(?:Op(?:[cç][aã]o|ci[oó]n)\s*\d+:\s*)?(\d{2})\/(\d{2})\/(\d{4})\s+(?:a|al)\s+(\d{2})\/(\d{2})\/(\d{4})/g;
     const altMatches = [];
     let m;
@@ -2818,7 +2833,9 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
         checkOut: `${m[6]}-${m[5]}-${m[4]}`,
       });
     }
-    if (altMatches.length > 0) {
+    const explicitAcceptAlt = isConfirmation || /^(?:pode\s+ser|funciona|serve|sirve|sim|s[ií]|quero|quiero|essa|esa|fechado|bora|vamos|a\s+primeira|a\s+segunda|la\s+primera|la\s+segunda|op[cç][aã]o\s*[12]|opci[oó]n\s*[12]|primeira|segunda|primera|[12])\b/i.test(cleanText.trim());
+    const singleAltQuoteAsk = altMatches.length === 1 && detectQuoteRequest(cleanText);
+    if (altMatches.length > 0 && (explicitAcceptAlt || singleAltQuoteAsk)) {
       const wantsSecond = /(?:segunda|op[cç][aã]o\s*2|^2$)/i.test(cleanText.trim());
       const picked = (wantsSecond && altMatches[1]) ? altMatches[1] : altMatches[0];
       hasDates = picked;
@@ -2826,7 +2843,7 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
       if (conversationState && conversationState.kanbanStage === 'perdida' && conversationState.lastAvailability?.result?.soldOutHoliday) {
         try { setKanbanStage(phoneNumber, null); } catch (_) {}
       }
-      logInfo('[orchestrator] Client accepted suggested alternative dates', { phoneNumber, checkIn: hasDates.checkIn, checkOut: hasDates.checkOut, pickedIndex: wantsSecond && altMatches[1] ? 1 : 0 });
+      logInfo('[orchestrator] Client accepted suggested alternative dates', { phoneNumber, checkIn: hasDates.checkIn, checkOut: hasDates.checkOut, pickedIndex: wantsSecond && altMatches[1] ? 1 : 0, viaQuoteQuestion: singleAltQuoteAsk });
     }
   }
   // Se a mensagem atual é apenas o nome de um mês (resposta a "qual mês?" ou interesse espontâneo), trata como informação parcial
@@ -3150,6 +3167,26 @@ async function processMessage(phoneNumber, incomingText, pushName, options = {})
       return { type: 'reply', content: quoteValidation.reason };
     }
     quoteDates = { checkIn: quoteValidation.checkIn, checkOut: quoteValidation.checkOut };
+
+    // Se a data validada (ex.: data vencida empurrada para o próximo ano, como 2027-12-04)
+    // estiver além do calendário aberto no tarifário, informa calendário fechado em vez de outside_table!
+    const closedQuoteCal = detectClosedCalendarInMessage(cleanText, quoteDates);
+    if (closedQuoteCal) {
+      const closedReply = formatClosedCalendarReply(closedQuoteCal, { isEs, isFirstTurn: false, pushName });
+      appendMessage(phoneNumber, 'assistant', closedReply);
+      await humanDelay();
+      return { type: 'reply', content: closedReply };
+    }
+    if (isSemanaSantaPeriod(quoteDates.checkIn, quoteDates.checkOut)) {
+      return await replySemanaSantaHandoff(phoneNumber, {
+        triggerReason: `quote_dates_${quoteDates.checkIn}_${quoteDates.checkOut}`,
+        checkIn: quoteDates.checkIn,
+        checkOut: quoteDates.checkOut,
+        totalGuests: (quoteGuests.adults + quoteGuests.children) || null,
+        isEs,
+        pushName,
+      });
+    }
 
     if (quoteGuests.adults + quoteGuests.children === 0) {
       const reply = 'Claro! Para calcular o valor certinho, quantas pessoas vão se hospedar? (adultos e crianças)';
